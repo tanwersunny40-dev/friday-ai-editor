@@ -10,6 +10,7 @@
     "@ffmpeg/ffmpeg": "0.12.10",
     "@ffmpeg/core": "0.12.10",
     "@ffmpeg/util": "0.12.1",
+    "@huggingface/transformers": "3.8.1",
     "vite": "6.4.1"
   },
   "devDependencies": {}

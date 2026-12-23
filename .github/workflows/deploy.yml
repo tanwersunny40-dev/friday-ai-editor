@@ -1,4 +1,3 @@
-
 name: Deploy Friday to GitHub Pages
 
 on:
@@ -28,9 +27,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
 
       - name: Install packages
-        run: npm install
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Syntax check
+        run: npm run check
+
+      - name: Run tests
+        run: npm test
 
       - name: Build Friday
         run: npm run build

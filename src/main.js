@@ -1,6 +1,7 @@
 
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import { analyzeVideoScenes } from "./ai-analyzer.js";
 import { pipeline, env } from "@huggingface/transformers";
 
 const app = document.querySelector("#app");

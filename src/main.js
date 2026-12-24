@@ -443,9 +443,16 @@ async function exportVideo() {
     setStatus("Export complete. Your video is ready.");
 
   } catch (error) {
-    console.error(error);
-    setStatus("Export failed: " + error.message);
-    alert("Video export failed. Try a shorter video or 480p quality.");
+    console.error("Friday export error:", error);
+    const detail =
+      error?.message ||
+      (typeof error === "string" ? error : "") ||
+      error?.toString?.() ||
+      "Unknown FFmpeg/browser error. Check internet, memory and browser compatibility.";
+    setStatus("Export failed: " + detail);
+    $("analysis").textContent =
+      "Export error details: " + detail +
+      ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
   } finally {
     state.busy = false;
     $("editBtn").disabled = false;

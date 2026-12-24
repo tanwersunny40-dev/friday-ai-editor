@@ -97,7 +97,7 @@ async function captureFrame(video, time) {
   }
 
   const canvas = document.createElement("canvas");
-  const maxWidth = 448;
+  const maxWidth = 320;
   const scale = Math.min(1, maxWidth / video.videoWidth);
   canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
   canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
@@ -150,7 +150,9 @@ export async function analyzeScenes(file, options = {}) {
     await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
-    const frameCount = Math.min(48, Math.max(8, Math.ceil(video.duration / 4)));
+    const memory = navigator.deviceMemory || 4;
+    const frameLimit = memory <= 2 ? 8 : memory <= 4 ? 12 : 16;
+    const frameCount = Math.min(frameLimit, Math.max(6, Math.ceil(video.duration / 20)));
     const results = [];
     let previousSample = null;
 
@@ -214,7 +216,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Analyzes up to 48 evenly spaced frames, compares all styles, and estimates shot changes using sampled-frame pixel differences. Motion is only a coarse frame-difference signal, not full optical-flow or story understanding; boundaries between samples may be missed."
+      note: "Fast mobile mode: analyzes 6–16 evenly spaced frames based on available device memory, compares all styles, and estimates visual changes. This is a lightweight preview analysis, not full story or motion understanding."
     };
   } finally {
     if (ownsVideo) {

@@ -1,16 +1,21 @@
-import { mkdirSync, copyFileSync } from "node:fs";
+import { mkdirSync, copyFileSync, cpSync } from "node:fs";
 import { resolve } from "node:path";
 
 const target = resolve("public/ffmpeg");
-mkdirSync(target, { recursive: true });
+const coreTarget = resolve(target, "core");
+const libTarget = resolve(target, "lib");
+mkdirSync(coreTarget, { recursive: true });
+mkdirSync(libTarget, { recursive: true });
 
-const assets = [
-  [resolve("node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js"), "ffmpeg-core.js"],
-  [resolve("node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm"), "ffmpeg-core.wasm"],
-  [resolve("node_modules/@ffmpeg/ffmpeg/dist/esm/worker.js"), "worker.js"]
-];
-
-for (const [source, name] of assets) {
-  copyFileSync(source, resolve(target, name));
+// Keep the FFmpeg core ESM files and the complete FFmpeg worker module
+// directory together so worker.js can resolve its relative imports.
+for (const file of ["ffmpeg-core.js", "ffmpeg-core.wasm"]) {
+  copyFileSync(
+    resolve("node_modules/@ffmpeg/core/dist/esm", file),
+    resolve(coreTarget, file)
+  );
 }
-console.log("FFmpeg ESM core, WASM and worker copied to public/ffmpeg");
+cpSync(resolve("node_modules/@ffmpeg/ffmpeg/dist/esm"), libTarget, {
+  recursive: true
+});
+console.log("Copied FFmpeg ESM core, WASM, worker and all worker dependencies.");

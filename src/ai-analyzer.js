@@ -106,7 +106,20 @@ async function captureFrame(video, time) {
 
   try {
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.82);
+    const image = canvas.toDataURL("image/jpeg", 0.82);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    // Downsample luminance for lightweight frame-difference analysis on phones.
+    const sample = [];
+    const step = Math.max(4, Math.floor((canvas.width * canvas.height) / 256));
+    for (let pixel = 0; pixel < canvas.width * canvas.height; pixel += step) {
+      const offset = pixel * 4;
+      sample.push(Math.round(
+        0.2126 * pixels[offset] +
+        0.7152 * pixels[offset + 1] +
+        0.0722 * pixels[offset + 2]
+      ));
+    }
+    return { image, sample };
   } catch (error) {
     throw new Error("Could not capture decoded video frame: " + (error?.message || error));
   }
@@ -139,14 +152,24 @@ export async function analyzeScenes(file, options = {}) {
     const classifier = await getClassifier(onProgress);
     const frameCount = Math.min(48, Math.max(8, Math.ceil(video.duration / 4)));
     const results = [];
+    let previousSample = null;
 
     for (let i = 0; i < frameCount; i++) {
       const time = Math.min(Math.max(0.05, video.duration - 0.15),
         (video.duration * (i + 0.5)) / frameCount);
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
-      const image = await captureFrame(video, time);
-      const predictions = await classifier(image, LABELS.map((item) => item.text));
+      const frame = await captureFrame(video, time);
+      let frameDifference = 0;
+      if (previousSample && previousSample.length === frame.sample.length) {
+        let totalDifference = 0;
+        for (let pixel = 0; pixel < frame.sample.length; pixel++) {
+          totalDifference += Math.abs(frame.sample[pixel] - previousSample[pixel]);
+        }
+        frameDifference = totalDifference / frame.sample.length / 255;
+      }
+      previousSample = frame.sample;
+      const predictions = await classifier(frame.image, LABELS.map((item) => item.text));
       const scored = predictions.map((prediction) => ({
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
@@ -165,6 +188,8 @@ export async function analyzeScenes(file, options = {}) {
         category: matched.key,
         label: matched.text,
         score: Number(selectedScore || 0),
+        frameDifference: Number(frameDifference.toFixed(4)),
+        sceneChange: frameDifference >= 0.22,
         predictions: scored.slice().sort((a, b) => b.score - a.score).slice(0, 5).map((item) => ({
           label: item.label,
           category: item.category,
@@ -189,7 +214,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Analyzes up to 48 evenly spaced frames and compares all requested styles. It is visual frame sampling, not full story or motion understanding; scene boundaries are estimated."
+      note: "Analyzes up to 48 evenly spaced frames, compares all styles, and estimates shot changes using sampled-frame pixel differences. Motion is only a coarse frame-difference signal, not full optical-flow or story understanding; boundaries between samples may be missed."
     };
   } finally {
     if (ownsVideo) {

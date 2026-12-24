@@ -203,28 +203,61 @@ async function loadFFmpeg() {
 }
 
 async function getVideoMetadata(file) {
+  // Reuse the preview element that the user has already confirmed can play.
+  const preview = $("preview");
+  if (preview?.src && preview.readyState >= 1 &&
+      Number.isFinite(preview.duration) && preview.duration > 0 &&
+      preview.videoWidth > 0 && preview.videoHeight > 0) {
+    return {
+      duration: preview.duration,
+      width: preview.videoWidth,
+      height: preview.videoHeight
+    };
+  }
+
   return new Promise((resolve, reject) => {
     const video = document.createElement("video");
     const url = URL.createObjectURL(file);
+    let timer;
 
-    video.preload = "metadata";
-    video.onloadedmetadata = () => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      video.removeEventListener("loadedmetadata", onMetadata);
+      video.removeEventListener("error", onError);
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+    };
+    const onMetadata = () => {
+      if (!Number.isFinite(video.duration) || video.duration <= 0 ||
+          !video.videoWidth || !video.videoHeight) {
+        cleanup();
+        reject(new Error("Video opened but its duration or dimensions are unavailable. Try selecting the video again."));
+        return;
+      }
       const result = {
         duration: video.duration,
         width: video.videoWidth,
         height: video.videoHeight
       };
-
-      URL.revokeObjectURL(url);
+      cleanup();
       resolve(result);
     };
-
-    video.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Video metadata could not be read."));
+    const onError = () => {
+      const code = video.error?.code;
+      cleanup();
+      reject(new Error(`Video metadata could not be read (media error code: ${code || "unknown"}). The preview may have lost access to the selected file; select the video again.`));
     };
 
+    video.preload = "metadata";
+    video.addEventListener("loadedmetadata", onMetadata);
+    video.addEventListener("error", onError);
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Timed out reading video metadata. Select the video again and wait for its preview to load."));
+    }, 15000);
     video.src = url;
+    video.load();
   });
 }
 

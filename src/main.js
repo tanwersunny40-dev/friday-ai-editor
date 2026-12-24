@@ -400,10 +400,18 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
 
   // Each sampled frame represents a short neighborhood, not a verified scene boundary.
   const clipLength = Math.min(4, Math.max(2, targetDuration / 8));
-  const candidates = matching.map((scene) => ({
-    start: Math.max(0, Math.min(videoDuration - clipLength, scene.time - clipLength / 2)),
-    score: scene.score
-  })).sort((a, b) => a.start - b.start);
+  const candidates = matching.map((scene) => {
+    // Prefer clear style matches that also show visual change between sampled frames.
+    const motionBonus = Math.min(0.12, (scene.frameDifference || 0) * 0.35);
+    const cutAnchor = scene.sceneChange ? 0.5 : 0;
+    const proposedStart = scene.sceneChange
+      ? scene.time
+      : scene.time - clipLength / 2;
+    return {
+      start: Math.max(0, Math.min(videoDuration - clipLength, proposedStart)),
+      score: scene.score + motionBonus + cutAnchor
+    };
+  }).sort((a, b) => b.score - a.score);
 
   const unique = [];
   for (const item of candidates) {

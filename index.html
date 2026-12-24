@@ -4,18 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#090b12">
+  <meta name="description" content="Friday AI Video Editor">
   <title>Friday AI Video Editor 3.3.1</title>
   <style>
     html,body{margin:0;min-height:100%;background:#090b12;color:#f4f5fa;font-family:Arial,sans-serif}
-    #app-load-error{display:none;margin:20px;padding:18px;background:#241923;border:1px solid #a44;border-radius:12px;overflow-wrap:anywhere}
+    #app-load-error{display:none;margin:20px;padding:18px;background:#241923;border:1px solid #a44;border-radius:12px;overflow-wrap:anywhere;white-space:pre-wrap}
     #app-load-error h2{margin-top:0}
   </style>
 </head>
 <body>
   <div id="app"></div>
-  <section id="app-load-error" role="alert">
+  <noscript><section style="margin:20px;padding:18px;color:white;background:#241923">Friday चलाने के लिए अपने ब्राउज़र में JavaScript चालू करें।</section></noscript>
+  <section id="app-load-error" role="alert" aria-live="assertive">
     <h2>Friday could not start</h2>
-    <p id="app-load-error-message">The app script failed to load. Refresh the page once. If this message remains, send this error text for repair.</p>
+    <p id="app-load-error-message">The app script did not start. Refresh once and send this message if it remains.</p>
   </section>
   <script>
     (() => {
@@ -27,11 +29,20 @@
         detail.textContent = String(message || "Unknown startup error");
       };
       window.addEventListener("error", (event) => {
-        if (event.message || event.filename) showError((event.message || "Script loading error") + (event.filename ? " — " + event.filename : ""));
+        if (event.message || event.filename) {
+          showError((event.message || "Script loading error") + (event.filename ? " — " + event.filename : ""));
+        }
       });
       window.addEventListener("unhandledrejection", (event) => {
-        showError(event.reason?.stack || event.reason?.message || event.reason || "Unhandled startup error");
+        const reason = event.reason;
+        showError(reason?.stack || reason?.message || reason || "Unhandled startup error");
       });
+      window.setTimeout(() => {
+        const app = document.getElementById("app");
+        if (app && !app.childElementCount) {
+          showError("Friday app JavaScript did not render. Check that GitHub Pages Source is set to GitHub Actions and that the deployed site is the Vite build.");
+        }
+      }, 8000);
     })();
   </script>
   <script type="module" src="/src/main.js"></script>

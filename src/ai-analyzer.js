@@ -114,32 +114,27 @@ async function captureFrame(video, time) {
 
 export async function analyzeScenes(file, options = {}) {
   const onProgress = options.onProgress || (() => {});
-  const video = document.createElement("video");
-  const objectUrl = URL.createObjectURL(file);
-  video.preload = "auto";
-  video.muted = true;
-  video.playsInline = true;
-  // Keep the decoder attached to the document. Some mobile browsers do not
-  // reliably decode frames from a detached video element during seeking.
-  video.style.cssText = "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
-  document.body.appendChild(video);
-  video.src = objectUrl;
+  const video = options.videoElement || document.createElement("video");
+  const ownsVideo = !options.videoElement;
+  const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
+  const previousTime = video.currentTime || 0;
+  const wasPlaying = !video.paused;
+  if (ownsVideo) {
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+    video.style.cssText = "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+    document.body.appendChild(video);
+    video.src = objectUrl;
+    video.load();
+  }
 
   try {
-    video.load();
-    await waitForEvent(video, "loadedmetadata");
+    if (video.readyState < 1) await waitForEvent(video, "loadedmetadata");
     if (!Number.isFinite(video.duration) || video.duration <= 0) {
       throw new Error("Video duration is invalid.");
     }
     await waitForEvent(video, "loadeddata");
-
-    // Start muted playback so mobile browsers submit decoded frames reliably.
-    // If autoplay is blocked, seeking is still attempted as a fallback.
-    try {
-      await video.play();
-    } catch {
-      // Continue with seek-based capture.
-    }
 
     const classifier = await getClassifier(onProgress);
     const frameCount = Math.min(16, Math.max(4, Math.ceil(video.duration / 8)));
@@ -186,10 +181,19 @@ export async function analyzeScenes(file, options = {}) {
       note: "Frame-level visual classification. It may misread context and is not a perfect anime/story understanding model."
     };
   } finally {
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-    video.remove();
-    URL.revokeObjectURL(objectUrl);
+    if (ownsVideo) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.remove();
+      URL.revokeObjectURL(objectUrl);
+    } else {
+      try {
+        video.currentTime = previousTime;
+        if (wasPlaying) await video.play();
+      } catch {
+        // Keep the user's preview usable even if restoring playback is blocked.
+      }
+    }
   }
 }

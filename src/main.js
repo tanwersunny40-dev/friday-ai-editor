@@ -296,6 +296,7 @@ async function analyzeVideo() {
 
   try {
     const result = await analyzeScenes(state.video, {
+      videoElement: $("preview"),
       onProgress: (event) => {
         if (event.stage === "frames") {
           const percent = Math.round((event.current / event.total) * 100);

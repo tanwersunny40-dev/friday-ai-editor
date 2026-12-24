@@ -43,8 +43,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build web editor
-        run: npm run build
+      - name: Build web editor for Android
+        run: VITE_BASE=./ npm run build
 
       - name: Generate Android project
         run: npx cap add android

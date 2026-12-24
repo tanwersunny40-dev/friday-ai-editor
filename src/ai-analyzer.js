@@ -41,7 +41,7 @@ function mediaError(video) {
   return `Could not decode video frame: ${reason}. Try an MP4 video encoded with H.264.`;
 }
 
-function waitForEvent(video, eventName, timeoutMs = 12000) {
+function waitForEvent(video, eventName, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
     if (eventName === "loadeddata" && video.readyState >= 2) {
       resolve();
@@ -64,17 +64,36 @@ function waitForEvent(video, eventName, timeoutMs = 12000) {
   });
 }
 
-async function seek(video, time) {
-  if (Math.abs(video.currentTime - time) < 0.04 && video.readyState >= 2) return;
-
-  const finished = waitForEvent(video, "seeked");
-  try {
-    video.currentTime = time;
-  } catch (error) {
-    throw new Error("Video seek failed: " + (error?.message || error));
+async function waitForPresentedFrame(video) {
+  // Android WebView can dispatch "seeked" before the new frame is actually
+  // available to canvas. Wait for the compositor when supported.
+  if (typeof video.requestVideoFrameCallback === "function") {
+    await new Promise((resolve) => {
+      let timer;
+      const finish = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      timer = setTimeout(finish, 8000);
+      video.requestVideoFrameCallback(finish);
+    });
+  } else {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }
-  await finished;
-  if (video.readyState < 2) await waitForEvent(video, "loadeddata");
+}
+
+async function seek(video, time) {
+  if (Math.abs(video.currentTime - time) >= 0.04 || video.readyState < 2) {
+    const finished = waitForEvent(video, "seeked", 30000);
+    try {
+      video.currentTime = time;
+    } catch (error) {
+      throw new Error("Video seek failed: " + (error?.message || error));
+    }
+    await finished;
+  }
+  if (video.readyState < 2) await waitForEvent(video, "loadeddata", 30000);
+  await waitForPresentedFrame(video);
 }
 
 async function captureFrame(video, time) {
@@ -121,6 +140,7 @@ export async function analyzeScenes(file, options = {}) {
   const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
   const previousTime = video.currentTime || 0;
   const wasPlaying = !video.paused;
+  video.pause();
   if (ownsVideo) {
     video.preload = "auto";
     video.muted = true;

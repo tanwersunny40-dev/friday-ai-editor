@@ -191,7 +191,11 @@ async function loadFFmpeg() {
     setProgress(Math.round(progress * 100));
   });
 
-  await ffmpeg.load({ coreURL, wasmURL, workerURL });
+  const assetBase = `${import.meta.env.BASE_URL}ffmpeg/`;
+  await ffmpeg.load({
+    coreURL: new URL(`${assetBase}ffmpeg-core.js`, window.location.href).href,
+    wasmURL: new URL(`${assetBase}ffmpeg-core.wasm`, window.location.href).href
+  });
 
   state.ffmpeg = ffmpeg;
   return ffmpeg;

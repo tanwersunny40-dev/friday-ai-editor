@@ -426,8 +426,10 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
 
 async function hasAudioStream(ffmpeg, inputName) {
   try {
-    await ffmpeg.exec(["-i", inputName, "-map", "0:a:0", "-t", "0.1", "-f", "null", "-"]);
-    return true;
+    const exitCode = await ffmpeg.exec([
+      "-i", inputName, "-map", "0:a:0", "-t", "0.1", "-f", "null", "-"
+    ]);
+    return exitCode === 0;
   } catch {
     return false;
   }
@@ -507,12 +509,22 @@ async function exportVideo() {
     if (state.music) {
       setStatus("Adding optional background music...");
       await writeInput(ffmpeg, state.music, "background-music");
-      await ffmpeg.exec([
-        "-i", outputName, "-stream_loop", "-1", "-i", "background-music",
-        "-filter_complex", "[0:a]volume=1[original];[1:a]volume=0.18[music];[original][music]amix=inputs=2:duration=first:dropout_transition=2[audio]",
-        "-map", "0:v:0", "-map", "[audio]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+      const hasMontageAudio = await hasAudioStream(ffmpeg, outputName);
+      const musicArgs = hasMontageAudio
+        ? [
+            "-i", outputName, "-stream_loop", "-1", "-i", "background-music",
+            "-filter_complex", "[0:a]volume=1[original];[1:a]volume=0.18[music];[original][music]amix=inputs=2:duration=first:dropout_transition=2[audio]",
+            "-map", "0:v:0", "-map", "[audio]"
+          ]
+        : [
+            "-i", outputName, "-stream_loop", "-1", "-i", "background-music",
+            "-map", "0:v:0", "-map", "1:a:0"
+          ];
+      musicArgs.push(
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
         "-shortest", "friday-with-music.mp4"
-      ]);
+      );
+      await ffmpeg.exec(musicArgs);
       const mixed = await ffmpeg.readFile("friday-with-music.mp4");
       await ffmpeg.writeFile(outputName, mixed);
     }

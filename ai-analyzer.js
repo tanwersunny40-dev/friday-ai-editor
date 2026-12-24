@@ -1,233 +1,295 @@
+
 import { pipeline, env } from "@huggingface/transformers";
 
 env.allowLocalModels = false;
+env.allowRemoteModels = true;
 env.useBrowserCache = true;
-env.backends.onnx.wasm.numThreads = 1;
 
-let modelPromise = null;
+let classifierPromise = null;
 
-const SCENE_LABELS = [
-  "romantic anime scene with two characters showing love",
-  "sad anime scene with crying or heartbreak",
-  "anime fight scene with action and combat",
-  "funny anime scene with comedy and humorous expressions",
-  "peaceful anime scenery with beautiful backgrounds",
-  "dramatic anime scene with emotional expressions"
-];
+const STYLE_PROMPTS = {
+  romantic: [
+    "a romantic anime scene showing love between two characters",
+    "a tender emotional anime couple scene",
+    "a beautiful anime sunset with a romantic atmosphere"
+  ],
 
-const STYLE_MAP = {
-  romantic: "romantic anime scene with two characters showing love",
-  sad: "sad anime scene with crying or heartbreak",
-  fight: "anime fight scene with action and combat",
-  comedy: "funny anime scene with comedy and humorous expressions"
+  sad: [
+    "a sad anime character crying",
+    "an emotional anime scene showing loneliness",
+    "a melancholic anime scene in the rain"
+  ],
+
+  fight: [
+    "an intense anime fight scene",
+    "anime characters battling with powerful attacks",
+    "a dramatic anime action scene"
+  ],
+
+  comedy: [
+    "a funny anime scene with exaggerated expressions",
+    "anime characters laughing together",
+    "a silly anime comedy moment"
+  ]
 };
 
-function throwIfAborted(signal) {
-  if (signal?.aborted) {
-    throw new DOMException("Scene analysis cancelled.", "AbortError");
+function report(onProgress, message) {
+  try {
+    onProgress(message);
+  } catch (error) {
+    console.warn("Progress callback error:", error);
   }
 }
 
-function getFrameBudget(requestedDuration) {
-  const mem = navigator.deviceMemory || 8;
-  const isAndroid = /Android/i.test(navigator.userAgent || "");
-  const baseCap = isAndroid ? (mem >= 8 ? 64 : 40) : 80;
-  if (requestedDuration === "180") return Math.min(baseCap, 64);
-  return baseCap;
-}
-
-async function loadAI(onProgress = () => {}, signal) {
-  throwIfAborted(signal);
-  if (!modelPromise) {
-    onProgress("AI model download ho raha hai...");
-    modelPromise = pipeline(
+async function getClassifier(onProgress) {
+  if (!classifierPromise) {
+    classifierPromise = pipeline(
       "zero-shot-image-classification",
       "Xenova/clip-vit-base-patch32",
       {
-        progress_callback: (p) => {
-          if (signal?.aborted) return;
-          if (p.status === "progress") {
-            onProgress(`AI model download: ${Math.round(p.progress || 0)}%`);
+        progress_callback: (progress) => {
+          if (
+            progress.status === "progress" &&
+            Number.isFinite(progress.progress)
+          ) {
+            report(
+              onProgress,
+              `Downloading AI model: ${Math.round(progress.progress)}%`
+            );
+          } else if (progress.status === "done") {
+            report(onProgress, "AI model file loaded.");
           }
         }
       }
-    ).catch((err) => {
-      modelPromise = null;
-      throw err;
+    ).catch((error) => {
+      classifierPromise = null;
+      throw error;
     });
   }
-  const classifier = await modelPromise;
-  throwIfAborted(signal);
-  onProgress("AI model ready hai.");
-  return classifier;
+
+  return classifierPromise;
 }
 
-function waitForEvent(target, eventName, timeoutMs = 12000, signal) {
+function waitForEvent(video, eventName, timeout = 15000) {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException("Scene analysis cancelled.", "AbortError"));
-      return;
-    }
+    let timer;
 
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`Video ${eventName} timeout.`));
-    }, timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      video.removeEventListener(eventName, success);
+      video.removeEventListener("error", failure);
+    };
 
-    const onSuccess = () => {
+    const success = () => {
       cleanup();
       resolve();
     };
 
-    const onError = () => {
+    const failure = () => {
       cleanup();
-      reject(new Error("Video frame load nahi ho paya."));
+      reject(new Error("Video loading or seeking failed."));
     };
 
-    const onAbort = () => {
+    timer = setTimeout(() => {
       cleanup();
-      reject(new DOMException("Scene analysis cancelled.", "AbortError"));
-    };
+      reject(new Error(`Video ${eventName} timed out.`));
+    }, timeout);
 
-    const cleanup = () => {
-      clearTimeout(timer);
-      target.removeEventListener(eventName, onSuccess);
-      target.removeEventListener("error", onError);
-      signal?.removeEventListener("abort", onAbort);
-    };
-
-    target.addEventListener(eventName, onSuccess, { once: true });
-    target.addEventListener("error", onError, { once: true });
-    signal?.addEventListener("abort", onAbort, { once: true });
+    video.addEventListener(eventName, success, { once: true });
+    video.addEventListener("error", failure, { once: true });
   });
 }
 
-async function seekWithRetry(video, time, signal) {
-  throwIfAborted(signal);
+async function seekTo(video, time) {
+  if (
+    Math.abs(video.currentTime - time) < 0.05 &&
+    video.readyState >= 2
+  ) {
+    return;
+  }
+
+  const pending = waitForEvent(video, "seeked");
   video.currentTime = time;
-  try {
-    await waitForEvent(video, "seeked", 12000, signal);
-  } catch (err) {
-    if (err?.name === "AbortError") throw err;
-    video.currentTime = Math.max(0, time - 0.15);
-    await waitForEvent(video, "seeked", 12000, signal);
-  }
+  await pending;
 }
 
-function drawCover(ctx, video, size = 224) {
-  const vw = video.videoWidth || size;
-  const vh = video.videoHeight || size;
-  const scale = Math.max(size / vw, size / vh);
-  const sw = size / scale;
-  const sh = size / scale;
-  const sx = (vw - sw) / 2;
-  const sy = (vh - sh) / 2;
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, size, size);
+function getClipStart(time, duration, clipLength) {
+  return Math.max(
+    0,
+    Math.min(time - clipLength / 2, duration - clipLength)
+  );
 }
 
-async function canvasToClassifierInput(canvas) {
-  if (typeof canvas.toBlob === "function") {
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
-    if (blob) {
-      const url = URL.createObjectURL(blob);
-      return { input: url, revoke: () => URL.revokeObjectURL(url) };
+function rankScenes(scenes, minimumGap = 3) {
+  const ranked = [...scenes].sort(
+    (a, b) => b.score - a.score
+  );
+
+  const selected = [];
+
+  for (const scene of ranked) {
+    const overlaps = selected.some(
+      (item) =>
+        Math.abs(item.start - scene.start) < minimumGap
+    );
+
+    if (!overlaps) {
+      selected.push(scene);
     }
-  }
-  return { input: canvas.toDataURL("image/jpeg", 0.72), revoke: () => {} };
-}
 
-export function selectNonOverlappingScenes(scenes, targetCount, minGap = 3.5) {
-  if (!Array.isArray(scenes) || targetCount <= 0) return [];
-  const sorted = [...scenes].sort((a, b) => b.selectedStyleScore - a.selectedStyleScore);
-  const chosen = [];
-
-  for (const scene of sorted) {
-    const ok = chosen.every((item) => Math.abs(item.time - scene.time) >= minGap);
-    if (ok) chosen.push(scene);
-    if (chosen.length >= targetCount) break;
+    if (selected.length >= 20) break;
   }
 
-  return chosen.sort((a, b) => a.time - b.time);
+  return selected.sort((a, b) => a.start - b.start);
 }
 
 export async function analyzeVideoScenes(
-  videoFile,
-  style = "romantic",
-  requestedDuration = "auto",
-  onProgress = () => {},
-  signal
+  file,
+  style,
+  onProgress = () => {}
 ) {
-  if (!videoFile) throw new Error("Pehle video file select karein.");
-  const targetLabel = STYLE_MAP[style];
-  if (!targetLabel) throw new Error("Valid editing style select karein.");
+  if (!file || typeof file.size !== "number" || file.size <= 0) {
+    throw new Error("Please select a valid video.");
+  }
 
-  const classifier = await loadAI(onProgress, signal);
+  if (!STYLE_PROMPTS[style]) {
+    throw new Error(
+      "Invalid editing style. Use romantic, sad, fight or comedy."
+    );
+  }
 
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  const videoURL = URL.createObjectURL(videoFile);
-  video.src = videoURL;
+  let video;
+  let videoURL;
 
   try {
-    onProgress("Video metadata read ho raha hai...");
-    await waitForEvent(video, "loadedmetadata", 15000, signal);
+    report(onProgress, "Loading AI model...");
+
+    const classifier = await getClassifier(onProgress);
+
+    video = document.createElement("video");
+    videoURL = URL.createObjectURL(file);
+
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+    video.src = videoURL;
+
+    if (video.readyState < 1) {
+      await waitForEvent(video, "loadedmetadata");
+    }
 
     const duration = video.duration;
-    if (!Number.isFinite(duration) || duration < 6) {
-      throw new Error("Video kam se kam 6 seconds ka hona chahiye.");
+
+    if (!Number.isFinite(duration) || duration < 3) {
+      throw new Error("Video must be at least 3 seconds long.");
     }
-
-    const clipLength = 3;
-    const effectiveTarget =
-      requestedDuration === "auto"
-        ? Math.min(180, Math.floor(duration))
-        : Number(requestedDuration);
-
-    const requiredClips = Math.max(1, Math.floor(effectiveTarget / clipLength));
-    const frameBudget = getFrameBudget(requestedDuration);
-    const maxFrames = Math.min(frameBudget, Math.max(requiredClips * 2, 16));
-    const step = Math.max(1.5, (duration - clipLength) / maxFrames);
 
     const canvas = document.createElement("canvas");
+
     canvas.width = 224;
     canvas.height = 224;
-    const ctx = canvas.getContext("2d");
 
-    const scenes = [];
-    for (let i = 0; i < maxFrames; i++) {
-      throwIfAborted(signal);
-      const time = Math.min(i * step, Math.max(0, duration - clipLength));
-      onProgress(`Scene ${i + 1}/${maxFrames} analyze ho raha hai...`);
+    const context = canvas.getContext("2d");
 
-      await seekWithRetry(video, time, signal);
-      throwIfAborted(signal);
-      drawCover(ctx, video, 224);
-
-      const frame = await canvasToClassifierInput(canvas);
-      try {
-        const predictions = await classifier(frame.input, SCENE_LABELS);
-        throwIfAborted(signal);
-        const stylePred = predictions.find((p) => p.label === targetLabel);
-        scenes.push({
-          time: Number(time.toFixed(2)),
-          selectedStyleScore: stylePred?.score ?? 0
-        });
-      } finally {
-        frame.revoke();
-      }
+    if (!context) {
+      throw new Error("Could not create video analysis canvas.");
     }
 
-    const selectedScenes = selectNonOverlappingScenes(scenes, requiredClips, 3.5);
-    const actualSeconds = selectedScenes.length * clipLength;
-    onProgress(`Analysis complete: ${selectedScenes.length} scenes (~${actualSeconds}s).`);
+    // Low-memory sampling: maximum 24 frames.
+    const sampleCount = Math.min(
+      24,
+      Math.max(8, Math.ceil(duration / 45))
+    );
 
-    return { duration, clipLength, selectedScenes };
+    const interval = duration / sampleCount;
+    const clipLength = Math.min(3, duration);
+    const scenes = [];
+
+    for (let i = 0; i < sampleCount; i++) {
+      const time = Math.min(
+        duration - 0.1,
+        (i + 0.5) * interval
+      );
+
+      report(
+        onProgress,
+        `Analysing scene ${i + 1}/${sampleCount}...`
+      );
+
+      await seekTo(video, time);
+
+      context.drawImage(
+        video,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+
+      const predictions = await classifier(
+        canvas,
+        STYLE_PROMPTS[style]
+      );
+
+      if (!Array.isArray(predictions) || predictions.length === 0) {
+        continue;
+      }
+
+      const best = predictions.reduce((current, item) =>
+        item.score > current.score ? item : current
+      );
+
+      const start = getClipStart(
+        time,
+        duration,
+        clipLength
+      );
+
+      scenes.push({
+        start,
+        end: Math.min(duration, start + clipLength),
+        time,
+        score: Number(best.score) || 0,
+        label: best.label || "unknown",
+        style
+      });
+    }
+
+    if (scenes.length === 0) {
+      throw new Error("AI could not identify any scenes.");
+    }
+
+    const selectedScenes = rankScenes(scenes);
+
+    report(
+      onProgress,
+      `Analysis complete. ${selectedScenes.length} scenes selected.`
+    );
+
+    return {
+      duration,
+      style,
+      scenes,
+      selectedScenes,
+      model: "Xenova/clip-vit-base-patch32"
+    };
+
+  } catch (error) {
+    console.error("Friday AI Analyzer:", error);
+
+    throw new Error(
+      error.message || "Video analysis failed."
+    );
+
   } finally {
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-    URL.revokeObjectURL(videoURL);
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+
+    if (videoURL) {
+      URL.revokeObjectURL(videoURL);
+    }
   }
 }

@@ -1,0 +1,176 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #090b12;
+  color: #f4f5fa;
+  font-family: Arial, sans-serif;
+}
+
+.container {
+  width: min(100% - 24px, 720px);
+  margin: auto;
+  padding: 20px 0 45px;
+}
+
+.header {
+  text-align: center;
+  padding: 28px 10px;
+}
+
+.logo {
+  font-size: 38px;
+  font-weight: 900;
+  letter-spacing: 7px;
+  color: #9d8cff;
+}
+
+.version {
+  margin-top: 8px;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #a8a8bd;
+}
+
+.header p {
+  color: #a5a6b8;
+  font-size: 14px;
+}
+
+.panel {
+  background: #151925;
+  border: 1px solid #292f40;
+  border-radius: 15px;
+  padding: 19px;
+  margin-bottom: 16px;
+}
+
+h2 {
+  font-size: 17px;
+  margin: 0 0 15px;
+}
+
+.panel h2:not(:first-child) {
+  margin-top: 22px;
+}
+
+.upload {
+  display: block;
+  padding: 18px;
+  border: 1px dashed #7770ba;
+  border-radius: 10px;
+  background: #20243a;
+  text-align: center;
+  color: #d4ceff;
+  cursor: pointer;
+}
+
+.upload input {
+  display: none;
+}
+
+.upload span {
+  font-weight: bold;
+}
+
+select,
+textarea {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #363d52;
+  border-radius: 9px;
+  background: #0e1220;
+  color: white;
+  font-size: 15px;
+  outline: none;
+}
+
+textarea {
+  resize: vertical;
+}
+
+#videoInfo,
+#musicInfo {
+  color: #a9adc0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+video {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: black;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 10px;
+  background: #7965e8;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#analysis {
+  margin-top: 14px;
+  color: #c4c8d8;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+#progress {
+  margin-top: 14px;
+  color: #c5c8d8;
+  font-size: 14px;
+}
+
+progress {
+  width: 100%;
+  height: 12px;
+  margin-top: 12px;
+  accent-color: #907cff;
+}
+
+#download {
+  display: block;
+  margin-top: 18px;
+  padding: 15px;
+  border-radius: 10px;
+  background: #237c58;
+  color: white;
+  text-align: center;
+  text-decoration: none;
+  font-weight: bold;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  .container {
+    width: calc(100% - 18px);
+  }
+
+  .panel {
+    padding: 15px;
+  }
+
+  .logo {
+    font-size: 32px;
+  }
+}

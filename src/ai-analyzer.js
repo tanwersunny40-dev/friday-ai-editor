@@ -1,6 +1,6 @@
 import { pipeline, env } from "@huggingface/transformers";
 
-// Keep downloaded model files in the browser cache for later offline use.
+// Cache downloaded model files for later runs.
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
@@ -21,9 +21,7 @@ function getClassifier(onProgress) {
       "Xenova/clip-vit-base-patch32",
       {
         progress_callback: (event) => {
-          if (event && typeof event.progress === "number") {
-            onProgress?.(event);
-          }
+          if (event && typeof event.progress === "number") onProgress?.(event);
         }
       }
     ).catch((error) => {
@@ -34,36 +32,84 @@ function getClassifier(onProgress) {
   return classifierPromise;
 }
 
-function seek(video, time) {
+function mediaError(video) {
+  const code = video.error?.code;
+  const reason = code === 1 ? "loading aborted" :
+    code === 2 ? "network error" :
+    code === 3 ? "video decoding failed (unsupported codec may be used)" :
+    code === 4 ? "video format or codec is unsupported" : "unknown media error";
+  return `Could not decode video frame: ${reason}. Try an MP4 video encoded with H.264.`;
+}
+
+function waitForEvent(video, eventName, timeoutMs = 12000) {
   return new Promise((resolve, reject) => {
-    const done = () => {
-      cleanup();
+    if (eventName === "loadeddata" && video.readyState >= 2) {
       resolve();
-    };
-    const fail = () => {
-      cleanup();
-      reject(new Error("Could not read a video frame."));
-    };
+      return;
+    }
+    let timer;
     const cleanup = () => {
-      video.removeEventListener("seeked", done);
+      clearTimeout(timer);
+      video.removeEventListener(eventName, done);
       video.removeEventListener("error", fail);
     };
-    video.addEventListener("seeked", done, { once: true });
+    const done = () => { cleanup(); resolve(); };
+    const fail = () => { cleanup(); reject(new Error(mediaError(video))); };
+    video.addEventListener(eventName, done, { once: true });
     video.addEventListener("error", fail, { once: true });
-    video.currentTime = time;
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(mediaError(video) + " Browser did not provide a decoded frame in time."));
+    }, timeoutMs);
   });
+}
+
+async function seek(video, time) {
+  if (Math.abs(video.currentTime - time) < 0.04 && video.readyState >= 2) return;
+
+  const finished = waitForEvent(video, "seeked");
+  try {
+    video.currentTime = time;
+  } catch (error) {
+    throw new Error("Video seek failed: " + (error?.message || error));
+  }
+  await finished;
+  if (video.readyState < 2) await waitForEvent(video, "loadeddata");
 }
 
 async function captureFrame(video, time) {
   await seek(video, time);
+  if (!video.videoWidth || !video.videoHeight || video.readyState < 2) {
+    throw new Error(mediaError(video));
+  }
+
+  // Wait for an actual composited video frame when the browser supports it.
+  if (typeof video.requestVideoFrameCallback === "function") {
+    await new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) { settled = true; resolve(); }
+      }, 1500);
+      video.requestVideoFrameCallback(() => {
+        if (!settled) { settled = true; clearTimeout(timer); resolve(); }
+      });
+    });
+  }
+
   const canvas = document.createElement("canvas");
   const maxWidth = 448;
   const scale = Math.min(1, maxWidth / video.videoWidth);
   canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
   canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-  const context = canvas.getContext("2d", { willReadFrequently: false });
-  context.drawImage(video, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.82);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser could not create a canvas for video analysis.");
+
+  try {
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } catch (error) {
+    throw new Error("Could not capture decoded video frame: " + (error?.message || error));
+  }
 }
 
 export async function analyzeScenes(file, options = {}) {
@@ -76,24 +122,20 @@ export async function analyzeScenes(file, options = {}) {
   video.src = objectUrl;
 
   try {
-    await new Promise((resolve, reject) => {
-      video.onloadedmetadata = resolve;
-      video.onerror = () => reject(new Error("Video metadata could not be loaded."));
-    });
-
+    video.load();
+    await waitForEvent(video, "loadedmetadata");
     if (!Number.isFinite(video.duration) || video.duration <= 0) {
       throw new Error("Video duration is invalid.");
     }
+    await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
     const frameCount = Math.min(16, Math.max(4, Math.ceil(video.duration / 8)));
     const results = [];
 
     for (let i = 0; i < frameCount; i++) {
-      const time = Math.min(
-        Math.max(0, video.duration - 0.15),
-        (video.duration * (i + 0.5)) / frameCount
-      );
+      const time = Math.min(Math.max(0.05, video.duration - 0.15),
+        (video.duration * (i + 0.5)) / frameCount);
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
       const image = await captureFrame(video, time);
@@ -116,7 +158,7 @@ export async function analyzeScenes(file, options = {}) {
     const totals = { romantic: 0, sad: 0, fight: 0, comedy: 0, other: 0 };
     for (const item of results) totals[item.category] += item.score;
 
-    const ranked = Object.entries(totals)
+    const ranking = Object.entries(totals)
       .filter(([key]) => key !== "other")
       .sort((a, b) => b[1] - a[1])
       .map(([category, score]) => ({
@@ -128,10 +170,13 @@ export async function analyzeScenes(file, options = {}) {
       model: "CLIP zero-shot image classification",
       framesAnalyzed: frameCount,
       scenes: results,
-      ranking: ranked,
+      ranking,
       note: "Frame-level visual classification. It may misread context and is not a perfect anime/story understanding model."
     };
   } finally {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
     URL.revokeObjectURL(objectUrl);
   }
 }

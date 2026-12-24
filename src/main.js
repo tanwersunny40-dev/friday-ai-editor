@@ -2,6 +2,7 @@
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
 import "./style.css";
+import { analyzeScenes } from "./ai-analyzer.js";
 
 const app = document.querySelector("#app");
 
@@ -292,38 +293,53 @@ async function analyzeVideo() {
     alert("Please select a video first.");
     return;
   }
-
   if (state.busy) return;
 
   state.busy = true;
   $("analyzeBtn").disabled = true;
+  $("editBtn").disabled = true;
+  setProgress(0);
+  $("analysis").textContent = "Loading visual AI model. First download needs internet; later runs may use the browser cache.";
 
   try {
-    setStatus("Reading video information...");
-    setProgress(10);
+    const result = await analyzeScenes(state.video, {
+      onProgress: (event) => {
+        if (event.stage === "frames") {
+          const percent = Math.round((event.current / event.total) * 100);
+          setProgress(percent);
+          setStatus(`AI analyzing frame ${event.current} of ${event.total}...`);
+        } else if (typeof event.progress === "number") {
+          setStatus("Downloading/loading AI model...");
+        }
+      }
+    });
 
-    const metadata = await getVideoMetadata(state.video);
-
-    const duration = formatTime(metadata.duration);
-    const resolution = `${metadata.width} × ${metadata.height}`;
+    const rows = result.ranking
+      .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% average frame score</p>`)
+      .join("");
+    const sceneRows = result.scenes
+      .map((item) => `<li>${formatTime(item.time)} — <strong>${item.category}</strong> (${Math.round(item.score * 100)}%)</li>`)
+      .join("");
 
     $("analysis").innerHTML = `
-      <p><strong>Video duration:</strong> ${duration}</p>
-      <p><strong>Resolution:</strong> ${resolution}</p>
-      <p><strong>File size:</strong> ${formatSize(state.video.size)}</p>
-      <p><strong>Selected style:</strong> ${state.style}</p>
-      <p><strong>Analysis:</strong> Basic video metadata checked.</p>
-      <p>Note: This version does not understand emotions or identify anime scenes semantically.</p>
+      <p><strong>AI model:</strong> ${result.model}</p>
+      <p><strong>Frames analyzed:</strong> ${result.framesAnalyzed}</p>
+      <h3>Style ranking</h3>
+      ${rows}
+      <h3>Frame results</h3>
+      <ul>${sceneRows}</ul>
+      <p>${result.note}</p>
     `;
-
     setProgress(100);
-    setStatus("Basic analysis complete.");
+    setStatus("Visual AI analysis complete. Automatic scene-cut montage is not connected yet.");
   } catch (error) {
     console.error(error);
-    setStatus("Analysis failed: " + error.message);
+    $("analysis").textContent = "AI analysis failed: " + error.message + ". Check internet for the first model download, then retry.";
+    setStatus("AI analysis failed.");
   } finally {
     state.busy = false;
     $("analyzeBtn").disabled = false;
+    $("editBtn").disabled = false;
   }
 }
 

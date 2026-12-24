@@ -137,7 +137,7 @@ export async function analyzeScenes(file, options = {}) {
     await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
-    const frameCount = Math.min(16, Math.max(4, Math.ceil(video.duration / 8)));
+    const frameCount = Math.min(48, Math.max(8, Math.ceil(video.duration / 4)));
     const results = [];
 
     for (let i = 0; i < frameCount; i++) {
@@ -147,16 +147,27 @@ export async function analyzeScenes(file, options = {}) {
 
       const image = await captureFrame(video, time);
       const predictions = await classifier(image, LABELS.map((item) => item.text));
-      const best = predictions[0];
-      const matched = LABELS.find((item) => item.text === best.label) || LABELS[4];
+      const scored = predictions.map((prediction) => ({
+        ...prediction,
+        category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
+      }));
+      const styleScores = scored.filter((item) => item.category !== "other")
+        .sort((a, b) => b.score - a.score);
+      const bestStyle = styleScores[0];
+      const otherScore = scored.find((item) => item.category === "other")?.score || 0;
+      const matched = bestStyle && bestStyle.score > otherScore
+        ? LABELS.find((item) => item.key === bestStyle.category)
+        : LABELS[4];
+      const selectedScore = matched.key === "other" ? otherScore : bestStyle.score;
 
       results.push({
         time,
         category: matched.key,
         label: matched.text,
-        score: Number(best.score || 0),
-        predictions: predictions.slice(0, 3).map((item) => ({
+        score: Number(selectedScore || 0),
+        predictions: scored.slice().sort((a, b) => b.score - a.score).slice(0, 5).map((item) => ({
           label: item.label,
+          category: item.category,
           score: Number(item.score || 0)
         }))
       });
@@ -178,7 +189,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Frame-level visual classification. It may misread context and is not a perfect anime/story understanding model."
+      note: "Analyzes up to 48 evenly spaced frames and compares all requested styles. It is visual frame sampling, not full story or motion understanding; scene boundaries are estimated."
     };
   } finally {
     if (ownsVideo) {

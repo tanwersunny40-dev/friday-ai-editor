@@ -17,7 +17,8 @@ const state = {
   duration: "auto",
   quality: "720",
   ffmpeg: null,
-  busy: false
+  busy: false,
+  analysisResult: null
 };
 
 app.innerHTML = `
@@ -139,8 +140,9 @@ $("videoInput").addEventListener("change", (event) => {
   $("videoInfo").textContent =
     `${file.name} | ${formatSize(file.size)}`;
 
-  $("analysis").textContent = "Video ready for analysis.";
+  $("analysis").textContent = "Video ready for analysis. Run Analyze Video before AI editing.";
   $("download").hidden = true;
+  state.analysisResult = null;
 });
 
 $("musicInput").addEventListener("change", (event) => {
@@ -341,6 +343,7 @@ async function analyzeVideo() {
       }
     });
 
+    state.analysisResult = result;
     const rows = result.ranking
       .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% average frame score</p>`)
       .join("");
@@ -358,7 +361,7 @@ async function analyzeVideo() {
       <p>${result.note}</p>
     `;
     setProgress(100);
-    setStatus("Visual AI analysis complete. Automatic scene-cut montage is not connected yet.");
+    setStatus("AI analysis complete. Matching scenes are ready for editing.");
   } catch (error) {
     console.error(error);
     $("analysis").textContent = "AI analysis failed: " + error.message + ". Check internet for the first model download, then retry.";
@@ -384,6 +387,76 @@ function getSubtitleFilter() {
   if (!state.subtitles.trim()) return "";
 
   return "subtitles=subtitles.srt";
+}
+
+function chooseStyleClips(result, targetDuration, videoDuration) {
+  const matching = result.scenes
+    .filter((scene) => scene.category === state.style)
+    .sort((a, b) => b.score - a.score);
+
+  if (!matching.length) {
+    throw new Error(`AI did not identify any ${state.style} moments. Try another style or analyze a different video.`);
+  }
+
+  // Each sampled frame represents a short neighborhood, not a verified scene boundary.
+  const clipLength = Math.min(4, Math.max(2, targetDuration / 8));
+  const candidates = matching.map((scene) => ({
+    start: Math.max(0, Math.min(videoDuration - clipLength, scene.time - clipLength / 2)),
+    score: scene.score
+  })).sort((a, b) => a.start - b.start);
+
+  const unique = [];
+  for (const item of candidates) {
+    if (!unique.some((old) => Math.abs(old.start - item.start) < clipLength * 0.75)) unique.push(item);
+  }
+  unique.sort((a, b) => b.score - a.score);
+
+  const chosen = [];
+  let total = 0;
+  for (const item of unique) {
+    if (total >= targetDuration) break;
+    const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
+    if (length <= 0.5) continue;
+    chosen.push({ start: item.start, duration: length });
+    total += length;
+  }
+  if (!chosen.length) throw new Error("Could not build clips from the AI scene results.");
+  return chosen.sort((a, b) => a.start - b.start);
+}
+
+async function hasAudioStream(ffmpeg, inputName) {
+  try {
+    await ffmpeg.exec(["-i", inputName, "-map", "0:a:0", "-t", "0.1", "-f", "null", "-"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, withAudio) {
+  const parts = [];
+  clips.forEach((clip, index) => {
+    const end = clip.start + clip.duration;
+    parts.push(`[0:v]trim=start=${clip.start.toFixed(3)}:end=${end.toFixed(3)},setpts=PTS-STARTPTS,${videoFilter}[v${index}]`);
+    if (withAudio) {
+      parts.push(`[0:a]atrim=start=${clip.start.toFixed(3)}:end=${end.toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`);
+    }
+  });
+  const concatInputs = clips.map((_, index) => withAudio ? `[v${index}][a${index}]` : `[v${index}]`).join("");
+  parts.push(`${concatInputs}concat=n=${clips.length}:v=1:a=${withAudio ? 1 : 0}[vout]${withAudio ? ";[vout]null[vfinal];" + clips.map((_,i)=>`[a${i}]`).join("") : ""}`);
+  // Build a single concat graph for video and, when available, source audio.
+  const graph = withAudio
+    ? clips.map((clip,index)=>`[0:v]trim=start=${clip.start.toFixed(3)}:end=${(clip.start+clip.duration).toFixed(3)},setpts=PTS-STARTPTS,${videoFilter}[v${index}];[0:a]atrim=start=${clip.start.toFixed(3)}:end=${(clip.start+clip.duration).toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`).join(";") +
+      ";" + clips.map((_,index)=>`[v${index}][a${index}]`).join("") + `concat=n=${clips.length}:v=1:a=1[vout][aout]`
+    : clips.map((clip,index)=>`[0:v]trim=start=${clip.start.toFixed(3)}:end=${(clip.start+clip.duration).toFixed(3)},setpts=PTS-STARTPTS,${videoFilter}[v${index}]`).join(";") +
+      ";" + clips.map((_,index)=>`[v${index}]`).join("") + `concat=n=${clips.length}:v=1:a=0[vout]`;
+
+  const args=["-i",inputName,"-filter_complex",graph,"-map","[vout]"];
+  if(withAudio) args.push("-map","[aout]");
+  args.push("-c:v","libx264","-preset","ultrafast","-crf","24","-pix_fmt","yuv420p");
+  if(withAudio) args.push("-c:a","aac","-b:a","128k");
+  args.push("-movflags","+faststart",outputName);
+  await ffmpeg.exec(args);
 }
 
 async function exportVideo() {
@@ -413,47 +486,36 @@ async function exportVideo() {
     await writeInput(ffmpeg, state.video, inputName);
 
     const duration = getTargetDuration(metadata.duration);
-    const videoFilter = getVideoFilter();
+    if (!state.analysisResult) {
+      setStatus("Analyzing video for your selected editing style...");
+      state.analysisResult = await analyzeScenes(state.video, {
+        videoElement: $("preview"),
+        onProgress: (event) => {
+          if (event.stage === "frames") setStatus(`AI finding matching moments: ${event.current}/${event.total}`);
+          else if (typeof event.progress === "number") setStatus("Loading visual AI model...");
+        }
+      });
+    }
 
-    const args = [
-      "-i", inputName,
-      "-t", String(duration),
-      "-vf", videoFilter,
-      "-c:v", "libx264",
-      "-preset", "ultrafast",
-      "-crf", "24",
-      "-pix_fmt", "yuv420p"
-    ];
+    const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+    const videoFilter = getVideoFilter();
+    setStatus(`Friday selected ${clips.length} ${state.style} clips. Preparing montage...`);
+
+    const audioAvailable = await hasAudioStream(ffmpeg, inputName);
+    await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);
 
     if (state.music) {
       setStatus("Adding optional background music...");
       await writeInput(ffmpeg, state.music, "background-music");
-
-      args.push(
-        "-stream_loop", "-1",
-        "-i", "background-music",
-        "-filter_complex",
-        "[0:a]volume=1[original];[1:a]volume=0.18[music];[original][music]amix=inputs=2:duration=first:dropout_transition=2[audio]",
-        "-map", "0:v:0",
-        "-map", "[audio]"
-      );
-    } else {
-      args.push(
-        "-map", "0:v:0",
-        "-map", "0:a?"
-      );
+      await ffmpeg.exec([
+        "-i", outputName, "-stream_loop", "-1", "-i", "background-music",
+        "-filter_complex", "[0:a]volume=1[original];[1:a]volume=0.18[music];[original][music]amix=inputs=2:duration=first:dropout_transition=2[audio]",
+        "-map", "0:v:0", "-map", "[audio]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+        "-shortest", "friday-with-music.mp4"
+      ]);
+      const mixed = await ffmpeg.readFile("friday-with-music.mp4");
+      await ffmpeg.writeFile(outputName, mixed);
     }
-
-    args.push(
-      "-c:a", "aac",
-      "-b:a", "128k",
-      "-movflags", "+faststart",
-      "-shortest",
-      outputName
-    );
-
-    setStatus("Friday is exporting your video...");
-    await ffmpeg.exec(args);
 
     const data = await ffmpeg.readFile(outputName);
     const blob = new Blob([data], { type: "video/mp4" });

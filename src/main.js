@@ -444,31 +444,40 @@ async function hasAudioStream(ffmpeg, inputName) {
 }
 
 async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, withAudio) {
-  const parts = [];
-  clips.forEach((clip, index) => {
-    const end = clip.start + clip.duration;
-    parts.push(`[0:v]trim=start=${clip.start.toFixed(3)}:end=${end.toFixed(3)},setpts=PTS-STARTPTS,${videoFilter}[v${index}]`);
-    if (withAudio) {
-      parts.push(`[0:a]atrim=start=${clip.start.toFixed(3)}:end=${end.toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`);
-    }
-  });
-  const concatInputs = clips.map((_, index) => withAudio ? `[v${index}][a${index}]` : `[v${index}]`).join("");
-  parts.push(`${concatInputs}concat=n=${clips.length}:v=1:a=${withAudio ? 1 : 0}[vout]${withAudio ? ";[vout]null[vfinal];" + clips.map((_,i)=>`[a${i}]`).join("") : ""}`);
-  // Build a single concat graph for video and, when available, source audio.
-  const graph = withAudio
-    ? clips.map((clip,index)=>`[0:v]trim=start=${clip.start.toFixed(3)}:end=${(clip.start+clip.duration).toFixed(3)},setpts=PTS-STARTPTS,${videoFilter}[v${index}];[0:a]atrim=start=${clip.start.toFixed(3)}:end=${(clip.start+clip.duration).toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`).join(";") +
-      ";" + clips.map((_,index)=>`[v${index}][a${index}]`).join("") + `concat=n=${clips.length}:v=1:a=1[vout][aout]`
-    : clips.map((clip,index)=>`[0:v]trim=start=${clip.start.toFixed(3)}:end=${(clip.start+clip.duration).toFixed(3)},setpts=PTS-STARTPTS,${videoFilter}[v${index}]`).join(";") +
-      ";" + clips.map((_,index)=>`[v${index}]`).join("") + `concat=n=${clips.length}:v=1:a=0[vout]`;
+  // Encode one short segment at a time. This avoids a giant filter graph that
+  // can stall or exhaust memory on Android browsers.
+  const list = [];
+  for (let index = 0; index < clips.length; index++) {
+    const clip = clips[index];
+    const partName = `friday-part-${index}.mp4`;
+    const args = [
+      "-ss", clip.start.toFixed(3),
+      "-i", inputName,
+      "-t", clip.duration.toFixed(3),
+      "-vf", videoFilter,
+      "-map", "0:v:0"
+    ];
+    if (withAudio) args.push("-map", "0:a:0");
+    args.push(
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
+      "-pix_fmt", "yuv420p"
+    );
+    if (withAudio) args.push("-c:a", "aac", "-b:a", "96k");
+    args.push("-avoid_negative_ts", "make_zero", "-movflags", "+faststart", partName);
 
-  const args=["-i",inputName,"-filter_complex",graph,"-map","[vout]"];
-  if(withAudio) args.push("-map","[aout]");
-  args.push("-c:v","libx264","-preset","ultrafast","-crf","24","-pix_fmt","yuv420p");
-  if(withAudio) args.push("-c:a","aac","-b:a","128k");
-  args.push("-movflags","+faststart",outputName);
-  await ffmpeg.exec(args);
+    setStatus(`Rendering selected clip ${index + 1} of ${clips.length}...`);
+    setProgress(Math.round((index / clips.length) * 85));
+    const exitCode = await ffmpeg.exec(args);
+    if (exitCode !== 0) throw new Error(`Could not render selected clip ${index + 1}.`);
+    list.push(`file '${partName}'`);
+  }
+
+  await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\\n")));
+  setStatus("Joining finished clips...");
+  const joinArgs = ["-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
+  const joinCode = await ffmpeg.exec(joinArgs);
+  if (joinCode !== 0) throw new Error("Could not join the rendered clips.");
 }
-
 async function exportVideo() {
   if (!state.video) {
     alert("Please select a video first.");

@@ -192,9 +192,9 @@ async function loadFFmpeg() {
   });
 
   const assetBase = new URL(`${import.meta.env.BASE_URL}ffmpeg/`, window.location.origin);
-  const coreURL = new URL("ffmpeg-core.js", assetBase).href;
-  const wasmURL = new URL("ffmpeg-core.wasm", assetBase).href;
-  const classWorkerURL = new URL("worker.js", assetBase).href;
+  const coreURL = new URL("core/ffmpeg-core.js", assetBase).href;
+  const wasmURL = new URL("core/ffmpeg-core.wasm", assetBase).href;
+  const classWorkerURL = new URL("lib/worker.js", assetBase).href;
 
   await ffmpeg.load({ coreURL, wasmURL, classWorkerURL });
 

@@ -1,9 +1,6 @@
 
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
-import coreURL from "@ffmpeg/core/dist/umd/ffmpeg-core.js?url";
-import wasmURL from "@ffmpeg/core/dist/umd/ffmpeg-core.wasm?url";
-import workerURL from "@ffmpeg/core/dist/umd/ffmpeg-core.worker.js?url";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
 

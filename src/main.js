@@ -1,6 +1,9 @@
 
 import { FFmpeg } from "@ffmpeg/ffmpeg";
-import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import { fetchFile } from "@ffmpeg/util";
+import coreURL from "@ffmpeg/core/dist/umd/ffmpeg-core.js?url";
+import wasmURL from "@ffmpeg/core/dist/umd/ffmpeg-core.wasm?url";
+import workerURL from "@ffmpeg/core/dist/umd/ffmpeg-core.worker.js?url";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
 
@@ -191,19 +194,7 @@ async function loadFFmpeg() {
     setProgress(Math.round(progress * 100));
   });
 
-  const baseURL =
-    "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
-
-  await ffmpeg.load({
-    coreURL: await toBlobURL(
-      `${baseURL}/ffmpeg-core.js`,
-      "text/javascript"
-    ),
-    wasmURL: await toBlobURL(
-      `${baseURL}/ffmpeg-core.wasm`,
-      "application/wasm"
-    )
-  });
+  await ffmpeg.load({ coreURL, wasmURL, workerURL });
 
   state.ffmpeg = ffmpeg;
   return ffmpeg;

@@ -7,15 +7,20 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "prebuild": "node scripts/copy-ffmpeg-assets.js"
+    "prebuild": "node scripts/copy-ffmpeg-assets.js",
+    "cap:sync": "cap sync android",
+    "android:open": "cap open android"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "0.12.10",
     "@ffmpeg/util": "0.12.1",
     "@huggingface/transformers": "3.7.2",
-    "@ffmpeg/core": "0.12.10"
+    "@ffmpeg/core": "0.12.10",
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
   },
   "devDependencies": {
-    "vite": "6.4.1"
+    "vite": "6.4.1",
+    "@capacitor/cli": "^7.4.3"
   }
 }

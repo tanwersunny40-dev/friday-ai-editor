@@ -119,6 +119,10 @@ export async function analyzeScenes(file, options = {}) {
   video.preload = "auto";
   video.muted = true;
   video.playsInline = true;
+  // Keep the decoder attached to the document. Some mobile browsers do not
+  // reliably decode frames from a detached video element during seeking.
+  video.style.cssText = "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.appendChild(video);
   video.src = objectUrl;
 
   try {
@@ -128,6 +132,14 @@ export async function analyzeScenes(file, options = {}) {
       throw new Error("Video duration is invalid.");
     }
     await waitForEvent(video, "loadeddata");
+
+    // Start muted playback so mobile browsers submit decoded frames reliably.
+    // If autoplay is blocked, seeking is still attempted as a fallback.
+    try {
+      await video.play();
+    } catch {
+      // Continue with seek-based capture.
+    }
 
     const classifier = await getClassifier(onProgress);
     const frameCount = Math.min(16, Math.max(4, Math.ceil(video.duration / 8)));
@@ -177,6 +189,7 @@ export async function analyzeScenes(file, options = {}) {
     video.pause();
     video.removeAttribute("src");
     video.load();
+    video.remove();
     URL.revokeObjectURL(objectUrl);
   }
 }

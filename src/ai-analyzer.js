@@ -83,18 +83,7 @@ async function captureFrame(video, time) {
     throw new Error(mediaError(video));
   }
 
-  // Wait for an actual composited video frame when the browser supports it.
-  if (typeof video.requestVideoFrameCallback === "function") {
-    await new Promise((resolve) => {
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) { settled = true; resolve(); }
-      }, 1500);
-      video.requestVideoFrameCallback(() => {
-        if (!settled) { settled = true; clearTimeout(timer); resolve(); }
-      });
-    });
-  }
+  // seeked + readyState already confirm a decoded frame; avoid extra mobile wait.
 
   const canvas = document.createElement("canvas");
   const maxWidth = 320;

@@ -1,6 +1,6 @@
 
 import { FFmpeg } from "@ffmpeg/ffmpeg";
-import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
 
@@ -192,27 +192,11 @@ async function loadFFmpeg() {
   });
 
   const assetBase = new URL(`${import.meta.env.BASE_URL}ffmpeg/`, window.location.origin);
-  const coreAsset = new URL("ffmpeg-core.js", assetBase).href;
-  const wasmAsset = new URL("ffmpeg-core.wasm", assetBase).href;
+  const coreURL = new URL("ffmpeg-core.js", assetBase).href;
+  const wasmURL = new URL("ffmpeg-core.wasm", assetBase).href;
+  const classWorkerURL = new URL("worker.js", assetBase).href;
 
-  // Fetch same-origin runtime files and convert them to Blob URLs.
-  // This avoids module-worker import failures on static hosting.
-  const [coreResponse, wasmResponse] = await Promise.all([
-    fetch(coreAsset, { cache: "no-cache" }),
-    fetch(wasmAsset, { cache: "no-cache" })
-  ]);
-  if (!coreResponse.ok) {
-    throw new Error(`FFmpeg core file not found (${coreResponse.status}): ${coreAsset}`);
-  }
-  if (!wasmResponse.ok) {
-    throw new Error(`FFmpeg WASM file not found (${wasmResponse.status}): ${wasmAsset}`);
-  }
-
-  const coreBlob = await coreResponse.blob();
-  const wasmBlob = await wasmResponse.blob();
-  const coreURL = await toBlobURL(URL.createObjectURL(coreBlob), "text/javascript");
-  const wasmURL = await toBlobURL(URL.createObjectURL(wasmBlob), "application/wasm");
-  await ffmpeg.load({ coreURL, wasmURL });
+  await ffmpeg.load({ coreURL, wasmURL, classWorkerURL });
 
   state.ffmpeg = ffmpeg;
   return ffmpeg;

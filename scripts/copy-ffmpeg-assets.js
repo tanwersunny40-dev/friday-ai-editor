@@ -1,10 +1,16 @@
 import { mkdirSync, copyFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
-const source = resolve("node_modules/@ffmpeg/core/dist/umd");
 const target = resolve("public/ffmpeg");
 mkdirSync(target, { recursive: true });
-for (const file of ["ffmpeg-core.js", "ffmpeg-core.wasm"]) {
-  copyFileSync(resolve(source, file), resolve(target, file));
+
+const assets = [
+  [resolve("node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js"), "ffmpeg-core.js"],
+  [resolve("node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm"), "ffmpeg-core.wasm"],
+  [resolve("node_modules/@ffmpeg/ffmpeg/dist/esm/worker.js"), "worker.js"]
+];
+
+for (const [source, name] of assets) {
+  copyFileSync(source, resolve(target, name));
 }
-console.log("FFmpeg runtime assets copied to public/ffmpeg");
+console.log("FFmpeg ESM core, WASM and worker copied to public/ffmpeg");

@@ -14,6 +14,7 @@ const state = {
   videoUrl: null,
   nativeVideoUri: null,
   nativeMetadata: null,
+  nativeMusicUri: null,
   music: null,
   musicUrl: null,
   style: "romantic",
@@ -80,6 +81,7 @@ app.innerHTML = `
 
     <section class="panel">
       <h2>4. Background Music (Optional)</h2>
+      <button id="nativeMusicBtn" type="button">Select music (Android native)</button>
       <label class="upload">
         <input id="musicInput" type="file" accept="audio/*">
         <span>Select background music</span>
@@ -106,6 +108,20 @@ app.innerHTML = `
 const $ = (id) => document.getElementById(id);
 
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
+$("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
+$("nativeMusicBtn").addEventListener("click", async () => {
+  if (state.busy) return;
+  try {
+    const picked = await NativeEditor.pickMusic();
+    state.nativeMusicUri = picked.uri;
+    state.music = null;
+    if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
+    state.musicUrl = null;
+    $("musicInfo").textContent = picked.name + " | Android native audio track";
+  } catch (error) {
+    if (!/cancel/i.test(error?.message || "")) setStatus("Music selection failed: " + (error?.message || error));
+  }
+});
 $("nativeVideoBtn").addEventListener("click", async () => {
   if (state.busy) return;
   try {
@@ -649,7 +665,8 @@ async function exportVideo() {
         uri: state.nativeVideoUri,
         clips,
         height: Number(state.quality),
-        aspect: state.aspect
+        aspect: state.aspect,
+        musicUri: state.nativeMusicUri || undefined
       });
       setProgress(100);
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +

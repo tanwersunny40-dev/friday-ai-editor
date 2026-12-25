@@ -443,10 +443,10 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
   }
 
-  // Give each distinct detected moment a little more usable context.
-  // The old 6-second cap could make a 60-second montage impossible even
+  // Give each distinct detected moment a little more usable context, while limiting each excerpt to avoid excessive repetition.
+  // The old short clip cap could make a longer montage impossible even
   // when several well-separated matching moments had been found.
-  const clipLength = Math.min(10, Math.max(4, targetDuration / Math.max(6, matching.length)));
+  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, matching.length)));
   const candidates = matching.map((scene) => {
     const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
     const confidence = Math.max(0, Math.min(1, scene.score || 0));

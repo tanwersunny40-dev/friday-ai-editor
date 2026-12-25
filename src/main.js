@@ -512,9 +512,12 @@ async function analyzeVideo() {
           const prepared = Math.max(0, Math.min(event.total, Number(event.current) || 0));
           setStatus(`Preparing AI frame batch after ${prepared} of ${event.total} frames...`);
         } else if (event.stage === "frames") {
-          const percent = Math.round((event.current / event.total) * 100);
+          const percent = Math.round((event.current / event.total) * 85);
           setProgress(percent);
           setStatus(`AI analyzing frame ${event.current} of ${event.total}...`);
+        } else if (event.stage === "verify") {
+          setProgress(85 + Math.round((event.current / Math.max(1, event.total)) * 15));
+          setStatus(`Checking scene continuity ${event.current} of ${event.total}...`);
         } else if (typeof event.progress === "number") {
           setStatus("Downloading/loading AI model...");
         }
@@ -621,7 +624,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     // A large sampling gap is not proof of one continuous scene.
     // Only nearby detections can support a longer excerpt; otherwise keep
     // the excerpt short to avoid including unrelated footage.
-    const supportWindow = Math.min(12, sampleGap * 0.75);
+    const supportWindow = Math.min(4, sampleGap * 1.5);
     const supportedByNeighbor =
       (previous?.category === state.style && scene.time - previous.time <= supportWindow) ||
       (next?.category === state.style && next.time - scene.time <= supportWindow);
@@ -633,11 +636,12 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     const confidence = scene.manualOverride
       ? 1
       : Math.max(0, Math.min(1, Number(scene.score) || 0));
-    const motionBonus = Math.min(0.05, Math.max(0, Number(scene.frameDifference) || 0) * 0.15);
-    const supportBonus = supportedByNeighbor ? 0.06 : 0;
+    const motionBonus = Math.min(0.035, Math.max(0, Number(scene.motionScore) || 0) * 0.07);
+    const validationBonus = Math.min(0.04, Math.max(0, Number(scene.validationSupport) || 0) * 0.04);
+    const supportBonus = supportedByNeighbor ? 0.04 : 0;
     const length = Math.min(clipLength, videoDuration);
     const start = Math.max(0, Math.min(Math.max(0, videoDuration - length), scene.time - length / 2));
-    return { start, duration: length, score: confidence + motionBonus + supportBonus };
+    return { start, duration: length, score: confidence + motionBonus + validationBonus + supportBonus };
   }).sort((a, b) => b.score - a.score);
 
   const chosen = [];
@@ -793,8 +797,11 @@ async function exportVideo() {
               const prepared = Math.max(0, Math.min(event.total, Number(event.current) || 0));
               setStatus(`Preparing Android AI frame batch after ${prepared} of ${event.total} frames...`);
             } else if (event.stage === "frames") {
-              setProgress(Math.round(event.current / event.total * 100));
+              setProgress(Math.round(event.current / event.total * 85));
               setStatus(`Android AI analyzing frame ${event.current}/${event.total}...`);
+            } else if (event.stage === "verify") {
+              setProgress(85 + Math.round(event.current / Math.max(1, event.total) * 15));
+              setStatus(`Checking scene continuity ${event.current}/${event.total}...`);
             }
           }
         });

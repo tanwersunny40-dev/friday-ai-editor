@@ -111,7 +111,7 @@ async function captureFrame(video, time) {
     try {
       if (attempt) {
         // Re-seek a little away and back to refresh a stalled Android decoder.
-        const nudge = Math.max(0.05, Math.min(video.duration - 0.2, time + 0.12));
+        const nudge = Math.max(0.05, Math.min(videoDuration - 0.2, time + 0.12));
         const nudged = waitForEvent(video, "seeked", 12000);
         video.currentTime = nudge;
         await nudged;
@@ -159,23 +159,39 @@ async function captureFrame(video, time) {
   }
 }
 
+async function captureNativeFrame(base64) {
+  const image = new Image();
+  image.src = "data:image/jpeg;base64," + base64;
+  await image.decode();
+  const scale = Math.min(1, 320 / image.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not create canvas for native frame analysis.");
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const sample = [];
+  const step = Math.max(4, Math.floor((canvas.width * canvas.height) / 256));
+  for (let pixel = 0; pixel < canvas.width * canvas.height; pixel += step) {
+    const offset = pixel * 4;
+    sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
+  }
+  return { image: "data:image/jpeg;base64," + base64, sample };
+}
+
 export async function analyzeScenes(file, options = {}) {
   const onProgress = options.onProgress || (() => {});
-  // Analyze with an isolated element so preview playback/controls cannot race
-  // with frame seeking on Android browsers.
-  const video = document.createElement("video");
-  const ownsVideo = true;
+  const nativeFrameProvider = options.nativeFrameProvider;
+  const video = nativeFrameProvider ? null : document.createElement("video");
+  const ownsVideo = !nativeFrameProvider;
   const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
-  const previousTime = video.currentTime || 0;
-  const wasPlaying = !video.paused;
-  video.pause();
-  if (ownsVideo) {
+  const duration = nativeFrameProvider ? Number(options.duration) : videoDuration;
+  if (video) {
+    video.pause();
     video.preload = "auto";
     video.muted = true;
     video.playsInline = true;
-    // This is a local object URL, so CORS mode is unnecessary. Keeping the
-    // decoder surface inside the viewport also avoids mobile browsers treating
-    // a fully off-screen, 2px video as a low-priority media element.
     video.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px;opacity:0.01;pointer-events:none;z-index:-1";
     document.body.appendChild(video);
     video.src = objectUrl;
@@ -183,11 +199,12 @@ export async function analyzeScenes(file, options = {}) {
   }
 
   try {
-    if (video.readyState < 1) await waitForEvent(video, "loadedmetadata");
-    if (!Number.isFinite(video.duration) || video.duration <= 0) {
+    if (video && video.readyState < 1) await waitForEvent(video, "loadedmetadata");
+    const videoDuration = nativeFrameProvider ? Number(options.duration) : videoDuration;
+    if (!Number.isFinite(videoDuration) || videoDuration <= 0) {
       throw new Error("Video duration is invalid.");
     }
-    await waitForEvent(video, "loadeddata");
+    if (video) await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
     // Adaptive sampling: classify one frame at a time and cap the work
@@ -196,16 +213,18 @@ export async function analyzeScenes(file, options = {}) {
     const memory = Number(navigator.deviceMemory) || 4;
     const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 60 : 96;
     const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 75 : memory <= 6 ? 30 : 20;
-    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
+    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
 
     for (let i = 0; i < frameCount; i++) {
-      const time = Math.min(Math.max(0.05, video.duration - 0.15),
-        (video.duration * (i + 0.5)) / frameCount);
+      const time = Math.min(Math.max(0.05, videoDuration - 0.15),
+        (videoDuration * (i + 0.5)) / frameCount);
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
-      const frame = await captureFrame(video, time);
+      const frame = nativeFrameProvider
+        ? await captureNativeFrame(await nativeFrameProvider(time))
+        : await captureFrame(video, time);
       let frameDifference = 0;
       if (previousSample && previousSample.length === frame.sample.length) {
         let totalDifference = 0;
@@ -276,19 +295,12 @@ export async function analyzeScenes(file, options = {}) {
       note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 96 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
-    if (ownsVideo) {
+    if (ownsVideo && video) {
       video.pause();
       video.removeAttribute("src");
       video.load();
       video.remove();
       URL.revokeObjectURL(objectUrl);
-    } else {
-      try {
-        video.currentTime = previousTime;
-        if (wasPlaying) await video.play();
-      } catch {
-        // Keep the user's preview usable even if restoring playback is blocked.
-      }
     }
   }
 }

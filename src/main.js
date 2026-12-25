@@ -100,7 +100,7 @@ app.innerHTML = `
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
-      <a id="download" hidden>Download Edited Video</a>
+      <button id="download" type="button" hidden>Download Edited Video</button>
     </section>
   </main>
 `;
@@ -149,6 +149,30 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       setStatus("Video selection failed: " + (error?.message || error));
     }
   }
+});
+
+$("download").addEventListener("click", async () => {
+  const download = $("download");
+  if (download.dataset.nativeUri) {
+    try {
+      await NativeEditor.shareVideo({ uri: download.dataset.nativeUri });
+      setStatus("Android share menu opened. Choose Save to device or another app.");
+    } catch (error) {
+      setStatus("Could not open saved video: " + (error?.message || error));
+    }
+    return;
+  }
+  const url = download.dataset.downloadUrl;
+  if (!url) {
+    setStatus("Edited video is not ready. Run AI Editing again.");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = download.dataset.fileName || "Friday-Edited.mp4";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 });
 
 const setStatus = (message) => {

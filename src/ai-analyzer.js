@@ -210,8 +210,10 @@ export async function analyzeScenes(file, options = {}) {
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 60 : 96;
-    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 75 : memory <= 6 ? 30 : 20;
+    // Fast mode: limit expensive CLIP inferences on mid-range Android phones.
+    // Longer videos are sampled more sparsely; short videos retain at least 8 frames.
+    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 18 : memory <= 6 ? 30 : 48;
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -291,7 +293,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 96 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames in Fast Mode. Sampling is capped at 10–48 frames based on the browser-reported memory tier; this is an estimate, not a measurement of free RAM. Faster scanning can miss brief moments between sampled frames. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -169,8 +169,11 @@ export async function analyzeScenes(file, options = {}) {
     // Adaptive sampling: scan long videos more densely while keeping a hard
     // cap for Android memory. The classifier processes one frame at a time.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 36 : memory <= 6 ? 48 : 64;
-    const targetInterval = memory <= 2 ? 75 : memory <= 4 ? 25 : memory <= 6 ? 18 : 12;
+    // Use denser sampling on capable phones so short emotional scenes are
+    // less likely to fall between sampled frames. Keep conservative caps
+    // for lower-memory Android devices.
+    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 48 : 96;
+    const targetInterval = memory <= 2 ? 30 : memory <= 4 ? 15 : memory <= 6 ? 10 : 5;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -245,7 +248,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Adaptive mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). Sampling density and the visual-match threshold were adjusted to find more candidate moments. The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; some selected moments may need human review.`
+      note: `Adaptive mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). Sampling is denser on higher-memory devices to reduce missed short scenes; lower-memory devices use smaller frame limits. The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; some selected moments may need human review.`
     };
   } finally {
     if (ownsVideo) {

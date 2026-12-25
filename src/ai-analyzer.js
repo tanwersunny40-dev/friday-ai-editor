@@ -190,17 +190,12 @@ export async function analyzeScenes(file, options = {}) {
     await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
-    // Adaptive sampling: scan long videos more densely while keeping a hard
-    // cap for Android memory. The classifier processes one frame at a time.
+    // Adaptive sampling: classify one frame at a time and cap the work
+    // according to the memory tier reported by the browser. deviceMemory is
+    // an estimate, not a measurement of free RAM.
     const memory = Number(navigator.deviceMemory) || 4;
-    // Use denser sampling on capable phones so short emotional scenes are
-    // less likely to fall between sampled frames. Keep conservative caps
-    // for lower-memory Android devices.
-    // CLIP inference is the slowest part on Android. Earlier sampling could
-    // run up to 96 separate model inferences on a 30-minute video. Keep the
-    // scan bounded so analysis finishes in a practical time on phones.
-    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 16 : memory <= 6 ? 24 : 64;
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 45 : 15;
+    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 60 : 96;
+    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 75 : memory <= 6 ? 30 : 20;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -278,7 +273,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Improved visual matching: analyzed ${frameCount} evenly spaced frames (up to 64 on devices reporting more than 6 GB memory) with multiple descriptions per style. Category scores combine all matching descriptions and require a lead over neutral scenes to reduce one-prompt false matches. Sampling remains bounded for Android CPU and memory limits, so very short scenes may still be missed. The model still does not understand dialogue, plot, facial emotion over time or full-motion action. In the Android APK this inference runs locally inside the app WebView using the phone CPU; it is not a dedicated native neural accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 96 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo) {

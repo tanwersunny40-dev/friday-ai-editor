@@ -123,6 +123,56 @@ function formatTime(seconds) {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
+// Estimate beat times from the video's audio using short-window energy changes.
+// This is a lightweight beat guide, not a full music transcription system.
+async function detectAudioBeats(file) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return [];
+  let context;
+  try {
+    context = new AudioContextClass();
+    const buffer = await context.decodeAudioData(await file.arrayBuffer());
+    const channel = buffer.getChannelData(0);
+    const sampleRate = buffer.sampleRate;
+    const windowSize = Math.max(256, Math.floor(sampleRate * 0.05));
+    const energies = [];
+    for (let start = 0; start + windowSize < channel.length; start += windowSize) {
+      let sum = 0;
+      for (let i = start; i < start + windowSize; i += 4) sum += channel[i] * channel[i];
+      energies.push(Math.sqrt(sum / (windowSize / 4)));
+    }
+    const beats = [];
+    const minGap = Math.max(5, Math.floor(0.25 / 0.05));
+    for (let i = 2; i < energies.length - 2; i++) {
+      const local = (energies[i - 2] + energies[i - 1] + energies[i + 1] + energies[i + 2]) / 4;
+      if (energies[i] > local * 1.28 && energies[i] > 0.012 &&
+          (!beats.length || i - beats[beats.length - 1].frame >= minGap)) {
+        beats.push({ time: i * 0.05, frame: i });
+      }
+    }
+    return beats.map((beat) => beat.time);
+  } catch (error) {
+    console.warn("Beat detection skipped:", error);
+    return [];
+  } finally {
+    try { await context?.close(); } catch {}
+  }
+}
+
+function snapClipsToBeats(clips, beats, videoDuration) {
+  if (!beats.length) return clips;
+  return clips.map((clip) => {
+    const nearby = beats
+      .filter((beat) => Math.abs(beat - clip.start) <= 0.45)
+      .sort((a, b) => Math.abs(a - clip.start) - Math.abs(b - clip.start))[0];
+    if (nearby === undefined) return clip;
+    return {
+      ...clip,
+      start: Math.max(0, Math.min(videoDuration - clip.duration, nearby))
+    };
+  });
+}
+
 $("videoInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
@@ -542,9 +592,12 @@ async function exportVideo() {
       });
     }
 
-    const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+    let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+    setStatus("Checking audio rhythm for beat-aligned cuts...");
+    const beats = await detectAudioBeats(state.video);
+    clips = snapClipsToBeats(clips, beats, metadata.duration);
     const videoFilter = getVideoFilter();
-    setStatus(`Friday selected ${clips.length} ${state.style} clips. Preparing montage...`);
+    setStatus(`Friday selected ${clips.length} ${state.style} clips; ${beats.length ? "beat alignment enabled" : "no reliable beat track found"}.`);
 
     const audioAvailable = await hasAudioStream(ffmpeg, inputName);
     await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);

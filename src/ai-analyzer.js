@@ -191,8 +191,11 @@ export async function analyzeScenes(file, options = {}) {
     // Use denser sampling on capable phones so short emotional scenes are
     // less likely to fall between sampled frames. Keep conservative caps
     // for lower-memory Android devices.
-    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 48 : 96;
-    const targetInterval = memory <= 2 ? 30 : memory <= 4 ? 15 : memory <= 6 ? 10 : 5;
+    // CLIP inference is the slowest part on Android. Earlier sampling could
+    // run up to 96 separate model inferences on a 30-minute video. Keep the
+    // scan bounded so analysis finishes in a practical time on phones.
+    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 16 : memory <= 6 ? 24 : 36;
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 45 : 30;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -267,7 +270,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Adaptive mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). Sampling is denser on higher-memory devices to reduce missed short scenes; lower-memory devices use smaller frame limits. The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; some selected moments may need human review.`
+      note: `Fast mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). Sampling is deliberately limited to reduce long waits and memory pressure on Android. Very short scenes may be missed. The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; some selected moments may need human review.`
     };
   } finally {
     if (ownsVideo) {

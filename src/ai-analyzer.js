@@ -72,26 +72,20 @@ function waitForEvent(video, eventName, timeoutMs = 30000) {
 }
 
 async function waitForPresentedFrame(video) {
-  // Android WebView can dispatch "seeked" before the new frame is actually
-  // available to canvas. Wait for the compositor when supported.
-  if (typeof video.requestVideoFrameCallback === "function") {
-    await new Promise((resolve) => {
-      let timer;
-      const finish = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      timer = setTimeout(finish, 8000);
-      video.requestVideoFrameCallback(finish);
-    });
-  } else {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  // A paused video may not deliver requestVideoFrameCallback consistently
+  // on Android Chrome. seeked + readyState are the reliable baseline.
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    await waitForEvent(video, "loadeddata", 12000);
   }
 }
 
 async function seek(video, time) {
-  if (Math.abs(video.currentTime - time) >= 0.04 || video.readyState < 2) {
-    const finished = waitForEvent(video, "seeked", 30000);
+  const distance = Math.abs(video.currentTime - time);
+  if (distance >= 0.08 || video.readyState < 2) {
+    const finished = waitForEvent(video, "seeked", 20000);
     try {
       video.currentTime = time;
     } catch (error) {
@@ -99,15 +93,34 @@ async function seek(video, time) {
     }
     await finished;
   }
-  if (video.readyState < 2) await waitForEvent(video, "loadeddata", 30000);
+  if (video.readyState < 2) await waitForEvent(video, "loadeddata", 20000);
   await waitForPresentedFrame(video);
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    throw new Error(mediaError(video) + " (frame unavailable after seeking to " + time.toFixed(1) + "s)");
+  }
 }
 
 async function captureFrame(video, time) {
-  await seek(video, time);
-  if (!video.videoWidth || !video.videoHeight || video.readyState < 2) {
-    throw new Error(mediaError(video));
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (attempt) {
+        // Re-seek a little away and back to refresh a stalled Android decoder.
+        const nudge = Math.max(0.05, Math.min(video.duration - 0.2, time + 0.12));
+        video.currentTime = nudge;
+        await waitForEvent(video, "seeked", 12000);
+      }
+      await seek(video, time);
+      if (!video.videoWidth || !video.videoHeight || video.readyState < 2) {
+        throw new Error(mediaError(video));
+      }
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
   }
+  if (lastError) throw new Error("Frame decode failed after retry: " + lastError.message);
 
   // seeked + readyState already confirm a decoded frame; avoid extra mobile wait.
 
@@ -142,8 +155,10 @@ async function captureFrame(video, time) {
 
 export async function analyzeScenes(file, options = {}) {
   const onProgress = options.onProgress || (() => {});
-  const video = options.videoElement || document.createElement("video");
-  const ownsVideo = !options.videoElement;
+  // Analyze with an isolated element so preview playback/controls cannot race
+  // with frame seeking on Android browsers.
+  const video = document.createElement("video");
+  const ownsVideo = true;
   const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
   const previousTime = video.currentTime || 0;
   const wasPlaying = !video.paused;
@@ -152,6 +167,7 @@ export async function analyzeScenes(file, options = {}) {
     video.preload = "auto";
     video.muted = true;
     video.playsInline = true;
+    video.crossOrigin = "anonymous";
     video.style.cssText = "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
     document.body.appendChild(video);
     video.src = objectUrl;

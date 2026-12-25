@@ -7,6 +7,19 @@ import { registerPlugin, Capacitor } from "@capacitor/core";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
+if (Capacitor.isNativePlatform()) {
+  NativeEditor.addListener("exportProgress", ({ percent }) => {
+    if (typeof percent === "number") {
+      setProgress(percent);
+      setStatus(percent >= 100
+        ? "Finishing and saving video..."
+        : `Android video export: ${percent}%`);
+    }
+  }).catch((error) => {
+    console.warn("Native export progress is unavailable:", error);
+  });
+}
+
 const app = document.querySelector("#app");
 
 const state = {

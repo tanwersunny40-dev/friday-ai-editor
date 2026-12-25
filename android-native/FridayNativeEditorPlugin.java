@@ -21,7 +21,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
@@ -220,14 +219,15 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
             }
-            EditedMediaItemSequence videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items);
+            EditedMediaItemSequence videoSequence = new EditedMediaItemSequence.Builder(items).build();
             Composition composition;
             if (musicUriText != null && !musicUriText.isEmpty()) {
                 MediaItem musicMedia = new MediaItem.Builder().setUri(Uri.parse(musicUriText)).build();
-                EditedMediaItem musicItem = new EditedMediaItem.Builder(musicMedia).build();
+                EditedMediaItem musicItem = new EditedMediaItem.Builder(musicMedia)
+                    .setRemoveVideo(true)
+                    .build();
                 EditedMediaItemSequence musicSequence = new EditedMediaItemSequence.Builder(
-                    Collections.singleton(C.TRACK_TYPE_AUDIO))
-                    .addItem(musicItem)
+                    Collections.singletonList(musicItem))
                     .setIsLooping(true)
                     .build();
                 composition = new Composition.Builder(videoSequence, musicSequence).build();

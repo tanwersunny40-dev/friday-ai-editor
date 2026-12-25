@@ -24,6 +24,14 @@ const LABELS = [
   { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" }
 ];
 
+const VALIDATION_LABELS = [
+  { key: "romantic", text: "anime romantic affection, a couple sharing a tender or loving moment" },
+  { key: "sad", text: "anime grief, crying, heartbreak or visible emotional sadness" },
+  { key: "fight", text: "anime physical combat, attack, defense or energetic battle" },
+  { key: "comedy", text: "anime humor, exaggerated funny reaction or slapstick" },
+  { key: "other", text: "neutral anime dialogue, ordinary movement or scenery without a strong event" }
+];
+
 let classifierPromise;
 
 function getClassifier(onProgress) {
@@ -236,8 +244,8 @@ export async function analyzeScenes(file, options = {}) {
       Math.min(Math.max(0.05, videoDuration - 0.15),
         (videoDuration * (index + 0.5)) / frameCount));
     const results = [];
-    let previousSample = null;
     let nativeFrames = null;
+    let verificationFrames = 0;
 
     for (let i = 0; i < frameCount; i++) {
       const time = sampleTimes[i];
@@ -259,15 +267,8 @@ export async function analyzeScenes(file, options = {}) {
         : nativeFrameProvider
           ? await captureNativeFrame(await nativeFrameProvider(time))
           : await captureFrame(video, time);
-      let frameDifference = 0;
-      if (previousSample && previousSample.length === frame.sample.length) {
-        let totalDifference = 0;
-        for (let pixel = 0; pixel < frame.sample.length; pixel++) {
-          totalDifference += Math.abs(frame.sample[pixel] - previousSample[pixel]);
-        }
-        frameDifference = totalDifference / frame.sample.length / 255;
-      }
-      previousSample = frame.sample;
+      // Widely spaced source samples cannot provide a valid motion estimate.
+      const sampleDifference = 0;
       const predictions = await classifier(frame.image, LABELS.map((item) => item.text));
       const scored = predictions.map((prediction) => ({
         ...prediction,
@@ -304,10 +305,83 @@ export async function analyzeScenes(file, options = {}) {
         category: matchedCategory,
         label: matchedCategory,
         score: Number(selectedScore || 0),
-        frameDifference: Number(frameDifference.toFixed(4)),
-        sceneChange: frameDifference >= 0.18,
+        sampleDifference,
+        frameDifference: 0,
+        motionScore: 0,
+        sceneChange: false,
         predictions: topPredictions
       });
+    }
+
+    // Verify the strongest, time-separated candidates with nearby frames.
+    // This adds short temporal context without doubling inference for every frame.
+    const verificationCandidates = results
+      .filter((scene) => scene.category !== "other")
+      .sort((left, right) => right.score - left.score);
+    const verified = [];
+    for (const candidate of verificationCandidates) {
+      if (verified.length >= 12) break;
+      if (verified.some((item) => Math.abs(item.time - candidate.time) < 3)) continue;
+      verified.push(candidate);
+    }
+    const verificationRequests = [];
+    for (const scene of verified) {
+      const before = Math.max(0.05, scene.time - 0.65);
+      const after = Math.min(videoDuration - 0.15, scene.time + 0.65);
+      if (after - before < 0.45) continue;
+      verificationRequests.push({ scene, time: before });
+      verificationRequests.push({ scene, time: after });
+    }
+    const validationLabels = VALIDATION_LABELS.map((item) => item.text);
+    const validationByScene = new Map();
+    for (let offset = 0; offset < verificationRequests.length; offset += 4) {
+      const batch = verificationRequests.slice(offset, offset + 4);
+      onProgress({ stage: "verify", current: Math.min(offset + batch.length, verificationRequests.length), total: verificationRequests.length });
+      let nativeBatch = null;
+      if (typeof nativeFrameBatchProvider === "function") {
+        nativeBatch = await nativeFrameBatchProvider(batch.map((item) => item.time));
+        if (!Array.isArray(nativeBatch) || nativeBatch.length !== batch.length) {
+          throw new Error("Android returned an incomplete temporal verification batch. Retry analysis.");
+        }
+      }
+      for (let index = 0; index < batch.length; index++) {
+        const request = batch[index];
+        const frame = typeof nativeFrameBatchProvider === "function"
+          ? await captureNativeFrame(nativeBatch[index]?.base64)
+          : nativeFrameProvider
+            ? await captureNativeFrame(await nativeFrameProvider(request.time))
+            : await captureFrame(video, request.time);
+        verificationFrames++;
+        const predictions = await classifier(frame.image, validationLabels);
+        const ranked = predictions
+          .map((prediction) => ({
+            category: VALIDATION_LABELS.find((item) => item.text === prediction.label)?.key || "other",
+            score: Number(prediction.score) || 0
+          }))
+          .sort((left, right) => right.score - left.score);
+        const top = ranked[0]?.category || "other";
+        const record = validationByScene.get(request.scene) || { matches: 0, count: 0, samples: [] };
+        if (top === request.scene.category) record.matches++;
+        record.count++;
+        record.samples.push(frame.sample);
+        validationByScene.set(request.scene, record);
+      }
+    }
+    for (const scene of verified) {
+      const record = validationByScene.get(scene);
+      if (!record || !record.count) continue;
+      scene.validationSupport = record.matches / record.count;
+      if (record.samples.length >= 2 && record.samples[0].length === record.samples[1].length) {
+        let difference = 0;
+        for (let pixel = 0; pixel < record.samples[0].length; pixel++) {
+          difference += Math.abs(record.samples[0][pixel] - record.samples[1][pixel]);
+        }
+        scene.motionScore = Number((difference / record.samples[0].length / 255).toFixed(4));
+        scene.frameDifference = scene.motionScore;
+        scene.sceneChange = scene.motionScore >= 0.18;
+      }
+      scene.score = Number((scene.score * (scene.validationSupport === 0 ? 0.78 :
+        scene.validationSupport < 1 ? 0.94 : 1.06)).toFixed(4));
     }
 
     // Smooth only across genuinely nearby samples. A wide gap in a long
@@ -316,7 +390,7 @@ export async function analyzeScenes(file, options = {}) {
     for (let index = 0; index < results.length; index++) {
       const current = results[index];
       const neighbors = [results[index - 1], results[index + 1]]
-        .filter((item) => item && Math.abs(item.time - current.time) <= 12);
+        .filter((item) => item && Math.abs(item.time - current.time) <= 4);
       const rawCategory = current.category;
       if (rawCategory !== "other" && neighbors.length) {
         const sameStyleSupport = neighbors.filter((item) => item.category === rawCategory).length;
@@ -356,10 +430,10 @@ export async function analyzeScenes(file, options = {}) {
 
     return {
       model: "CLIP zero-shot image classification",
-      framesAnalyzed: frameCount,
+      framesAnalyzed: frameCount + verificationFrames,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames in Fast Mode. Nearby samples (within 12 seconds) receive a small consistency adjustment; distant samples are never treated as one continuous scene. Browser sampling is capped at 10–48 frames; native Android sampling is capped at 24–96 frames according to reported memory and CPU-core tiers. These browser values are estimates, not measurements of free RAM or available processing power. Long videos are sampled more densely on capable Android devices, but brief moments between sampled frames can still be missed. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 12 strongest, time-separated candidates are checked at -0.65s and +0.65s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–96 source frames based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

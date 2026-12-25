@@ -46,6 +46,30 @@ public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     @PluginMethod
+    public void pickMusic(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(call, intent, "musicPicked");
+    }
+
+    @ActivityCallback
+    private void musicPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("Music selection was cancelled.");
+            return;
+        }
+        Uri uri = result.getData().getData();
+        try { getContext().getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+        JSObject out = new JSObject();
+        out.put("uri", uri.toString());
+        out.put("name", displayName(uri));
+        call.resolve(out);
+    }
+
+    @PluginMethod
     public void pickVideo(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -127,6 +151,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         JSArray clipArray = call.getArray("clips");
         int height = call.getInt("height", 720);
         String aspect = call.getString("aspect", "16:9");
+        String musicUriText = call.getString("musicUri");
         if (uriText == null || clipArray == null || clipArray.length() == 0) {
             call.reject("A source video and at least one selected clip are required.");
             return;
@@ -148,14 +173,32 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(startMs + durationMs)
                         .build())
                     .build();
-                Presentation presentation = Presentation.createForAspectRatio(
-                    ratio, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
+                int outputWidth = outputHeight == 480 ? 854 : 1280;
+                int outputFrameHeight = outputHeight;
+                if ("9:16".equals(aspect)) {
+                    outputWidth = outputHeight == 480 ? 270 : 405;
+                    outputFrameHeight = outputHeight == 480 ? 480 : 720;
+                }
+                Presentation presentation = Presentation.createForWidthAndHeight(
+                    outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 items.add(new EditedMediaItem.Builder(media)
                     .setEffects(new Effects(Collections.emptyList(), Collections.singletonList(presentation)))
                     .build());
             }
-            EditedMediaItemSequence sequence = EditedMediaItemSequence.withAudioAndVideoFrom(items);
-            Composition composition = new Composition.Builder(sequence).build();
+            EditedMediaItemSequence videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items);
+            Composition composition;
+            if (musicUriText != null && !musicUriText.isEmpty()) {
+                MediaItem musicMedia = new MediaItem.Builder().setUri(Uri.parse(musicUriText)).build();
+                EditedMediaItem musicItem = new EditedMediaItem.Builder(musicMedia).build();
+                EditedMediaItemSequence musicSequence = new EditedMediaItemSequence.Builder(
+                    Collections.singleton(C.TRACK_TYPE_AUDIO))
+                    .addItem(musicItem)
+                    .setIsLooping(true)
+                    .build();
+                composition = new Composition.Builder(videoSequence, musicSequence).build();
+            } else {
+                composition = new Composition.Builder(videoSequence).build();
+            }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
             transformer.addListener(new Transformer.Listener() {

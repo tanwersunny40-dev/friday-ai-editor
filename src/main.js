@@ -25,7 +25,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.4.0</div>
+      <div class="version">AI VIDEO EDITOR 3.4.1</div>
       <p>Offline-first intelligent video editing</p>
     </header>
 
@@ -437,8 +437,10 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
   }
 
-  // Shorter segments reduce unrelated footage around a sampled frame.
-  const clipLength = Math.min(6, Math.max(2.5, targetDuration / Math.max(10, matching.length)));
+  // Give each distinct detected moment a little more usable context.
+  // The old 6-second cap could make a 60-second montage impossible even
+  // when several well-separated matching moments had been found.
+  const clipLength = Math.min(10, Math.max(4, targetDuration / Math.max(6, matching.length)));
   const candidates = matching.map((scene) => {
     const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
     const confidence = Math.max(0, Math.min(1, scene.score || 0));
@@ -453,14 +455,15 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   let total = 0;
   for (const item of candidates) {
     if (total >= targetDuration) break;
-    const end = item.start + Math.min(clipLength, videoDuration - item.start);
-    const overlaps = chosen.some((clip) =>
-      item.start < clip.start + clip.duration + 1.25 &&
-      end > clip.start - 1.25
-    );
-    if (overlaps) continue;
     const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
-    if (length < 1.5) continue;
+    const end = item.start + length;
+    // Keep genuinely separate moments, but don't discard clips just because
+    // they are close together; a small 0.25s guard is enough to avoid repeats.
+    const overlaps = chosen.some((clip) =>
+      item.start < clip.start + clip.duration + 0.25 &&
+      end > clip.start - 0.25
+    );
+    if (overlaps || length < 1.5) continue;
     chosen.push({ start: item.start, duration: length });
     total += length;
   }

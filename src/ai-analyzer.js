@@ -210,8 +210,16 @@ export async function analyzeScenes(file, options = {}) {
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 60 : 96;
-    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 75 : memory <= 6 ? 30 : 20;
+    // Android's native decoder avoids creating a browser video element for every
+    // seek. Use a denser but bounded scan on that path, especially for long input.
+    // The WebView still runs CLIP on the phone CPU, so keep a conservative cap.
+    const nativeScan = typeof nativeFrameProvider === "function";
+    const frameLimit = nativeScan
+      ? (memory <= 2 ? 32 : 64)
+      : (memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 60 : 96);
+    const targetInterval = nativeScan
+      ? 30
+      : (memory <= 2 ? 150 : memory <= 4 ? 75 : memory <= 6 ? 30 : 20);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;

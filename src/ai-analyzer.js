@@ -9,14 +9,19 @@ env.useBrowserCache = true;
 const LABELS = [
   { key: "romantic", text: "anime romance scene with two characters showing love, affection or a tender intimate moment" },
   { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
+  { key: "romantic", text: "beautiful anime romantic moment with a couple embracing, confessing love or looking at each other affectionately" },
   { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
-  { key: "sad", text: "anime character looking devastated, isolated, depressed or saying goodbye in a tragic scene" },
+  { key: "sad", text: "anime character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
+  { key: "sad", text: "heartbreaking anime scene showing loss, despair, emotional pain or a character crying" },
   { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
   { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
+  { key: "fight", text: "dynamic anime fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
   { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
   { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
+  { key: "comedy", text: "humorous anime scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
-  { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" }
+  { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
+  { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" }
 ];
 
 let classifierPromise;
@@ -220,20 +225,23 @@ export async function analyzeScenes(file, options = {}) {
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
       }));
-      // Aggregate alternate descriptions into one score per style.
+      // Sum the softmax similarity assigned to all descriptions for each
+      // category. Taking only the single highest prompt made one unusual
+      // wording dominate the decision and caused false style matches.
       const categoryScores = new Map();
       for (const item of scored) {
-        categoryScores.set(item.category, Math.max(categoryScores.get(item.category) || 0, item.score || 0));
+        categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
       }
       const styleScores = [...categoryScores.entries()]
         .filter(([category]) => category !== "other")
         .sort((a, b) => b[1] - a[1]);
       const bestStyle = styleScores[0];
       const otherScore = categoryScores.get("other") || 0;
-      // Require a minimum visual signal and a margin over neutral footage.
-      // CLIP scores are similarity estimates, not calibrated probabilities.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.16 &&
-        bestStyle[1] > otherScore + 0.01 ? bestStyle[0] : "other";
+      // Require a useful share of the combined visual score and a clear
+      // lead over neutral footage; ambiguous frames remain unclassified.
+      // These are similarity-score aggregates, not calibrated probabilities.
+      const matchedCategory = bestStyle && bestStyle[1] >= 0.24 &&
+        bestStyle[1] > otherScore + 0.04 ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
       const topPredictions = [...categoryScores.entries()]
         .sort((a, b) => b[1] - a[1])
@@ -270,7 +278,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Fast mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). Sampling is deliberately limited to reduce long waits and memory pressure on Android. Very short scenes may be missed. The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; some selected moments may need human review.`
+      note: `Improved visual matching: analyzed ${frameCount} evenly spaced frames with multiple descriptions per style. Category scores combine all matching descriptions and require a lead over neutral scenes to reduce one-prompt false matches. Sampling remains limited for Android speed, so very short scenes may be missed. The model still does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo) {

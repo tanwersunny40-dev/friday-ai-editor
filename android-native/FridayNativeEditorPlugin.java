@@ -8,6 +8,8 @@ import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 
@@ -32,6 +34,7 @@ import androidx.media3.transformer.EditedMediaItemSequence;
 import androidx.media3.transformer.Effects;
 import androidx.media3.transformer.ExportException;
 import androidx.media3.transformer.ExportResult;
+import androidx.media3.transformer.ProgressHolder;
 import androidx.media3.transformer.Transformer;
 
 import java.io.File;
@@ -48,6 +51,8 @@ public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private MediaMetadataRetriever analysisRetriever;
     private String analysisUri;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable exportProgressPoller;
 
     @PluginMethod
     public void shareVideo(PluginCall call) {
@@ -258,9 +263,27 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
+            ProgressHolder progressHolder = new ProgressHolder();
+            exportProgressPoller = new Runnable() {
+                @Override
+                public void run() {
+                    int progressState = transformer.getProgress(progressHolder);
+                    if (progressState == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        JSObject progress = new JSObject();
+                        progress.put("percent", progressHolder.progress);
+                        notifyListeners("exportProgress", progress);
+                    }
+                    mainHandler.postDelayed(this, 500);
+                }
+            };
+            mainHandler.post(exportProgressPoller);
             transformer.addListener(new Transformer.Listener() {
                 @Override
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
+                    if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
+                    JSObject finished = new JSObject();
+                    finished.put("percent", 100);
+                    notifyListeners("exportProgress", finished);
                     worker.execute(() -> {
                         try {
                             Uri saved = saveToMovies(output, outputHeight);
@@ -279,12 +302,14 @@ public class FridayNativeEditorPlugin extends Plugin {
 
                 @Override
                 public void onError(Composition ignored, ExportResult exportResult, ExportException error) {
+                    if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
                     output.delete();
                     call.reject("Native Android export failed: " + error.getMessage(), error);
                 }
             });
             transformer.start(composition, output.getAbsolutePath());
         } catch (Exception error) {
+            if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
             call.reject("Could not start native Android export: " + error.getMessage(), error);
         }
     }

@@ -254,7 +254,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 MediaItem musicMedia = new MediaItem.Builder().setUri(Uri.parse(musicUriText)).build();
                 // Keep the source video's audio at its original level. Lower
                 // only the optional music track so dialogue and effects remain
-                // audible in the final mix. Media3 1.5.1 supports 1–6 channel
+                // audible in the final mix. Media3 1.5.1 supports 1–8 channel
                 // PCM mixing matrices.
                 ChannelMixingAudioProcessor musicVolume = new ChannelMixingAudioProcessor();
                 for (int channelCount = 1; channelCount <= 8; channelCount++) {

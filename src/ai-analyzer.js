@@ -169,8 +169,8 @@ export async function analyzeScenes(file, options = {}) {
     // Adaptive sampling: scan long videos more densely while keeping a hard
     // cap for Android memory. The classifier processes one frame at a time.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 20 : memory <= 6 ? 36 : 64;
-    const targetInterval = memory <= 2 ? 90 : memory <= 4 ? 45 : memory <= 6 ? 25 : 12;
+    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 36 : memory <= 6 ? 48 : 64;
+    const targetInterval = memory <= 2 ? 75 : memory <= 4 ? 25 : memory <= 6 ? 18 : 12;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -207,8 +207,8 @@ export async function analyzeScenes(file, options = {}) {
       const otherScore = categoryScores.get("other") || 0;
       // Require a minimum visual signal and a margin over neutral footage.
       // CLIP scores are similarity estimates, not calibrated probabilities.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.18 &&
-        bestStyle[1] > otherScore + 0.025 ? bestStyle[0] : "other";
+      const matchedCategory = bestStyle && bestStyle[1] >= 0.16 &&
+        bestStyle[1] > otherScore + 0.01 ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
       const topPredictions = [...categoryScores.entries()]
         .sort((a, b) => b[1] - a[1])
@@ -245,7 +245,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Adaptive mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities. Sparse sampling can still miss short scenes.`
+      note: `Adaptive mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). Sampling density and the visual-match threshold were adjusted to find more candidate moments. The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; some selected moments may need human review.`
     };
   } finally {
     if (ownsVideo) {

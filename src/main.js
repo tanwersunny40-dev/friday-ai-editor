@@ -11,7 +11,6 @@ const state = {
   videoUrl: null,
   music: null,
   musicUrl: null,
-  subtitles: "",
   style: "romantic",
   aspect: "16:9",
   duration: "auto",
@@ -230,10 +229,6 @@ $("quality").addEventListener("change", (event) => {
   state.quality = event.target.value;
 });
 
-$("subtitles").addEventListener("input", (event) => {
-  state.subtitles = event.target.value;
-});
-
 async function loadFFmpeg() {
   if (state.ffmpeg?.loaded) return state.ffmpeg;
 
@@ -439,11 +434,6 @@ async function writeInput(ffmpeg, file, name) {
   await ffmpeg.writeFile(name, await fetchFile(file));
 }
 
-function getSubtitleFilter() {
-  if (!state.subtitles.trim()) return "";
-
-  return "subtitles=subtitles.srt";
-}
 
 function chooseStyleClips(result, targetDuration, videoDuration) {
   const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
@@ -511,7 +501,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       "-ss", clip.start.toFixed(3),
       "-i", inputName,
       "-t", clip.duration.toFixed(3),
-      "-vf", videoFilter,
+      "-vf", videoFilter + ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, clip.duration - 0.18).toFixed(3) + ":d=0.18",
       "-map", "0:v:0"
     ];
     if (withAudio) args.push("-map", "0:a:0");
@@ -600,7 +590,13 @@ async function exportVideo() {
     setStatus(`Friday selected ${clips.length} ${state.style} clips; ${beats.length ? "beat alignment enabled" : "no reliable beat track found"}.`);
 
     const audioAvailable = await hasAudioStream(ffmpeg, inputName);
-    await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);
+    try {
+      await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);
+    } catch (joinError) {
+      const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
+      throw new Error((joinError?.message || "Clip rendering/join failed") +
+        (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
+    }
 
     if (state.music) {
       setStatus("Adding optional background music...");

@@ -661,14 +661,28 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
 }
 
 async function hasAudioStream(ffmpeg, inputName) {
+  const logStart = state.ffmpegLogs.length;
+  let exitCode;
+  let probeError = null;
   try {
-    const exitCode = await ffmpeg.exec([
+    exitCode = await ffmpeg.exec([
       "-i", inputName, "-map", "0:a:0", "-t", "0.1", "-f", "null", "-"
     ]);
-    return exitCode === 0;
-  } catch {
+  } catch (error) {
+    probeError = error;
+  }
+  const probeLog = state.ffmpegLogs.slice(logStart).join(" ");
+  if (exitCode === 0) return true;
+
+  // Only treat an explicit missing-stream message as a silent source.
+  // A broken probe must never silently strip the user's original soundtrack.
+  if (/matches no streams|does not contain any stream|no audio stream/i.test(probeLog)) {
     return false;
   }
+  throw new Error(
+    "Friday could not verify the original audio track, so it stopped instead of risking a silent export. " +
+    (probeError?.message || probeLog.slice(-500) || "Retry the video or use an H.264 MP4.")
+  );
 }
 
 async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, withAudio) {

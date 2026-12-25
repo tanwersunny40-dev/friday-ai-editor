@@ -299,7 +299,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 96 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 64 frames on the native Android path, with a bounded scan for longer videos). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. Uniform sampling can still miss very short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

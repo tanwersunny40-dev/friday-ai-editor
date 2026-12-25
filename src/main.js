@@ -26,7 +26,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.4.2</div>
+      <div class="version">AI VIDEO EDITOR 3.5.0</div>
       <p>Offline-first intelligent video editing</p>
     </header>
 
@@ -407,7 +407,7 @@ async function analyzeVideo() {
       <p>${result.note}</p>
     `;
     setProgress(100);
-    setStatus("AI analysis complete. Matching scenes are ready for editing.");
+    setStatus("AI analysis complete. Choose a style and start editing. Visual matches are estimates; check the detected moments before export.");
   } catch (error) {
     console.error(error);
     const message = error?.message || "Unknown analysis error";
@@ -511,7 +511,15 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       "-vf", videoFilter + ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, clip.duration - 0.18).toFixed(3) + ":d=0.18",
       "-map", "0:v:0"
     ];
-    if (withAudio) args.push("-map", "0:a:0");
+    if (withAudio) {
+      args.push("-map", "0:a:0");
+      // Short audio fades prevent clicks and harsh cuts at montage boundaries.
+      const fadeOutStart = Math.max(0, clip.duration - 0.22).toFixed(3);
+      args.push(
+        "-af",
+        `afade=t=in:st=0:d=0.18,afade=t=out:st=${fadeOutStart}:d=0.18`
+      );
+    }
     args.push(
       "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
       "-pix_fmt", "yuv420p"

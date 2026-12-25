@@ -25,7 +25,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.3.1</div>
+      <div class="version">AI VIDEO EDITOR 3.4.0</div>
       <p>Offline-first intelligent video editing</p>
     </header>
 
@@ -390,7 +390,7 @@ async function analyzeVideo() {
 
     state.analysisResult = result;
     const rows = result.ranking
-      .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% average frame score</p>`)
+      .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% visual similarity score</p>`)
       .join("");
     const sceneRows = result.scenes
       .map((item) => `<li>${formatTime(item.time)} — <strong>${item.category}</strong> (${Math.round(item.score * 100)}%)</li>`)
@@ -579,9 +579,8 @@ async function exportVideo() {
     let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
     // Avoid decoding an entire long video soundtrack into RAM on Android.
     // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
-    const beats = [];
     const videoFilter = getVideoFilter();
-    setStatus(`Friday selected ${clips.length} ${state.style} clips; ${beats.length ? "beat alignment enabled" : "no reliable beat track found"}.`);
+    setStatus(`Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
 
     const audioAvailable = await hasAudioStream(ffmpeg, inputName);
     try {

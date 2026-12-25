@@ -496,8 +496,19 @@ async function analyzeVideo() {
     const rows = result.ranking
       .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% visual similarity score</p>`)
       .join("");
+    const categories = ["romantic", "sad", "fight", "comedy", "other"];
     const sceneRows = result.scenes
-      .map((item) => `<li>${formatTime(item.time)} — <strong>${item.category}</strong> (${Math.round(item.score * 100)}%)</li>`)
+      .map((item, index) => {
+        const options = categories.map((category) =>
+          `<option value="${category}" ${item.category === category ? "selected" : ""}>${category === "other" ? "Neutral / Other" : category}</option>`
+        ).join("");
+        return `<li class="scene-row">
+          <span><strong>${formatTime(item.time)}</strong> — AI: ${item.category} (${Math.round(item.score * 100)}%)</span>
+          <label class="scene-correction-label">Correct scene
+            <select class="scene-correction" data-scene-index="${index}" aria-label="Correct scene category at ${formatTime(item.time)}">${options}</select>
+          </label>
+        </li>`;
+      })
       .join("");
 
     $("analysis").innerHTML = `
@@ -506,9 +517,21 @@ async function analyzeVideo() {
       <h3>Style ranking</h3>
       ${rows}
       <h3>Frame results</h3>
-      <ul>${sceneRows}</ul>
+      <p>Review the labels below. If Friday classified a moment incorrectly, change its category; the correction will be used for this video's edit.</p>
+      <ul class="scene-list">${sceneRows}</ul>
       <p>${result.note}</p>
     `;
+    $("analysis").querySelectorAll(".scene-correction").forEach((select) => {
+      select.addEventListener("change", (event) => {
+        const index = Number(event.currentTarget.dataset.sceneIndex);
+        const scene = state.analysisResult?.scenes?.[index];
+        if (!scene) return;
+        scene.category = event.currentTarget.value;
+        scene.label = scene.category;
+        scene.manualOverride = true;
+        setStatus(`Scene at ${formatTime(scene.time)} corrected to ${scene.category}. Friday will use this correction during editing.`);
+      });
+    });
     setProgress(100);
     setStatus("AI analysis complete. Choose a style and start editing. Visual matches are estimates; check the detected moments before export.");
   } catch (error) {
@@ -568,7 +591,9 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     const clipLength = supportedByNeighbor
       ? Math.min(baseLength, 12)
       : Math.min(baseLength, 5.5);
-    const confidence = Math.max(0, Math.min(1, Number(scene.score) || 0));
+    const confidence = scene.manualOverride
+      ? 1
+      : Math.max(0, Math.min(1, Number(scene.score) || 0));
     const motionBonus = Math.min(0.05, Math.max(0, Number(scene.frameDifference) || 0) * 0.15);
     const supportBonus = supportedByNeighbor ? 0.06 : 0;
     const length = Math.min(clipLength, videoDuration);

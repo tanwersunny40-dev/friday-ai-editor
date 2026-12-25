@@ -255,6 +255,7 @@ $("musicInput").addEventListener("change", (event) => {
 
   if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
 
+  state.nativeMusicUri = null;
   state.music = file;
   state.musicUrl = URL.createObjectURL(file);
 

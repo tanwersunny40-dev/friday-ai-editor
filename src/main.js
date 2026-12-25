@@ -599,9 +599,13 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     const index = allScenes.indexOf(scene);
     const previous = allScenes[index - 1];
     const next = allScenes[index + 1];
+    // A large sampling gap is not proof of one continuous scene.
+    // Only nearby detections can support a longer excerpt; otherwise keep
+    // the excerpt short to avoid including unrelated footage.
+    const supportWindow = Math.min(12, sampleGap * 0.75);
     const supportedByNeighbor =
-      (previous?.category === state.style && scene.time - previous.time <= sampleGap * 1.6) ||
-      (next?.category === state.style && next.time - scene.time <= sampleGap * 1.6);
+      (previous?.category === state.style && scene.time - previous.time <= supportWindow) ||
+      (next?.category === state.style && next.time - scene.time <= supportWindow);
     // Longer excerpts require evidence from a neighboring sampled frame.
     // Isolated detections stay short instead of being stretched into 12–16s.
     const clipLength = supportedByNeighbor

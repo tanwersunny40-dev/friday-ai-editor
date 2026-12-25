@@ -25,7 +25,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.4.1</div>
+      <div class="version">AI VIDEO EDITOR 3.4.2</div>
       <p>Offline-first intelligent video editing</p>
     </header>
 
@@ -409,7 +409,12 @@ async function analyzeVideo() {
     setStatus("AI analysis complete. Matching scenes are ready for editing.");
   } catch (error) {
     console.error(error);
-    $("analysis").textContent = "AI analysis failed: " + error.message + ". Check internet for the first model download, then retry.";
+    const message = error?.message || "Unknown analysis error";
+    const isDecode = /decode|frame|seek|media error|codec|video format/i.test(message);
+    $("analysis").textContent = "AI analysis failed: " + message +
+      (isDecode
+        ? " Gallery playback works, so Friday's browser frame decoder may be failing. Re-select the video, wait for its preview, then retry."
+        : " If this is the first run, check internet access for the AI model download.");
     setStatus("AI analysis failed.");
   } finally {
     state.busy = false;

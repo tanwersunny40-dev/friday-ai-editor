@@ -244,7 +244,13 @@ async function loadFFmpeg() {
   const wasmURL = new URL("core/ffmpeg-core.wasm", assetBase).href;
   const classWorkerURL = new URL("lib/worker.js", assetBase).href;
 
-  await ffmpeg.load({ coreURL, wasmURL, classWorkerURL });
+  try {
+    await ffmpeg.load({ coreURL, wasmURL, classWorkerURL });
+  } catch (error) {
+    // Do not leave a half-started worker alive after a failed Android load.
+    try { ffmpeg.terminate(); } catch {}
+    throw new Error("Friday video engine could not start. Check that the APK contains the FFmpeg core, WASM and worker files, then reopen the app. " + (error?.message || error));
+  }
 
   state.ffmpeg = ffmpeg;
   return ffmpeg;

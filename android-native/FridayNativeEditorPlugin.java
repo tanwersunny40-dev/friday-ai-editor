@@ -157,9 +157,10 @@ public class FridayNativeEditorPlugin extends Plugin {
             return;
         }
         worker.execute(() -> {
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
-                retriever.setDataSource(getContext(), Uri.parse(uriText));
+                // Reuse the retriever across consecutive 4-frame batches. Reopening
+                // a 20–30 minute source for every batch adds avoidable seek/setup time.
+                MediaMetadataRetriever retriever = getAnalysisRetriever(uriText);
                 JSArray frames = new JSArray();
                 for (int index = 0; index < requestedTimes.length(); index++) {
                     Bitmap frame = null;
@@ -199,9 +200,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                 out.put("frames", frames);
                 call.resolve(out);
             } catch (Exception error) {
+                releaseAnalysisRetriever();
                 call.reject("Native batch frame extraction failed: " + error.getMessage(), error);
-            } finally {
-                try { retriever.release(); } catch (Exception ignored) {}
             }
         });
     }
@@ -217,15 +217,8 @@ public class FridayNativeEditorPlugin extends Plugin {
         worker.execute(() -> {
             Bitmap frame = null;
             try {
-                if (analysisRetriever == null || !uriText.equals(analysisUri)) {
-                    if (analysisRetriever != null) {
-                        try { analysisRetriever.release(); } catch (Exception ignored) {}
-                    }
-                    analysisRetriever = new MediaMetadataRetriever();
-                    analysisRetriever.setDataSource(getContext(), Uri.parse(uriText));
-                    analysisUri = uriText;
-                }
-                frame = analysisRetriever.getFrameAtTime((long) (timeSeconds * 1_000_000L), MediaMetadataRetriever.OPTION_CLOSEST);
+                MediaMetadataRetriever retriever = getAnalysisRetriever(uriText);
+                frame = retriever.getFrameAtTime((long) (timeSeconds * 1_000_000L), MediaMetadataRetriever.OPTION_CLOSEST);
                 if (frame == null) throw new IllegalStateException("Android could not decode a frame at " + timeSeconds + " seconds.");
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
@@ -391,6 +384,32 @@ public class FridayNativeEditorPlugin extends Plugin {
         } catch (Exception error) {
             if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
             call.reject("Could not start native Android export: " + error.getMessage(), error);
+        }
+    }
+
+    // All calls run on the plugin's single worker executor, so this cached
+    // retriever is never accessed concurrently.
+    private MediaMetadataRetriever getAnalysisRetriever(String uriText) throws Exception {
+        if (analysisRetriever == null || !uriText.equals(analysisUri)) {
+            releaseAnalysisRetriever();
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(getContext(), Uri.parse(uriText));
+                analysisRetriever = retriever;
+                analysisUri = uriText;
+            } catch (Exception error) {
+                try { retriever.release(); } catch (Exception ignored) {}
+                throw error;
+            }
+        }
+        return analysisRetriever;
+    }
+
+    private void releaseAnalysisRetriever() {
+        if (analysisRetriever != null) {
+            try { analysisRetriever.release(); } catch (Exception ignored) {}
+            analysisRetriever = null;
+            analysisUri = null;
         }
     }
 

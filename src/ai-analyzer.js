@@ -168,8 +168,10 @@ export async function analyzeScenes(file, options = {}) {
     video.preload = "auto";
     video.muted = true;
     video.playsInline = true;
-    video.crossOrigin = "anonymous";
-    video.style.cssText = "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+    // This is a local object URL, so CORS mode is unnecessary. Keeping the
+    // decoder surface inside the viewport also avoids mobile browsers treating
+    // a fully off-screen, 2px video as a low-priority media element.
+    video.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px;opacity:0.01;pointer-events:none;z-index:-1";
     document.body.appendChild(video);
     video.src = objectUrl;
     video.load();

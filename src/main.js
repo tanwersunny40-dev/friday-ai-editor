@@ -18,7 +18,8 @@ const state = {
   ffmpeg: null,
   busy: false,
   analysisResult: null,
-  ffmpegLogs: []
+  ffmpegLogs: [],
+  outputNotice: ""
 };
 
 app.innerHTML = `
@@ -474,10 +475,14 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   }
 
   if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
-  // Never silently fill the montage with unrelated scenes. Explain the actual amount found.
-  if (total < targetDuration * 0.85) {
-    throw new Error(`Friday found only about ${Math.floor(total)} seconds of distinct ${state.style} footage, not enough for the selected ${Math.floor(targetDuration)} second output. Choose a shorter duration or another style.`);
+  // Never fill missing time with unrelated styles. If some usable footage
+  // exists, export an honest shorter montage rather than failing the edit.
+  if (total < 5) {
+    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${state.style} footage. There is not enough material for a reliable montage. Try another style or video.`);
   }
+  state.outputNotice = total < targetDuration * 0.85
+    ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`
+    : "";
   return chosen.sort((a, b) => a.start - b.start);
 }
 
@@ -588,7 +593,7 @@ async function exportVideo() {
     // Avoid decoding an entire long video soundtrack into RAM on Android.
     // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
     const videoFilter = getVideoFilter();
-    setStatus(`Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
+    setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
 
     const audioAvailable = await hasAudioStream(ffmpeg, inputName);
     try {
@@ -638,7 +643,7 @@ async function exportVideo() {
     download.hidden = false;
 
     setProgress(100);
-    setStatus("Export complete. Your video is ready.");
+    setStatus(state.outputNotice ? state.outputNotice + " Export complete; the shorter video is ready." : "Export complete. Your video is ready.");
 
   } catch (error) {
     console.error("Friday export error:", error);

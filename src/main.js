@@ -477,12 +477,19 @@ async function analyzeVideo() {
     const result = await analyzeScenes(state.video, {
       ...(state.nativeVideoUri ? {
         duration: state.nativeMetadata.duration,
-        nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
-          uri: state.nativeVideoUri, time
-        })).base64
+        nativeFrameBatchProvider: async (times) => {
+          const response = await NativeEditor.extractFrames({
+            uri: state.nativeVideoUri,
+            times
+          });
+          return response.frames || [];
+        }
       } : { videoElement: $("preview") }),
       onProgress: (event) => {
-        if (event.stage === "frames") {
+        if (event.stage === "native-extract") {
+          setProgress(5);
+          setStatus(`Preparing ${event.total} native video frames for AI analysis...`);
+        } else if (event.stage === "frames") {
           const percent = Math.round((event.current / event.total) * 100);
           setProgress(percent);
           setStatus(`AI analyzing frame ${event.current} of ${event.total}...`);

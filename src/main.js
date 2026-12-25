@@ -695,9 +695,15 @@ async function exportVideo() {
         musicUri: state.nativeMusicUri || undefined
       });
       setProgress(100);
+      const download = $("download");
+      download.dataset.nativeUri = saved.uri;
+      download.dataset.fileName = saved.fileName || "Friday-Edited.mp4";
+      download.dataset.downloadUrl = "";
+      download.textContent = "Save / Share Edited Video";
+      download.hidden = false;
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone.");
-      $("analysis").textContent = "Saved video: " + saved.fileName +
+      $("analysis").textContent = "Saved video: " + (saved.fileName || "Friday-Edited.mp4") +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
         " | Location: Movies/Friday. Original audio is retained when present.";
       return;
@@ -772,8 +778,9 @@ async function exportVideo() {
     outputUrl = URL.createObjectURL(blob);
 
     const download = $("download");
-    download.href = outputUrl;
-    download.download = getOutputName();
+    download.dataset.downloadUrl = outputUrl;
+    download.dataset.fileName = getOutputName();
+    delete download.dataset.nativeUri;
     download.textContent = "Download Edited MP4";
     download.hidden = false;
 

@@ -396,46 +396,46 @@ function getSubtitleFilter() {
 }
 
 function chooseStyleClips(result, targetDuration, videoDuration) {
-  const matching = result.scenes
-    .filter((scene) => scene.category === state.style)
-    .sort((a, b) => b.score - a.score);
-
+  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const matching = allScenes.filter((scene) => scene.category === state.style);
   if (!matching.length) {
-    throw new Error(`AI did not identify any ${state.style} moments. Try another style or analyze a different video.`);
+    const best = (result.ranking || []).slice(0, 2).map((item) => item.category).join(" / ");
+    throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
   }
 
-  // Each sampled frame represents a short neighborhood, not a verified scene boundary.
-  const clipLength = Math.min(8, Math.max(3, targetDuration / Math.max(8, result.scenes.length)));
+  // Shorter segments reduce unrelated footage around a sampled frame.
+  const clipLength = Math.min(6, Math.max(2.5, targetDuration / Math.max(10, matching.length)));
   const candidates = matching.map((scene) => {
-    // Prefer clear style matches that also show visual change between sampled frames.
-    const motionBonus = Math.min(0.12, (scene.frameDifference || 0) * 0.35);
-    const cutAnchor = scene.sceneChange ? 0.5 : 0;
-    const proposedStart = scene.sceneChange
-      ? scene.time
-      : scene.time - clipLength / 2;
+    const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
+    const confidence = Math.max(0, Math.min(1, scene.score || 0));
+    const proposedStart = scene.time - clipLength / 2;
     return {
-      start: Math.max(0, Math.min(videoDuration - clipLength, proposedStart)),
-      score: scene.score + motionBonus + cutAnchor
+      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), proposedStart)),
+      score: confidence + motionBonus
     };
   }).sort((a, b) => b.score - a.score);
 
-  const unique = [];
-  for (const item of candidates) {
-    if (!unique.some((old) => Math.abs(old.start - item.start) < clipLength * 0.75)) unique.push(item);
-  }
-  unique.sort((a, b) => b.score - a.score);
-
   const chosen = [];
   let total = 0;
-  for (const item of unique) {
+  for (const item of candidates) {
     if (total >= targetDuration) break;
+    const end = item.start + Math.min(clipLength, videoDuration - item.start);
+    const overlaps = chosen.some((clip) =>
+      item.start < clip.start + clip.duration + 1.25 &&
+      end > clip.start - 1.25
+    );
+    if (overlaps) continue;
     const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
-    if (length <= 0.5) continue;
+    if (length < 1.5) continue;
     chosen.push({ start: item.start, duration: length });
     total += length;
   }
-  if (!chosen.length) throw new Error("Could not build clips from the AI scene results.");
-  if (total < targetDuration * 0.85) throw new Error("Not enough distinct " + state.style + " footage was found. Choose another style or a shorter output duration.");
+
+  if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
+  // Never silently fill the montage with unrelated scenes. Explain the actual amount found.
+  if (total < targetDuration * 0.85) {
+    throw new Error(`Friday found only about ${Math.floor(total)} seconds of distinct ${state.style} footage, not enough for the selected ${Math.floor(targetDuration)} second output. Choose a shorter duration or another style.`);
+  }
   return chosen.sort((a, b) => a.start - b.start);
 }
 

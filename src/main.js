@@ -666,6 +666,7 @@ async function exportVideo() {
         clips,
         height: Number(state.quality),
         aspect: state.aspect,
+        style: state.style,
         musicUri: state.nativeMusicUri || undefined
       });
       setProgress(100);

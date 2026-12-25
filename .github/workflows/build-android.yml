@@ -49,6 +49,9 @@ jobs:
       - name: Generate Android project
         run: npx cap add android
 
+      - name: Install Friday native Android media plugin
+        run: node scripts/prepare-android-native.mjs
+
       - name: Sync Capacitor
         run: npx cap sync android
 

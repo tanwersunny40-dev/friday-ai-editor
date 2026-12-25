@@ -81,19 +81,13 @@ app.innerHTML = `
     </section>
 
     <section class="panel">
-      <h2>5. Subtitles (Optional)</h2>
-      <textarea id="subtitles" rows="4"
-        placeholder="Paste SRT subtitle text here"></textarea>
-    </section>
-
-    <section class="panel">
-      <h2>6. Friday AI Analysis</h2>
+      <h2>5. Friday AI Analysis</h2>
       <button id="analyzeBtn">Analyze Video</button>
       <div id="analysis">Waiting for video analysis...</div>
     </section>
 
     <section class="panel">
-      <h2>7. Automatic Editing</h2>
+      <h2>6. Automatic Editing</h2>
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
@@ -583,9 +577,9 @@ async function exportVideo() {
     }
 
     let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-    setStatus("Checking audio rhythm for beat-aligned cuts...");
-    const beats = await detectAudioBeats(state.video);
-    clips = snapClipsToBeats(clips, beats, metadata.duration);
+    // Avoid decoding an entire long video soundtrack into RAM on Android.
+    // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
+    const beats = [];
     const videoFilter = getVideoFilter();
     setStatus(`Friday selected ${clips.length} ${state.style} clips; ${beats.length ? "beat alignment enabled" : "no reliable beat track found"}.`);
 

@@ -2,11 +2,23 @@ name: Build Friday Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "android-native/**"
+      - "scripts/**"
+      - "package.json"
+      - "capacitor.config.json"
+      - ".github/workflows/build-android.yml"
   push:
     branches:
       - main
     paths:
       - "src/**"
+      - "android-native/**"
+      - "scripts/**"
       - "public/**"
       - "index.html"
       - "package.json"
@@ -48,6 +60,9 @@ jobs:
 
       - name: Generate Android project
         run: npx cap add android
+
+      - name: Install Friday native Android media plugin
+        run: node scripts/prepare-android-native.mjs
 
       - name: Sync Capacitor
         run: npx cap sync android

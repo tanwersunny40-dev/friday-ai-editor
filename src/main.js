@@ -3,12 +3,18 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
+import { registerPlugin, Capacitor } from "@capacitor/core";
+
+const NativeEditor = registerPlugin("FridayNativeEditor");
 
 const app = document.querySelector("#app");
 
 const state = {
   video: null,
   videoUrl: null,
+  nativeVideoUri: null,
+  nativeMetadata: null,
+  nativeMusicUri: null,
   music: null,
   musicUrl: null,
   style: "romantic",
@@ -32,6 +38,7 @@ app.innerHTML = `
 
     <section class="panel">
       <h2>1. Select Video</h2>
+      <button id="nativeVideoBtn" type="button">Select video (Android native)</button>
       <label class="upload">
         <input id="videoInput" type="file" accept="video/*">
         <span>Select your video</span>
@@ -74,6 +81,7 @@ app.innerHTML = `
 
     <section class="panel">
       <h2>4. Background Music (Optional)</h2>
+      <button id="nativeMusicBtn" type="button">Select music (Android native)</button>
       <label class="upload">
         <input id="musicInput" type="file" accept="audio/*">
         <span>Select background music</span>
@@ -98,6 +106,50 @@ app.innerHTML = `
 `;
 
 const $ = (id) => document.getElementById(id);
+
+$("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
+$("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
+$("nativeMusicBtn").addEventListener("click", async () => {
+  if (state.busy) return;
+  try {
+    const picked = await NativeEditor.pickMusic();
+    state.nativeMusicUri = picked.uri;
+    state.music = null;
+    if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
+    state.musicUrl = null;
+    $("musicInfo").textContent = picked.name + " | Android native audio track";
+  } catch (error) {
+    if (!/cancel/i.test(error?.message || "")) setStatus("Music selection failed: " + (error?.message || error));
+  }
+});
+$("nativeVideoBtn").addEventListener("click", async () => {
+  if (state.busy) return;
+  try {
+    const picked = await NativeEditor.pickVideo();
+    state.nativeVideoUri = picked.uri;
+    state.nativeMetadata = {
+      duration: picked.durationMs / 1000,
+      width: picked.width,
+      height: picked.height
+    };
+    state.video = null;
+    if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
+    state.videoUrl = null;
+    $("preview").removeAttribute("src");
+    $("preview").load();
+    $("videoInfo").textContent = picked.name + " | " +
+      formatTime(state.nativeMetadata.duration) + " | " +
+      state.nativeMetadata.width + "x" + state.nativeMetadata.height +
+      " | Android native source";
+    $("analysis").textContent = "Native Android video selected. Run Analyze Video.";
+    $("download").hidden = true;
+    state.analysisResult = null;
+  } catch (error) {
+    if (!/cancel/i.test(error?.message || "")) {
+      setStatus("Video selection failed: " + (error?.message || error));
+    }
+  }
+});
 
 const setStatus = (message) => {
   $("progress").textContent = message;
@@ -178,6 +230,8 @@ $("videoInput").addEventListener("change", (event) => {
 
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
 
+  state.nativeVideoUri = null;
+  state.nativeMetadata = null;
   state.video = file;
   state.videoUrl = URL.createObjectURL(file);
 
@@ -201,6 +255,7 @@ $("musicInput").addEventListener("change", (event) => {
 
   if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
 
+  state.nativeMusicUri = null;
   state.music = file;
   state.musicUrl = URL.createObjectURL(file);
 
@@ -369,7 +424,7 @@ function getVideoFilter() {
 }
 
 async function analyzeVideo() {
-  if (!state.video) {
+  if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
     return;
   }
@@ -383,7 +438,12 @@ async function analyzeVideo() {
 
   try {
     const result = await analyzeScenes(state.video, {
-      videoElement: $("preview"),
+      ...(state.nativeVideoUri ? {
+        duration: state.nativeMetadata.duration,
+        nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
+          uri: state.nativeVideoUri, time
+        })).base64
+      } : { videoElement: $("preview") }),
       onProgress: (event) => {
         if (event.stage === "frames") {
           const percent = Math.round((event.current / event.total) * 100);
@@ -566,7 +626,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
   }
 }
 async function exportVideo() {
-  if (!state.video) {
+  if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
     return;
   }
@@ -582,6 +642,43 @@ async function exportVideo() {
   let outputUrl = null;
 
   try {
+    if (state.nativeVideoUri) {
+      const metadata = state.nativeMetadata;
+      const duration = getTargetDuration(metadata.duration);
+      if (!state.analysisResult) {
+        setStatus("Running on-device AI scene analysis...");
+        state.analysisResult = await analyzeScenes(null, {
+          duration: metadata.duration,
+          nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
+            uri: state.nativeVideoUri, time
+          })).base64,
+          onProgress: (event) => {
+            if (event.stage === "frames") {
+              setProgress(Math.round(event.current / event.total * 100));
+              setStatus(`Android AI analyzing frame ${event.current}/${event.total}...`);
+            }
+          }
+        });
+      }
+      const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+      setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
+      const saved = await NativeEditor.exportMontage({
+        uri: state.nativeVideoUri,
+        clips,
+        height: Number(state.quality),
+        aspect: state.aspect,
+        style: state.style,
+        musicUri: state.nativeMusicUri || undefined
+      });
+      setProgress(100);
+      setStatus((state.outputNotice ? state.outputNotice + " " : "") +
+        "Native export complete. Saved in Movies/Friday on your phone.");
+      $("analysis").textContent = "Saved video: " + saved.fileName +
+        " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
+        " | Location: Movies/Friday. Original audio is retained when present.";
+      return;
+    }
+
     const metadata = await getVideoMetadata(state.video);
     const ffmpeg = await loadFFmpeg();
 

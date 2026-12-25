@@ -145,6 +145,64 @@ public class FridayNativeEditorPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void extractFrames(PluginCall call) {
+        String uriText = call.getString("uri");
+        JSArray requestedTimes = call.getArray("times");
+        if (uriText == null || requestedTimes == null || requestedTimes.length() == 0) {
+            call.reject("A video URI and frame times are required.");
+            return;
+        }
+        if (requestedTimes.length() > 48) {
+            call.reject("A maximum of 48 frames can be extracted in one batch.");
+            return;
+        }
+        worker.execute(() -> {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(getContext(), Uri.parse(uriText));
+                JSArray frames = new JSArray();
+                for (int index = 0; index < requestedTimes.length(); index++) {
+                    Bitmap frame = null;
+                    Bitmap scaled = null;
+                    try {
+                        double timeSeconds = requestedTimes.getDouble(index);
+                        if (!Double.isFinite(timeSeconds) || timeSeconds < 0) continue;
+                        frame = retriever.getFrameAtTime(
+                            (long) (timeSeconds * 1_000_000L),
+                            MediaMetadataRetriever.OPTION_CLOSEST);
+                        if (frame == null) continue;
+                        int targetWidth = Math.min(320, frame.getWidth());
+                        int targetHeight = Math.max(1,
+                            Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));
+                        scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
+                        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 76, bytes);
+                        JSObject item = new JSObject();
+                        item.put("time", timeSeconds);
+                        item.put("base64", android.util.Base64.encodeToString(
+                            bytes.toByteArray(), android.util.Base64.NO_WRAP));
+                        frames.put(item);
+                    } finally {
+                        if (scaled != null && scaled != frame && !scaled.isRecycled()) scaled.recycle();
+                        if (frame != null && !frame.isRecycled()) frame.recycle();
+                    }
+                }
+                if (frames.length() == 0) {
+                    call.reject("Android could not decode any frames from this video.");
+                    return;
+                }
+                JSObject out = new JSObject();
+                out.put("frames", frames);
+                call.resolve(out);
+            } catch (Exception error) {
+                call.reject("Native batch frame extraction failed: " + error.getMessage(), error);
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    @PluginMethod
     public void extractFrame(PluginCall call) {
         String uriText = call.getString("uri");
         double timeSeconds = call.getDouble("time", 0.0);

@@ -210,8 +210,10 @@ export async function analyzeScenes(file, options = {}) {
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 24 : memory <= 6 ? 60 : 96;
-    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 75 : memory <= 6 ? 30 : 20;
+    // Fast mode: limit expensive CLIP inferences on mid-range Android phones.
+    // Longer videos are sampled more sparsely; short videos retain at least 8 frames.
+    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 18 : memory <= 6 ? 30 : 48;
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -275,8 +277,41 @@ export async function analyzeScenes(file, options = {}) {
       });
     }
 
+    // Smooth only across genuinely nearby samples. A wide gap in a long
+    // video must never be treated as evidence that two distant moments belong
+    // to the same scene.
+    for (let index = 0; index < results.length; index++) {
+      const current = results[index];
+      const neighbors = [results[index - 1], results[index + 1]]
+        .filter((item) => item && Math.abs(item.time - current.time) <= 12);
+      const rawCategory = current.category;
+      if (rawCategory !== "other" && neighbors.length) {
+        const sameStyleSupport = neighbors.filter((item) => item.category === rawCategory).length;
+        current.temporalSupport = sameStyleSupport / neighbors.length;
+        if (sameStyleSupport === 0) {
+          // Keep a potentially useful brief moment, but rank it below a
+          // visually consistent nearby sequence.
+          current.score = Number((current.score * 0.88).toFixed(4));
+        } else {
+          current.score = Number(Math.min(1, current.score * (1 + 0.04 * sameStyleSupport)).toFixed(4));
+        }
+      } else {
+        current.temporalSupport = null;
+      }
+    }
+
+    // Ranking is based on every frame's category scores, not only the
+    // category that won the per-frame threshold. This avoids hiding a style
+    // that appeared often but was just below the strict selection threshold.
     const totals = { romantic: 0, sad: 0, fight: 0, comedy: 0, other: 0 };
-    for (const item of results) totals[item.category] += item.score;
+    for (const scene of results) {
+      for (const prediction of scene.predictions || []) {
+        const category = prediction.category || prediction.label;
+        if (Object.prototype.hasOwnProperty.call(totals, category)) {
+          totals[category] += Number(prediction.score) || 0;
+        }
+      }
+    }
 
     const ranking = Object.entries(totals)
       .filter(([key]) => key !== "other")
@@ -291,7 +326,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 96 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames in Fast Mode. Nearby samples (within 12 seconds) receive a small consistency adjustment; distant samples are never treated as one continuous scene. Sampling is capped at 10–48 frames based on the browser-reported memory tier; this is an estimate, not a measurement of free RAM. Faster scanning can miss brief moments between sampled frames. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

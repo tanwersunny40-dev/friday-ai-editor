@@ -8,6 +8,8 @@ import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 
@@ -22,6 +24,8 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.ChannelMixingAudioProcessor;
+import androidx.media3.common.audio.ChannelMixingMatrix;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
@@ -32,6 +36,7 @@ import androidx.media3.transformer.EditedMediaItemSequence;
 import androidx.media3.transformer.Effects;
 import androidx.media3.transformer.ExportException;
 import androidx.media3.transformer.ExportResult;
+import androidx.media3.transformer.ProgressHolder;
 import androidx.media3.transformer.Transformer;
 
 import java.io.File;
@@ -48,6 +53,30 @@ public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private MediaMetadataRetriever analysisRetriever;
     private String analysisUri;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable exportProgressPoller;
+
+    @PluginMethod
+    public void shareVideo(PluginCall call) {
+        String uriText = call.getString("uri");
+        if (uriText == null || uriText.trim().isEmpty()) {
+            call.reject("No saved video was provided.");
+            return;
+        }
+        try {
+            Uri videoUri = Uri.parse(uriText);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("video/mp4");
+            send.putExtra(Intent.EXTRA_STREAM, videoUri);
+            send.setClipData(android.content.ClipData.newUri(
+                getContext().getContentResolver(), "Friday edited video", videoUri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(Intent.createChooser(send, "Save or share Friday video"));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not open Android share menu: " + error.getMessage(), error);
+        }
+    }
 
     @PluginMethod
     public void pickMusic(PluginCall call) {
@@ -223,8 +252,24 @@ public class FridayNativeEditorPlugin extends Plugin {
             Composition composition;
             if (musicUriText != null && !musicUriText.isEmpty()) {
                 MediaItem musicMedia = new MediaItem.Builder().setUri(Uri.parse(musicUriText)).build();
+                // Keep the source video's audio at its original level. Lower
+                // only the optional music track so dialogue and effects remain
+                // audible in the final mix. Media3 1.5.1 supports 1–8 channel
+                // PCM mixing matrices.
+                ChannelMixingAudioProcessor musicVolume = new ChannelMixingAudioProcessor();
+                for (int channelCount = 1; channelCount <= 8; channelCount++) {
+                    float[] coefficients = new float[channelCount * channelCount];
+                    for (int channel = 0; channel < channelCount; channel++) {
+                        coefficients[channel * channelCount + channel] = 0.18f;
+                    }
+                    musicVolume.putChannelMixingMatrix(
+                        new ChannelMixingMatrix(channelCount, channelCount, coefficients));
+                }
+                List<androidx.media3.common.audio.AudioProcessor> musicProcessors =
+                    Collections.singletonList(musicVolume);
                 EditedMediaItem musicItem = new EditedMediaItem.Builder(musicMedia)
                     .setRemoveVideo(true)
+                    .setEffects(new Effects(musicProcessors, Collections.emptyList()))
                     .build();
                 EditedMediaItemSequence musicSequence = new EditedMediaItemSequence.Builder(
                     Collections.singletonList(musicItem))
@@ -236,16 +281,34 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
+            ProgressHolder progressHolder = new ProgressHolder();
+            exportProgressPoller = new Runnable() {
+                @Override
+                public void run() {
+                    int progressState = transformer.getProgress(progressHolder);
+                    if (progressState == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        JSObject progress = new JSObject();
+                        progress.put("percent", progressHolder.progress);
+                        notifyListeners("exportProgress", progress);
+                    }
+                    mainHandler.postDelayed(this, 500);
+                }
+            };
+            mainHandler.post(exportProgressPoller);
             transformer.addListener(new Transformer.Listener() {
                 @Override
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
+                    if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
+                    JSObject finished = new JSObject();
+                    finished.put("percent", 100);
+                    notifyListeners("exportProgress", finished);
                     worker.execute(() -> {
                         try {
                             Uri saved = saveToMovies(output, outputHeight);
                             JSObject result = new JSObject();
                             result.put("uri", saved.toString());
                             result.put("durationMs", exportResult.durationMs);
-                            result.put("fileName", "Friday-Edited-" + System.currentTimeMillis() + ".mp4");
+                            result.put("fileName", displayName(saved));
                             call.resolve(result);
                         } catch (Exception error) {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);
@@ -257,12 +320,14 @@ public class FridayNativeEditorPlugin extends Plugin {
 
                 @Override
                 public void onError(Composition ignored, ExportResult exportResult, ExportException error) {
+                    if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
                     output.delete();
                     call.reject("Native Android export failed: " + error.getMessage(), error);
                 }
             });
             transformer.start(composition, output.getAbsolutePath());
         } catch (Exception error) {
+            if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
             call.reject("Could not start native Android export: " + error.getMessage(), error);
         }
     }

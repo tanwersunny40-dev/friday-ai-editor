@@ -7,6 +7,19 @@ import { registerPlugin, Capacitor } from "@capacitor/core";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
+if (Capacitor.isNativePlatform()) {
+  NativeEditor.addListener("exportProgress", ({ percent }) => {
+    if (typeof percent === "number") {
+      setProgress(percent);
+      setStatus(percent >= 100
+        ? "Finishing and saving video..."
+        : `Android video export: ${percent}%`);
+    }
+  }).catch((error) => {
+    console.warn("Native export progress is unavailable:", error);
+  });
+}
+
 const app = document.querySelector("#app");
 
 const state = {
@@ -100,7 +113,7 @@ app.innerHTML = `
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
-      <a id="download" hidden>Download Edited Video</a>
+      <button id="download" type="button" hidden>Download Edited Video</button>
     </section>
   </main>
 `;
@@ -149,6 +162,30 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       setStatus("Video selection failed: " + (error?.message || error));
     }
   }
+});
+
+$("download").addEventListener("click", async () => {
+  const download = $("download");
+  if (download.dataset.nativeUri) {
+    try {
+      await NativeEditor.shareVideo({ uri: download.dataset.nativeUri });
+      setStatus("Android share menu opened. Choose Save to device or another app.");
+    } catch (error) {
+      setStatus("Could not open saved video: " + (error?.message || error));
+    }
+    return;
+  }
+  const url = download.dataset.downloadUrl;
+  if (!url) {
+    setStatus("Edited video is not ready. Run AI Editing again.");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = download.dataset.fileName || "Friday-Edited.mp4";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 });
 
 const setStatus = (message) => {
@@ -509,31 +546,45 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
   }
 
-  // Give each distinct detected moment a little more usable context, while limiting each excerpt to avoid excessive repetition.
-  // The old short clip cap could make a longer montage impossible even
-  // when several well-separated matching moments had been found.
-  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, matching.length)));
+  // Estimate how far apart the sampled frames are. A single still frame is
+  // weak evidence for a long excerpt, especially in a long source video.
+  const intervals = allScenes.slice(1)
+    .map((scene, index) => scene.time - allScenes[index].time)
+    .filter((gap) => Number.isFinite(gap) && gap > 0);
+  const sampleGap = intervals.length
+    ? intervals.sort((a, b) => a - b)[Math.floor(intervals.length / 2)]
+    : 8;
+  const baseLength = Math.min(12, Math.max(4, targetDuration / Math.max(5, matching.length)));
+
   const candidates = matching.map((scene) => {
-    const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
-    const confidence = Math.max(0, Math.min(1, scene.score || 0));
-    const proposedStart = scene.time - clipLength / 2;
-    return {
-      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), proposedStart)),
-      score: confidence + motionBonus
-    };
+    const index = allScenes.indexOf(scene);
+    const previous = allScenes[index - 1];
+    const next = allScenes[index + 1];
+    const supportedByNeighbor =
+      (previous?.category === state.style && scene.time - previous.time <= sampleGap * 1.6) ||
+      (next?.category === state.style && next.time - scene.time <= sampleGap * 1.6);
+    // Longer excerpts require evidence from a neighboring sampled frame.
+    // Isolated detections stay short instead of being stretched into 12–16s.
+    const clipLength = supportedByNeighbor
+      ? Math.min(baseLength, 12)
+      : Math.min(baseLength, 5.5);
+    const confidence = Math.max(0, Math.min(1, Number(scene.score) || 0));
+    const motionBonus = Math.min(0.05, Math.max(0, Number(scene.frameDifference) || 0) * 0.15);
+    const supportBonus = supportedByNeighbor ? 0.06 : 0;
+    const length = Math.min(clipLength, videoDuration);
+    const start = Math.max(0, Math.min(Math.max(0, videoDuration - length), scene.time - length / 2));
+    return { start, duration: length, score: confidence + motionBonus + supportBonus };
   }).sort((a, b) => b.score - a.score);
 
   const chosen = [];
   let total = 0;
   for (const item of candidates) {
     if (total >= targetDuration) break;
-    const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
+    const length = Math.min(item.duration, targetDuration - total, videoDuration - item.start);
     const end = item.start + length;
-    // Keep genuinely separate moments, but don't discard clips just because
-    // they are close together; a small 0.25s guard is enough to avoid repeats.
     const overlaps = chosen.some((clip) =>
-      item.start < clip.start + clip.duration + 0.25 &&
-      end > clip.start - 0.25
+      item.start < clip.start + clip.duration + 0.5 &&
+      end > clip.start - 0.5
     );
     if (overlaps || length < 1.5) continue;
     chosen.push({ start: item.start, duration: length });
@@ -541,8 +592,6 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   }
 
   if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
-  // Never fill missing time with unrelated styles. If some usable footage
-  // exists, export an honest shorter montage rather than failing the edit.
   if (total < 5) {
     throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${state.style} footage. There is not enough material for a reliable montage. Try another style or video.`);
   }
@@ -671,9 +720,15 @@ async function exportVideo() {
         musicUri: state.nativeMusicUri || undefined
       });
       setProgress(100);
+      const download = $("download");
+      download.dataset.nativeUri = saved.uri;
+      download.dataset.fileName = saved.fileName || "Friday-Edited.mp4";
+      download.dataset.downloadUrl = "";
+      download.textContent = "Save / Share Edited Video";
+      download.hidden = false;
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone.");
-      $("analysis").textContent = "Saved video: " + saved.fileName +
+      $("analysis").textContent = "Saved video: " + (saved.fileName || "Friday-Edited.mp4") +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
         " | Location: Movies/Friday. Original audio is retained when present.";
       return;
@@ -748,8 +803,9 @@ async function exportVideo() {
     outputUrl = URL.createObjectURL(blob);
 
     const download = $("download");
-    download.href = outputUrl;
-    download.download = getOutputName();
+    download.dataset.downloadUrl = outputUrl;
+    download.dataset.fileName = getOutputName();
+    delete download.dataset.nativeUri;
     download.textContent = "Download Edited MP4";
     download.hidden = false;
 

@@ -271,7 +271,7 @@ async function getVideoMetadata(file) {
 
 function getTargetDuration(videoDuration) {
   if (state.duration === "auto") {
-    return videoDuration;
+    return Math.min(videoDuration, 180);
   }
 
   return Math.min(videoDuration, Number(state.duration));
@@ -405,7 +405,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   }
 
   // Each sampled frame represents a short neighborhood, not a verified scene boundary.
-  const clipLength = Math.min(4, Math.max(2, targetDuration / 8));
+  const clipLength = Math.min(8, Math.max(3, targetDuration / Math.max(8, result.scenes.length)));
   const candidates = matching.map((scene) => {
     // Prefer clear style matches that also show visual change between sampled frames.
     const motionBonus = Math.min(0.12, (scene.frameDifference || 0) * 0.35);
@@ -435,6 +435,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     total += length;
   }
   if (!chosen.length) throw new Error("Could not build clips from the AI scene results.");
+  if (total < targetDuration * 0.85) throw new Error("Not enough distinct " + state.style + " footage was found. Choose another style or a shorter output duration.");
   return chosen.sort((a, b) => a.start - b.start);
 }
 
@@ -566,12 +567,16 @@ async function exportVideo() {
         "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
         "-shortest", "friday-with-music.mp4"
       );
-      await ffmpeg.exec(musicArgs);
+      const musicExit = await ffmpeg.exec(musicArgs);
+      if (musicExit !== 0) throw new Error("Background music processing failed. Retry without music.");
       const mixed = await ffmpeg.readFile("friday-with-music.mp4");
+      if (!mixed || mixed.length < 1024) throw new Error("Background music output is empty. Retry without music.");
       await ffmpeg.writeFile(outputName, mixed);
+      try { await ffmpeg.deleteFile("friday-with-music.mp4"); } catch {}
     }
 
     const data = await ffmpeg.readFile(outputName);
+    if (!data || data.length < 1024) throw new Error("Final MP4 is empty or incomplete. Try 480p or a shorter output.");
     const blob = new Blob([data], { type: "video/mp4" });
 
     outputUrl = URL.createObjectURL(blob);
@@ -597,6 +602,13 @@ async function exportVideo() {
       "Export error details: " + detail +
       ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
   } finally {
+    if (state.ffmpeg?.loaded) {
+      const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4"];
+      for (let i = 0; i < 100; i++) temporaryFiles.push("friday-part-" + i + ".mp4");
+      for (const name of temporaryFiles) {
+        try { await state.ffmpeg.deleteFile(name); } catch {}
+      }
+    }
     state.busy = false;
     $("editBtn").disabled = false;
     $("analyzeBtn").disabled = false;

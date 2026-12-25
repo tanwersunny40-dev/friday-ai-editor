@@ -41,7 +41,7 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: Build web editor for Android
         run: VITE_BASE=./ npm run build

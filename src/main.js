@@ -478,11 +478,20 @@ async function analyzeVideo() {
       ...(state.nativeVideoUri ? {
         duration: state.nativeMetadata.duration,
         nativeFrameBatchProvider: async (times) => {
-          const response = await NativeEditor.extractFrames({
-            uri: state.nativeVideoUri,
-            times
-          });
-          return response.frames || [];
+          const frames = [];
+          // Small batches limit peak bitmap/base64 memory on Android phones.
+          for (let index = 0; index < times.length; index += 4) {
+            const response = await NativeEditor.extractFrames({
+              uri: state.nativeVideoUri,
+              times: times.slice(index, index + 4)
+            });
+            const batch = response.frames || [];
+            if (batch.length !== Math.min(4, times.length - index)) {
+              throw new Error("Android returned an incomplete frame batch. Retry analysis or use an H.264 MP4.");
+            }
+            frames.push(...batch);
+          }
+          return frames;
         }
       } : { videoElement: $("preview") }),
       onProgress: (event) => {

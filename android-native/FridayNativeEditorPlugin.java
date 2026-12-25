@@ -207,6 +207,14 @@ public class FridayNativeEditorPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void releaseAnalysisFrames(PluginCall call) {
+        worker.execute(() -> {
+            releaseAnalysisRetriever();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void extractFrame(PluginCall call) {
         String uriText = call.getString("uri");
         double timeSeconds = call.getDouble("time", 0.0);

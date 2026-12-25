@@ -573,6 +573,11 @@ async function analyzeVideo() {
         : " If this is the first run, check internet access for the AI model download.");
     setStatus("AI analysis failed.");
   } finally {
+    if (state.nativeVideoUri) {
+      try { await NativeEditor.releaseAnalysisFrames(); } catch (error) {
+        console.warn("Could not release native analysis decoder:", error);
+      }
+    }
     state.busy = false;
     setControlsBusy(false);
     $("analyzeBtn").disabled = false;
@@ -909,6 +914,11 @@ async function exportVideo() {
       "Export error details: " + detail +
       ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
   } finally {
+    if (state.nativeVideoUri) {
+      try { await NativeEditor.releaseAnalysisFrames(); } catch (error) {
+        console.warn("Could not release native analysis decoder:", error);
+      }
+    }
     if (state.ffmpeg?.loaded) {
       const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4"];
       for (let i = 0; i < 100; i++) temporaryFiles.push("friday-part-" + i + ".mp4");

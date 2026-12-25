@@ -50,6 +50,28 @@ public class FridayNativeEditorPlugin extends Plugin {
     private String analysisUri;
 
     @PluginMethod
+    public void shareVideo(PluginCall call) {
+        String uriText = call.getString("uri");
+        if (uriText == null || uriText.trim().isEmpty()) {
+            call.reject("No saved video was provided.");
+            return;
+        }
+        try {
+            Uri videoUri = Uri.parse(uriText);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("video/mp4");
+            send.putExtra(Intent.EXTRA_STREAM, videoUri);
+            send.setClipData(android.content.ClipData.newUri(
+                getContext().getContentResolver(), "Friday edited video", videoUri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(Intent.createChooser(send, "Save or share Friday video"));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not open Android share menu: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
     public void pickMusic(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);

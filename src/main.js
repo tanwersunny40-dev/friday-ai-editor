@@ -546,31 +546,45 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
   }
 
-  // Give each distinct detected moment a little more usable context, while limiting each excerpt to avoid excessive repetition.
-  // The old short clip cap could make a longer montage impossible even
-  // when several well-separated matching moments had been found.
-  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, matching.length)));
+  // Estimate how far apart the sampled frames are. A single still frame is
+  // weak evidence for a long excerpt, especially in a long source video.
+  const intervals = allScenes.slice(1)
+    .map((scene, index) => scene.time - allScenes[index].time)
+    .filter((gap) => Number.isFinite(gap) && gap > 0);
+  const sampleGap = intervals.length
+    ? intervals.sort((a, b) => a - b)[Math.floor(intervals.length / 2)]
+    : 8;
+  const baseLength = Math.min(12, Math.max(4, targetDuration / Math.max(5, matching.length)));
+
   const candidates = matching.map((scene) => {
-    const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
-    const confidence = Math.max(0, Math.min(1, scene.score || 0));
-    const proposedStart = scene.time - clipLength / 2;
-    return {
-      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), proposedStart)),
-      score: confidence + motionBonus
-    };
+    const index = allScenes.indexOf(scene);
+    const previous = allScenes[index - 1];
+    const next = allScenes[index + 1];
+    const supportedByNeighbor =
+      (previous?.category === state.style && scene.time - previous.time <= sampleGap * 1.6) ||
+      (next?.category === state.style && next.time - scene.time <= sampleGap * 1.6);
+    // Longer excerpts require evidence from a neighboring sampled frame.
+    // Isolated detections stay short instead of being stretched into 12–16s.
+    const clipLength = supportedByNeighbor
+      ? Math.min(baseLength, 12)
+      : Math.min(baseLength, 5.5);
+    const confidence = Math.max(0, Math.min(1, Number(scene.score) || 0));
+    const motionBonus = Math.min(0.05, Math.max(0, Number(scene.frameDifference) || 0) * 0.15);
+    const supportBonus = supportedByNeighbor ? 0.06 : 0;
+    const length = Math.min(clipLength, videoDuration);
+    const start = Math.max(0, Math.min(Math.max(0, videoDuration - length), scene.time - length / 2));
+    return { start, duration: length, score: confidence + motionBonus + supportBonus };
   }).sort((a, b) => b.score - a.score);
 
   const chosen = [];
   let total = 0;
   for (const item of candidates) {
     if (total >= targetDuration) break;
-    const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
+    const length = Math.min(item.duration, targetDuration - total, videoDuration - item.start);
     const end = item.start + length;
-    // Keep genuinely separate moments, but don't discard clips just because
-    // they are close together; a small 0.25s guard is enough to avoid repeats.
     const overlaps = chosen.some((clip) =>
-      item.start < clip.start + clip.duration + 0.25 &&
-      end > clip.start - 0.25
+      item.start < clip.start + clip.duration + 0.5 &&
+      end > clip.start - 0.5
     );
     if (overlaps || length < 1.5) continue;
     chosen.push({ start: item.start, duration: length });
@@ -578,8 +592,6 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   }
 
   if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
-  // Never fill missing time with unrelated styles. If some usable footage
-  // exists, export an honest shorter montage rather than failing the edit.
   if (total < 5) {
     throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${state.style} footage. There is not enough material for a reliable montage. Try another style or video.`);
   }

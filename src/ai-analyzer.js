@@ -166,10 +166,12 @@ export async function analyzeScenes(file, options = {}) {
     await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
-    // Denser sampling on capable phones, with a strict mobile memory cap.
+    // Adaptive sampling: scan long videos more densely while keeping a hard
+    // cap for Android memory. The classifier processes one frame at a time.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 8 : memory <= 4 ? 14 : memory <= 6 ? 24 : 32;
-    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / 12)));
+    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 20 : memory <= 6 ? 36 : 64;
+    const targetInterval = memory <= 2 ? 90 : memory <= 4 ? 45 : memory <= 6 ? 25 : 12;
+    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
     const results = [];
     let previousSample = null;
 
@@ -243,7 +245,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Mobile visual scan: analyzes up to 32 evenly spaced frames and compares balanced visual descriptions for each style. Similar emotions can still be confused; this model does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities."
+      note: `Adaptive mobile visual scan: analyzed ${frameCount} evenly spaced frames (device memory tier: ${memory} GB reported). The model compares visual descriptions; it does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities. Sparse sampling can still miss short scenes.`
     };
   } finally {
     if (ownsVideo) {

@@ -196,6 +196,18 @@ function setProgress(value) {
   $("progressBar").value = Math.max(0, Math.min(100, value));
 }
 
+// Freeze source/settings while analysis or export is running. Without this,
+// a user could replace the video mid-analysis and export clips from mixed state.
+function setControlsBusy(busy) {
+  for (const id of [
+    "nativeVideoBtn", "nativeMusicBtn", "videoInput", "musicInput",
+    "style", "aspect", "duration", "quality"
+  ]) {
+    const control = $(id);
+    if (control) control.disabled = busy;
+  }
+}
+
 function formatSize(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
@@ -470,6 +482,7 @@ async function analyzeVideo() {
   state.busy = true;
   $("analyzeBtn").disabled = true;
   $("editBtn").disabled = true;
+  setControlsBusy(true);
   setProgress(0);
   $("analysis").textContent = "Loading visual AI model. First download needs internet; later runs may use the browser cache.";
 
@@ -561,6 +574,7 @@ async function analyzeVideo() {
     setStatus("AI analysis failed.");
   } finally {
     state.busy = false;
+    setControlsBusy(false);
     $("analyzeBtn").disabled = false;
     $("editBtn").disabled = false;
   }
@@ -730,6 +744,7 @@ async function exportVideo() {
   state.busy = true;
   $("editBtn").disabled = true;
   $("analyzeBtn").disabled = true;
+  setControlsBusy(true);
   $("download").hidden = true;
   setProgress(0);
 
@@ -888,6 +903,7 @@ async function exportVideo() {
       }
     }
     state.busy = false;
+    setControlsBusy(false);
     $("editBtn").disabled = false;
     $("analyzeBtn").disabled = false;
   }

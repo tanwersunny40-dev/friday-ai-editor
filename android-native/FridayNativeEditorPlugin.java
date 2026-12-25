@@ -24,6 +24,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.effect.Presentation;
+import androidx.media3.effect.RgbAdjustment;
+import androidx.media3.effect.Contrast;
+import androidx.media3.common.Effect;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.EditedMediaItem;
 import androidx.media3.transformer.EditedMediaItemSequence;
@@ -152,6 +155,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         int height = call.getInt("height", 720);
         String aspect = call.getString("aspect", "16:9");
         String musicUriText = call.getString("musicUri");
+        String style = call.getString("style", "romantic");
         if (uriText == null || clipArray == null || clipArray.length() == 0) {
             call.reject("A source video and at least one selected clip are required.");
             return;
@@ -181,8 +185,32 @@ public class FridayNativeEditorPlugin extends Plugin {
                 }
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
+                List<Effect> videoEffects = new ArrayList<>();
+                videoEffects.add(presentation);
+                switch (style) {
+                    case "sad":
+                        videoEffects.add(new RgbAdjustment.Builder()
+                            .setRedScale(0.94f).setGreenScale(1.0f).setBlueScale(1.10f).build());
+                        videoEffects.add(new Contrast(-0.04f));
+                        break;
+                    case "fight":
+                        videoEffects.add(new RgbAdjustment.Builder()
+                            .setRedScale(1.08f).setGreenScale(1.02f).setBlueScale(0.98f).build());
+                        videoEffects.add(new Contrast(0.20f));
+                        break;
+                    case "comedy":
+                        videoEffects.add(new RgbAdjustment.Builder()
+                            .setRedScale(1.06f).setGreenScale(1.04f).setBlueScale(0.98f).build());
+                        videoEffects.add(new Contrast(0.08f));
+                        break;
+                    case "romantic":
+                    default:
+                        videoEffects.add(new RgbAdjustment.Builder()
+                            .setRedScale(1.04f).setGreenScale(1.0f).setBlueScale(1.06f).build());
+                        break;
+                }
                 items.add(new EditedMediaItem.Builder(media)
-                    .setEffects(new Effects(Collections.emptyList(), Collections.singletonList(presentation)))
+                    .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
             }
             EditedMediaItemSequence videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items);

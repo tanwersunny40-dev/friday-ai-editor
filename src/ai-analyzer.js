@@ -199,8 +199,8 @@ export async function analyzeScenes(file, options = {}) {
     // CLIP inference is the slowest part on Android. Earlier sampling could
     // run up to 96 separate model inferences on a 30-minute video. Keep the
     // scan bounded so analysis finishes in a practical time on phones.
-    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 16 : memory <= 6 ? 24 : 48;
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 45 : 20;
+    const frameLimit = memory <= 2 ? 10 : memory <= 4 ? 16 : memory <= 6 ? 24 : 64;
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 45 : 15;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -278,7 +278,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Improved visual matching: analyzed ${frameCount} evenly spaced frames (up to 48 on devices reporting more than 6 GB memory) with multiple descriptions per style. Category scores combine all matching descriptions and require a lead over neutral scenes to reduce one-prompt false matches. Sampling remains limited for Android speed, so very short scenes may be missed. The model still does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Improved visual matching: analyzed ${frameCount} evenly spaced frames (up to 64 on devices reporting more than 6 GB memory) with multiple descriptions per style. Category scores combine all matching descriptions and require a lead over neutral scenes to reduce one-prompt false matches. Sampling remains bounded for Android CPU and memory limits, so very short scenes may still be missed. The model still does not understand dialogue, plot, facial emotion over time or full-motion action. In the Android APK this inference runs locally inside the app WebView using the phone CPU; it is not a dedicated native neural accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo) {

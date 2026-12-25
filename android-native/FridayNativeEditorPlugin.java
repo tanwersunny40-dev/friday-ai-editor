@@ -47,6 +47,8 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "FridayNativeEditor")
 public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private MediaMetadataRetriever analysisRetriever;
+    private String analysisUri;
 
     @PluginMethod
     public void pickMusic(PluginCall call) {
@@ -123,11 +125,17 @@ public class FridayNativeEditorPlugin extends Plugin {
             return;
         }
         worker.execute(() -> {
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             Bitmap frame = null;
             try {
-                retriever.setDataSource(getContext(), Uri.parse(uriText));
-                frame = retriever.getFrameAtTime((long) (timeSeconds * 1_000_000L), MediaMetadataRetriever.OPTION_CLOSEST);
+                if (analysisRetriever == null || !uriText.equals(analysisUri)) {
+                    if (analysisRetriever != null) {
+                        try { analysisRetriever.release(); } catch (Exception ignored) {}
+                    }
+                    analysisRetriever = new MediaMetadataRetriever();
+                    analysisRetriever.setDataSource(getContext(), Uri.parse(uriText));
+                    analysisUri = uriText;
+                }
+                frame = analysisRetriever.getFrameAtTime((long) (timeSeconds * 1_000_000L), MediaMetadataRetriever.OPTION_CLOSEST);
                 if (frame == null) throw new IllegalStateException("Android could not decode a frame at " + timeSeconds + " seconds.");
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
@@ -143,7 +151,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                 call.reject("Native frame extraction failed: " + error.getMessage(), error);
             } finally {
                 if (frame != null && !frame.isRecycled()) frame.recycle();
-                try { retriever.release(); } catch (Exception ignored) {}
             }
         });
     }

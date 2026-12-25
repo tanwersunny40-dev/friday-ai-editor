@@ -267,7 +267,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                             JSObject result = new JSObject();
                             result.put("uri", saved.toString());
                             result.put("durationMs", exportResult.durationMs);
-                            result.put("fileName", "Friday-Edited-" + System.currentTimeMillis() + ".mp4");
+                            result.put("fileName", displayName(saved));
                             call.resolve(result);
                         } catch (Exception error) {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);

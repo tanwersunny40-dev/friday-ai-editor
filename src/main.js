@@ -18,7 +18,8 @@ const state = {
   quality: "720",
   ffmpeg: null,
   busy: false,
-  analysisResult: null
+  analysisResult: null,
+  ffmpegLogs: []
 };
 
 app.innerHTML = `
@@ -188,6 +189,11 @@ async function loadFFmpeg() {
 
   setStatus("Loading video engine...");
   const ffmpeg = new FFmpeg();
+  state.ffmpegLogs = [];
+  ffmpeg.on("log", ({ message }) => {
+    state.ffmpegLogs.push(String(message));
+    if (state.ffmpegLogs.length > 60) state.ffmpegLogs.shift();
+  });
 
   ffmpeg.on("progress", ({ progress }) => {
     setProgress(Math.round(progress * 100));
@@ -472,11 +478,30 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     list.push(`file '${partName}'`);
   }
 
-  await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\n")));
-  setStatus("Joining finished clips...");
+  await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\n") + "\n"));
+  setStatus("Joining finished clips (fast mode)...");
   const joinArgs = ["-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
-  const joinCode = await ffmpeg.exec(joinArgs);
-  if (joinCode !== 0) throw new Error("Could not join the rendered clips.");
+  let joinCode = await ffmpeg.exec(joinArgs);
+
+  // Some Android decoders produce segment timestamps that cannot be stream-copied.
+  // Retry by re-encoding the joined stream with consistent output settings.
+  if (joinCode !== 0) {
+    setStatus("Retrying video join with compatibility mode...");
+    const retryArgs = [
+      "-f", "concat", "-safe", "0", "-i", "friday-concat.txt",
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
+      "-pix_fmt", "yuv420p"
+    ];
+    if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", "96k");
+    else retryArgs.push("-an");
+    retryArgs.push("-movflags", "+faststart", outputName);
+    joinCode = await ffmpeg.exec(retryArgs);
+  }
+
+  if (joinCode !== 0) {
+    const details = state.ffmpegLogs.slice(-12).join(" | ");
+    throw new Error("Could not join rendered clips. FFmpeg: " + (details || "No diagnostic log was returned."));
+  }
 }
 async function exportVideo() {
   if (!state.video) {

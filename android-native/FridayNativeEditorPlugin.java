@@ -257,10 +257,13 @@ public class FridayNativeEditorPlugin extends Plugin {
                 // audible in the final mix. Media3 1.5.1 supports 1–6 channel
                 // PCM mixing matrices.
                 ChannelMixingAudioProcessor musicVolume = new ChannelMixingAudioProcessor();
-                for (int channelCount = 1; channelCount <= 6; channelCount++) {
+                for (int channelCount = 1; channelCount <= 8; channelCount++) {
+                    float[] coefficients = new float[channelCount * channelCount];
+                    for (int channel = 0; channel < channelCount; channel++) {
+                        coefficients[channel * channelCount + channel] = 0.18f;
+                    }
                     musicVolume.putChannelMixingMatrix(
-                        ChannelMixingMatrix.createForConstantPower(channelCount, channelCount)
-                            .scaleBy(0.18f));
+                        new ChannelMixingMatrix(channelCount, channelCount, coefficients));
                 }
                 List<androidx.media3.common.audio.AudioProcessor> musicProcessors =
                     Collections.singletonList(musicVolume);

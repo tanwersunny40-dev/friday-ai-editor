@@ -111,7 +111,7 @@ async function captureFrame(video, time) {
     try {
       if (attempt) {
         // Re-seek a little away and back to refresh a stalled Android decoder.
-        const nudge = Math.max(0.05, Math.min(videoDuration - 0.2, time + 0.12));
+        const nudge = Math.max(0.05, Math.min(video.duration - 0.2, time + 0.12));
         const nudged = waitForEvent(video, "seeked", 12000);
         video.currentTime = nudge;
         await nudged;
@@ -186,7 +186,6 @@ export async function analyzeScenes(file, options = {}) {
   const video = nativeFrameProvider ? null : document.createElement("video");
   const ownsVideo = !nativeFrameProvider;
   const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
-  const duration = nativeFrameProvider ? Number(options.duration) : videoDuration;
   if (video) {
     video.pause();
     video.preload = "auto";
@@ -200,7 +199,7 @@ export async function analyzeScenes(file, options = {}) {
 
   try {
     if (video && video.readyState < 1) await waitForEvent(video, "loadedmetadata");
-    const videoDuration = nativeFrameProvider ? Number(options.duration) : videoDuration;
+    const videoDuration = nativeFrameProvider ? Number(options.duration) : video.duration;
     if (!Number.isFinite(videoDuration) || videoDuration <= 0) {
       throw new Error("Video duration is invalid.");
     }

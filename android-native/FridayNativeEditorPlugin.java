@@ -144,6 +144,24 @@ public class FridayNativeEditorPlugin extends Plugin {
         });
     }
 
+    private Bitmap getScaledAnalysisFrame(MediaMetadataRetriever retriever, double timeSeconds) {
+        long timeUs = (long) (timeSeconds * 1_000_000L);
+        if (Build.VERSION.SDK_INT >= 27) {
+            try {
+                int width = Integer.parseInt(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                int height = Integer.parseInt(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                if (width > 0 && height > 0) {
+                    int targetWidth = width >= height ? 320 : Math.max(1, Math.round(320f * width / height));
+                    int targetHeight = height >= width ? 320 : Math.max(1, Math.round(320f * height / width));
+                    return retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight);
+                }
+            } catch (Exception ignored) {
+                // Fall back when scaled extraction is unsupported by the codec.
+            }
+        }
+        return retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+    }
+
     @PluginMethod
     public void extractFrames(PluginCall call) {
         String uriText = call.getString("uri");
@@ -170,9 +188,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         if (Double.isNaN(timeSeconds) || Double.isInfinite(timeSeconds) || timeSeconds < 0) {
                             throw new IllegalArgumentException("Invalid frame time at index " + index);
                         }
-                        frame = retriever.getFrameAtTime(
-                            (long) (timeSeconds * 1_000_000L),
-                            MediaMetadataRetriever.OPTION_CLOSEST);
+                        frame = getScaledAnalysisFrame(retriever, timeSeconds);
                         if (frame == null) {
                             throw new IllegalStateException("Android could not decode a frame at " + timeSeconds + " seconds.");
                         }
@@ -226,7 +242,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             Bitmap frame = null;
             try {
                 MediaMetadataRetriever retriever = getAnalysisRetriever(uriText);
-                frame = retriever.getFrameAtTime((long) (timeSeconds * 1_000_000L), MediaMetadataRetriever.OPTION_CLOSEST);
+                frame = getScaledAnalysisFrame(retriever, timeSeconds);
                 if (frame == null) throw new IllegalStateException("Android could not decode a frame at " + timeSeconds + " seconds.");
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());

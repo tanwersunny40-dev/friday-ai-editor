@@ -7,6 +7,19 @@ import { registerPlugin, Capacitor } from "@capacitor/core";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
+// Native Media3 export reports progress without keeping the WebView busy.
+let nativeProgressListener = null;
+if (Capacitor.isNativePlatform()) {
+  NativeEditor.addListener("exportProgress", ({ percent }) => {
+    if (typeof percent === "number") {
+      setProgress(percent);
+      setStatus(percent >= 100 ? "Finishing and saving video..." : `Native Android export: ${percent}%`);
+    }
+  }).then((listener) => { nativeProgressListener = listener; }).catch((error) => {
+    console.warn("Native export progress listener unavailable:", error);
+  });
+}
+
 const app = document.querySelector("#app");
 
 const state = {
@@ -662,6 +675,7 @@ async function exportVideo() {
       }
       const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
       setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
+      setProgress(0);
       const saved = await NativeEditor.exportMontage({
         uri: state.nativeVideoUri,
         clips,

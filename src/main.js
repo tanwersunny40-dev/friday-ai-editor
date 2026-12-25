@@ -496,8 +496,9 @@ async function analyzeVideo() {
       } : { videoElement: $("preview") }),
       onProgress: (event) => {
         if (event.stage === "native-extract") {
-          setProgress(5);
-          setStatus(`Preparing ${event.total} native video frames for AI analysis...`);
+          const prepared = Math.max(0, Math.min(event.total, Number(event.current) || 0));
+          setProgress(Math.round((prepared / event.total) * 100));
+          setStatus(`Preparing AI frame batch after ${prepared} of ${event.total} frames...`);
         } else if (event.stage === "frames") {
           const percent = Math.round((event.current / event.total) * 100);
           setProgress(percent);

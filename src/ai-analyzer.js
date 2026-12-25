@@ -228,24 +228,27 @@ export async function analyzeScenes(file, options = {}) {
     const sampleTimes = Array.from({ length: frameCount }, (_, index) =>
       Math.min(Math.max(0.05, videoDuration - 0.15),
         (videoDuration * (index + 0.5)) / frameCount));
-    let nativeFrames = null;
-    if (typeof nativeFrameBatchProvider === "function") {
-      onProgress({ stage: "native-extract", current: 0, total: frameCount });
-      nativeFrames = await nativeFrameBatchProvider(sampleTimes);
-      if (!Array.isArray(nativeFrames) || nativeFrames.length === 0) {
-        throw new Error("Android did not return any frames for AI analysis.");
-      }
-    }
-
     const results = [];
     let previousSample = null;
+    let nativeFrames = null;
 
     for (let i = 0; i < frameCount; i++) {
       const time = sampleTimes[i];
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
-      const frame = nativeFrames
-        ? await captureNativeFrame(nativeFrames[i]?.base64)
+      // Keep at most four native JPEG frames in memory. Extract the next
+      // small batch only after the previous batch has been classified.
+      if (typeof nativeFrameBatchProvider === "function" && i % 4 === 0) {
+        const batchTimes = sampleTimes.slice(i, i + 4);
+        onProgress({ stage: "native-extract", current: i, total: frameCount });
+        nativeFrames = await nativeFrameBatchProvider(batchTimes);
+        if (!Array.isArray(nativeFrames) || nativeFrames.length !== batchTimes.length) {
+          throw new Error("Android returned an incomplete frame batch. Retry analysis or use an H.264 MP4.");
+        }
+      }
+
+      const frame = typeof nativeFrameBatchProvider === "function"
+        ? await captureNativeFrame(nativeFrames[i % 4]?.base64)
         : nativeFrameProvider
           ? await captureNativeFrame(await nativeFrameProvider(time))
           : await captureFrame(video, time);

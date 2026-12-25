@@ -24,6 +24,8 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.ChannelMixingAudioProcessor;
+import androidx.media3.common.audio.ChannelMixingMatrix;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
@@ -250,8 +252,21 @@ public class FridayNativeEditorPlugin extends Plugin {
             Composition composition;
             if (musicUriText != null && !musicUriText.isEmpty()) {
                 MediaItem musicMedia = new MediaItem.Builder().setUri(Uri.parse(musicUriText)).build();
+                // Keep the source video's audio at its original level. Lower
+                // only the optional music track so dialogue and effects remain
+                // audible in the final mix. Media3 1.5.1 supports 1–6 channel
+                // PCM mixing matrices.
+                ChannelMixingAudioProcessor musicVolume = new ChannelMixingAudioProcessor();
+                for (int channelCount = 1; channelCount <= 6; channelCount++) {
+                    musicVolume.putChannelMixingMatrix(
+                        ChannelMixingMatrix.createForConstantPower(channelCount, channelCount)
+                            .scaleBy(0.18f));
+                }
+                List<androidx.media3.common.audio.AudioProcessor> musicProcessors =
+                    Collections.singletonList(musicVolume);
                 EditedMediaItem musicItem = new EditedMediaItem.Builder(musicMedia)
                     .setRemoveVideo(true)
+                    .setEffects(new Effects(musicProcessors, Collections.emptyList()))
                     .build();
                 EditedMediaItemSequence musicSequence = new EditedMediaItemSequence.Builder(
                     Collections.singletonList(musicItem))

@@ -15,7 +15,8 @@ const LABELS = [
   { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
   { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
   { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
-  { key: "other", text: "ordinary anime scene without a clear romantic, sad, fight or comedy moment" }
+  { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
+  { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" }
 ];
 
 let classifierPromise;
@@ -167,7 +168,7 @@ export async function analyzeScenes(file, options = {}) {
     const classifier = await getClassifier(onProgress);
     // Denser sampling on capable phones, with a strict mobile memory cap.
     const memory = Number(navigator.deviceMemory) || 4;
-    const frameLimit = memory <= 2 ? 8 : memory <= 4 ? 14 : 24;
+    const frameLimit = memory <= 2 ? 8 : memory <= 4 ? 14 : memory <= 6 ? 24 : 32;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / 12)));
     const results = [];
     let previousSample = null;
@@ -202,7 +203,10 @@ export async function analyzeScenes(file, options = {}) {
         .sort((a, b) => b[1] - a[1]);
       const bestStyle = styleScores[0];
       const otherScore = categoryScores.get("other") || 0;
-      const matchedCategory = bestStyle && bestStyle[1] > otherScore ? bestStyle[0] : "other";
+      // Require a minimum visual signal and a margin over neutral footage.
+      // CLIP scores are similarity estimates, not calibrated probabilities.
+      const matchedCategory = bestStyle && bestStyle[1] >= 0.18 &&
+        bestStyle[1] > otherScore + 0.025 ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
       const topPredictions = [...categoryScores.entries()]
         .sort((a, b) => b[1] - a[1])
@@ -239,7 +243,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Mobile visual scan: analyzes up to 24 evenly spaced frames and compares multiple visual descriptions for each style. It can still confuse similar emotions and cannot understand dialogue, plot, facial emotion over time or full-motion action. Treat frame labels as estimates."
+      note: "Mobile visual scan: analyzes up to 32 evenly spaced frames and compares balanced visual descriptions for each style. Similar emotions can still be confused; this model does not understand dialogue, plot, facial emotion over time or full-motion action. Scores are visual similarity estimates, not probabilities."
     };
   } finally {
     if (ownsVideo) {

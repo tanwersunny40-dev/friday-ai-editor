@@ -4,12 +4,18 @@ import { pipeline, env } from "@huggingface/transformers";
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
+// Multiple visual descriptions per style reduce dependence on one wording.
+// This is still image classification, not full story or motion understanding.
 const LABELS = [
-  { key: "romantic", text: "an anime scene showing a romantic couple, love, affection or a tender moment" },
-  { key: "sad", text: "an emotional sad anime scene showing crying, loneliness or heartbreak" },
-  { key: "fight", text: "an intense anime action fight scene with combat, attack or battle" },
-  { key: "comedy", text: "a funny anime scene showing comedy, surprise or exaggerated expressions" },
-  { key: "other", text: "an ordinary anime scene with no clear romance, sadness, fight or comedy" }
+  { key: "romantic", text: "anime romance scene with two characters showing love, affection or a tender intimate moment" },
+  { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
+  { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
+  { key: "sad", text: "anime character looking devastated, isolated, depressed or saying goodbye in a tragic scene" },
+  { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
+  { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
+  { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
+  { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
+  { key: "other", text: "ordinary anime scene without a clear romantic, sad, fight or comedy moment" }
 ];
 
 let classifierPromise;
@@ -186,27 +192,34 @@ export async function analyzeScenes(file, options = {}) {
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
       }));
-      const styleScores = scored.filter((item) => item.category !== "other")
-        .sort((a, b) => b.score - a.score);
+      // Aggregate alternate descriptions into one score per style.
+      const categoryScores = new Map();
+      for (const item of scored) {
+        categoryScores.set(item.category, Math.max(categoryScores.get(item.category) || 0, item.score || 0));
+      }
+      const styleScores = [...categoryScores.entries()]
+        .filter(([category]) => category !== "other")
+        .sort((a, b) => b[1] - a[1]);
       const bestStyle = styleScores[0];
-      const otherScore = scored.find((item) => item.category === "other")?.score || 0;
-      const matched = bestStyle && bestStyle.score > otherScore
-        ? LABELS.find((item) => item.key === bestStyle.category)
-        : LABELS[4];
-      const selectedScore = matched.key === "other" ? otherScore : bestStyle.score;
+      const otherScore = categoryScores.get("other") || 0;
+      const matchedCategory = bestStyle && bestStyle[1] > otherScore ? bestStyle[0] : "other";
+      const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
+      const topPredictions = [...categoryScores.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([category, score]) => ({
+          label: category,
+          category,
+          score: Number(score || 0)
+        }));
 
       results.push({
         time,
-        category: matched.key,
-        label: matched.text,
+        category: matchedCategory,
+        label: matchedCategory,
         score: Number(selectedScore || 0),
         frameDifference: Number(frameDifference.toFixed(4)),
         sceneChange: frameDifference >= 0.18,
-        predictions: scored.slice().sort((a, b) => b.score - a.score).slice(0, 5).map((item) => ({
-          label: item.label,
-          category: item.category,
-          score: Number(item.score || 0)
-        }))
+        predictions: topPredictions
       });
     }
 
@@ -226,7 +239,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Mobile visual scan: analyzes up to 24 evenly spaced frames based on the device memory hint, compares four styles and estimates visual changes. This is frame-based classification, not dialogue, plot, facial-emotion-over-time or full-motion understanding."
+      note: "Mobile visual scan: analyzes up to 24 evenly spaced frames and compares multiple visual descriptions for each style. It can still confuse similar emotions and cannot understand dialogue, plot, facial emotion over time or full-motion action. Treat frame labels as estimates."
     };
   } finally {
     if (ownsVideo) {

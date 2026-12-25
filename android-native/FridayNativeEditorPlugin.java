@@ -23,6 +23,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import com.arthenica.ffmpegkit.FFmpegKit;
+import com.arthenica.ffmpegkit.ReturnCode;
+
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.audio.ChannelMixingAudioProcessor;
 import androidx.media3.common.audio.ChannelMixingMatrix;
@@ -125,22 +128,108 @@ public class FridayNativeEditorPlugin extends Plugin {
         worker.execute(() -> {
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
-                retriever.setDataSource(getContext(), uri);
-                long duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-                int width = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
-                int height = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                long duration = 0L;
+                int width = 0;
+                int height = 0;
+                try {
+                    retriever.setDataSource(getContext(), uri);
+                    duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                    width = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                    height = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                } catch (Exception metadataError) {
+                    // FFmpeg fallback may still read formats Android cannot inspect.
+                }
                 JSObject out = new JSObject();
                 out.put("uri", uri.toString());
                 out.put("durationMs", duration);
                 out.put("width", width);
                 out.put("height", height);
                 out.put("name", displayName(uri));
+                out.put("metadataReadable", duration > 0 && width > 0 && height > 0);
                 call.resolve(out);
             } catch (Exception error) {
-                call.reject("Could not read the selected video's metadata: " + error.getMessage(), error);
+                call.reject("Could not access the selected video file: " + error.getMessage(), error);
             } finally {
                 try { retriever.release(); } catch (Exception ignored) {}
             }
+        });
+    }
+
+    @PluginMethod
+    public void convertVideo(PluginCall call) {
+        String uriText = call.getString("uri");
+        if (uriText == null || uriText.trim().isEmpty()) {
+            call.reject("A source video URI is required for conversion.");
+            return;
+        }
+        worker.execute(() -> {
+            File input = new File(getContext().getCacheDir(), "friday-convert-input-" + System.currentTimeMillis());
+            File output = new File(getContext().getCacheDir(), "friday-converted-" + System.currentTimeMillis() + ".mp4");
+            try {
+                Uri source = Uri.parse(uriText);
+                try (java.io.InputStream in = getContext().getContentResolver().openInputStream(source);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(input)) {
+                    if (in == null) throw new IllegalStateException("Android could not open the selected video. Re-select it from Files or Gallery.");
+                    byte[] buffer = new byte[1024 * 1024];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    out.flush();
+                }
+                if (input.length() < 1024) throw new IllegalStateException("The selected video file is empty or unreadable.");
+                runFridayTranscode(input, output, call, false);
+            } catch (Exception error) {
+                input.delete();
+                output.delete();
+                call.reject("Could not prepare the selected video for conversion: " + error.getMessage(), error);
+            }
+        });
+    }
+
+    private void runFridayTranscode(File input, File output, PluginCall call, boolean useMediaCodec) {
+        String encoder = useMediaCodec ? "h264_mediacodec" : "libopenh264";
+        String[] arguments = new String[] {
+            "-y", "-i", input.getAbsolutePath(), "-map", "0:v:0", "-map", "0:a?",
+            "-c:v", encoder, "-b:v", "2M", "-maxrate", "3M", "-bufsize", "4M",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-movflags", "+faststart", output.getAbsolutePath()
+        };
+        FFmpegKit.executeWithArgumentsAsync(arguments, session -> {
+            if (ReturnCode.isSuccess(session.getReturnCode()) && output.exists() && output.length() > 1024) {
+                try {
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(output.getAbsolutePath());
+                        long duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                        int width = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                        int height = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                        if (duration <= 0 || width <= 0 || height <= 0) throw new IllegalStateException("Converted MP4 metadata is incomplete.");
+                        JSObject result = new JSObject();
+                        result.put("uri", Uri.fromFile(output).toString());
+                        result.put("durationMs", duration);
+                        result.put("width", width);
+                        result.put("height", height);
+                        result.put("fileName", "Friday-Converted.mp4");
+                        result.put("encoder", encoder);
+                        call.resolve(result);
+                    } finally {
+                        retriever.release();
+                    }
+                } catch (Exception error) {
+                    input.delete();
+                    output.delete();
+                    call.reject("FFmpeg created a file, but Android could not verify the converted MP4: " + error.getMessage(), error);
+                }
+                input.delete();
+                return;
+            }
+            if (!useMediaCodec) {
+                output.delete();
+                runFridayTranscode(input, output, call, true);
+                return;
+            }
+            input.delete();
+            output.delete();
+            call.reject("Friday could not convert this video. Its codec may be damaged or unsupported even by FFmpeg, or the phone may not have an available H.264 encoder. Try exporting the source as MP4 (H.264) in another app.");
         });
     }
 

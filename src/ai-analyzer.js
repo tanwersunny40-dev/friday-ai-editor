@@ -183,8 +183,11 @@ async function captureNativeFrame(base64) {
 export async function analyzeScenes(file, options = {}) {
   const onProgress = options.onProgress || (() => {});
   const nativeFrameProvider = options.nativeFrameProvider;
-  const video = nativeFrameProvider ? null : document.createElement("video");
-  const ownsVideo = !nativeFrameProvider;
+  const nativeFrameBatchProvider = options.nativeFrameBatchProvider;
+  const hasNativeFrames = typeof nativeFrameProvider === "function" ||
+    typeof nativeFrameBatchProvider === "function";
+  const video = hasNativeFrames ? null : document.createElement("video");
+  const ownsVideo = !hasNativeFrames;
   const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
   if (video) {
     video.pause();
@@ -199,7 +202,7 @@ export async function analyzeScenes(file, options = {}) {
 
   try {
     if (video && video.readyState < 1) await waitForEvent(video, "loadedmetadata");
-    const videoDuration = nativeFrameProvider ? Number(options.duration) : video.duration;
+    const videoDuration = hasNativeFrames ? Number(options.duration) : video.duration;
     if (!Number.isFinite(videoDuration) || videoDuration <= 0) {
       throw new Error("Video duration is invalid.");
     }
@@ -210,7 +213,7 @@ export async function analyzeScenes(file, options = {}) {
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
     const memory = Number(navigator.deviceMemory) || 4;
-    const nativeScan = typeof nativeFrameProvider === "function";
+    const nativeScan = hasNativeFrames;
     // Native Android frame extraction is cheaper and more reliable than
     // repeatedly seeking a browser video element. Give it a denser scan so
     // long videos have a better chance of finding short style-specific scenes,
@@ -222,17 +225,30 @@ export async function analyzeScenes(file, options = {}) {
       ? 45
       : (memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
+    const sampleTimes = Array.from({ length: frameCount }, (_, index) =>
+      Math.min(Math.max(0.05, videoDuration - 0.15),
+        (videoDuration * (index + 0.5)) / frameCount));
+    let nativeFrames = null;
+    if (typeof nativeFrameBatchProvider === "function") {
+      onProgress({ stage: "native-extract", current: 0, total: frameCount });
+      nativeFrames = await nativeFrameBatchProvider(sampleTimes);
+      if (!Array.isArray(nativeFrames) || nativeFrames.length === 0) {
+        throw new Error("Android did not return any frames for AI analysis.");
+      }
+    }
+
     const results = [];
     let previousSample = null;
 
     for (let i = 0; i < frameCount; i++) {
-      const time = Math.min(Math.max(0.05, videoDuration - 0.15),
-        (videoDuration * (i + 0.5)) / frameCount);
+      const time = sampleTimes[i];
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
-      const frame = nativeFrameProvider
-        ? await captureNativeFrame(await nativeFrameProvider(time))
-        : await captureFrame(video, time);
+      const frame = nativeFrames
+        ? await captureNativeFrame(nativeFrames[i]?.base64)
+        : nativeFrameProvider
+          ? await captureNativeFrame(await nativeFrameProvider(time))
+          : await captureFrame(video, time);
       let frameDifference = 0;
       if (previousSample && previousSample.length === frame.sample.length) {
         let totalDifference = 0;

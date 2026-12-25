@@ -152,8 +152,8 @@ public class FridayNativeEditorPlugin extends Plugin {
             call.reject("A video URI and frame times are required.");
             return;
         }
-        if (requestedTimes.length() > 48) {
-            call.reject("A maximum of 48 frames can be extracted in one batch.");
+        if (requestedTimes.length() > 4) {
+            call.reject("A maximum of 4 frames can be extracted in one batch.");
             return;
         }
         worker.execute(() -> {
@@ -166,11 +166,15 @@ public class FridayNativeEditorPlugin extends Plugin {
                     Bitmap scaled = null;
                     try {
                         double timeSeconds = requestedTimes.getDouble(index);
-                        if (!Double.isFinite(timeSeconds) || timeSeconds < 0) continue;
+                        if (Double.isNaN(timeSeconds) || Double.isInfinite(timeSeconds) || timeSeconds < 0) {
+                            throw new IllegalArgumentException("Invalid frame time at index " + index);
+                        }
                         frame = retriever.getFrameAtTime(
                             (long) (timeSeconds * 1_000_000L),
                             MediaMetadataRetriever.OPTION_CLOSEST);
-                        if (frame == null) continue;
+                        if (frame == null) {
+                            throw new IllegalStateException("Android could not decode a frame at " + timeSeconds + " seconds.");
+                        }
                         int targetWidth = Math.min(320, frame.getWidth());
                         int targetHeight = Math.max(1,
                             Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));

@@ -27,6 +27,7 @@ const state = {
   videoUrl: null,
   nativeVideoUri: null,
   nativeMetadata: null,
+  nativeConverted: false,
   nativeMusicUri: null,
   music: null,
   musicUrl: null,
@@ -140,20 +141,22 @@ $("nativeVideoBtn").addEventListener("click", async () => {
   try {
     const picked = await NativeEditor.pickVideo();
     state.nativeVideoUri = picked.uri;
+    state.nativeConverted = false;
     state.nativeMetadata = {
-      duration: picked.durationMs / 1000,
-      width: picked.width,
-      height: picked.height
+      duration: (picked.durationMs || 0) / 1000,
+      width: picked.width || 0,
+      height: picked.height || 0
     };
     state.video = null;
     if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
     state.videoUrl = null;
     $("preview").removeAttribute("src");
     $("preview").load();
-    $("videoInfo").textContent = picked.name + " | " +
-      formatTime(state.nativeMetadata.duration) + " | " +
-      state.nativeMetadata.width + "x" + state.nativeMetadata.height +
-      " | Android native source";
+    $("videoInfo").textContent = picked.name +
+      (state.nativeMetadata.duration > 0
+        ? " | " + formatTime(state.nativeMetadata.duration) + " | " +
+          state.nativeMetadata.width + "x" + state.nativeMetadata.height
+        : " | Format check needed") + " | Android native source";
     $("analysis").textContent = "Native Android video selected. Run Analyze Video.";
     $("download").hidden = true;
     state.analysisResult = null;
@@ -281,6 +284,7 @@ $("videoInput").addEventListener("change", (event) => {
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
+  state.nativeConverted = false;
   state.video = file;
   state.videoUrl = URL.createObjectURL(file);
 
@@ -472,6 +476,27 @@ function getVideoFilter() {
   return `${crop},${getStyleFilter()}`;
 }
 
+async function convertNativeSourceVideo() {
+  if (!state.nativeVideoUri) throw new Error("No Android video is selected for conversion.");
+  setStatus("Unsupported video format detected. Friday is converting it to MP4 (H.264 + AAC). Keep Friday open...");
+  setProgress(0);
+  const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
+  if (!converted?.uri || !converted?.durationMs) {
+    throw new Error("Friday conversion finished without valid video metadata. The source may be damaged or unsupported.");
+  }
+  state.nativeVideoUri = converted.uri;
+  state.nativeMetadata = {
+    duration: converted.durationMs / 1000,
+    width: converted.width || 0,
+    height: converted.height || 0
+  };
+  state.nativeConverted = true;
+  $("videoInfo").textContent = (converted.fileName || "Converted video") + " | " +
+    formatTime(state.nativeMetadata.duration) + " | MP4 H.264 | Ready for Friday";
+  $("analysis").textContent = "Video converted to a standard MP4. Friday is ready to analyze it.";
+  return converted;
+}
+
 async function analyzeVideo() {
   if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
@@ -487,7 +512,10 @@ async function analyzeVideo() {
   $("analysis").textContent = "Loading visual AI model. First download needs internet; later runs may use the browser cache.";
 
   try {
-    const result = await analyzeScenes(state.video, {
+    if (state.nativeVideoUri && (!state.nativeMetadata || state.nativeMetadata.duration <= 0)) {
+      await convertNativeSourceVideo();
+    }
+    const runAnalysis = () => analyzeScenes(state.video, {
       ...(state.nativeVideoUri ? {
         duration: state.nativeMetadata.duration,
         nativeFrameBatchProvider: async (times) => {
@@ -523,6 +551,15 @@ async function analyzeVideo() {
         }
       }
     });
+    let result;
+    try {
+      result = await runAnalysis();
+    } catch (firstError) {
+      const decodeFailure = /decode|frame|seek|media error|codec|video format/i.test(firstError?.message || "");
+      if (!state.nativeVideoUri || state.nativeConverted || !decodeFailure) throw firstError;
+      await convertNativeSourceVideo();
+      result = await runAnalysis();
+    }
 
     state.analysisResult = result;
     const rows = result.ranking

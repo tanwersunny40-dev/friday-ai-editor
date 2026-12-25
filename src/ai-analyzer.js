@@ -159,9 +159,10 @@ export async function analyzeScenes(file, options = {}) {
     await waitForEvent(video, "loadeddata");
 
     const classifier = await getClassifier(onProgress);
-    const memory = navigator.deviceMemory || 4;
-    const frameLimit = memory <= 2 ? 8 : memory <= 4 ? 12 : 16;
-    const frameCount = Math.min(frameLimit, Math.max(6, Math.ceil(video.duration / 20)));
+    // Denser sampling on capable phones, with a strict mobile memory cap.
+    const memory = Number(navigator.deviceMemory) || 4;
+    const frameLimit = memory <= 2 ? 8 : memory <= 4 ? 14 : 24;
+    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(video.duration / 12)));
     const results = [];
     let previousSample = null;
 
@@ -200,7 +201,7 @@ export async function analyzeScenes(file, options = {}) {
         label: matched.text,
         score: Number(selectedScore || 0),
         frameDifference: Number(frameDifference.toFixed(4)),
-        sceneChange: frameDifference >= 0.22,
+        sceneChange: frameDifference >= 0.18,
         predictions: scored.slice().sort((a, b) => b.score - a.score).slice(0, 5).map((item) => ({
           label: item.label,
           category: item.category,
@@ -225,7 +226,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: "Fast mobile mode: analyzes 6–16 evenly spaced frames based on available device memory, compares all styles, and estimates visual changes. This is a lightweight preview analysis, not full story or motion understanding."
+      note: "Mobile visual scan: analyzes up to 24 evenly spaced frames based on the device memory hint, compares four styles and estimates visual changes. This is frame-based classification, not dialogue, plot, facial-emotion-over-time or full-motion understanding."
     };
   } finally {
     if (ownsVideo) {

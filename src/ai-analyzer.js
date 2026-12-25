@@ -107,8 +107,9 @@ async function captureFrame(video, time) {
       if (attempt) {
         // Re-seek a little away and back to refresh a stalled Android decoder.
         const nudge = Math.max(0.05, Math.min(video.duration - 0.2, time + 0.12));
+        const nudged = waitForEvent(video, "seeked", 12000);
         video.currentTime = nudge;
-        await waitForEvent(video, "seeked", 12000);
+        await nudged;
       }
       await seek(video, time);
       if (!video.videoWidth || !video.videoHeight || video.readyState < 2) {

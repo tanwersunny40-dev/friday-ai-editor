@@ -743,11 +743,22 @@ async function exportVideo() {
         setStatus("Running on-device AI scene analysis...");
         state.analysisResult = await analyzeScenes(null, {
           duration: metadata.duration,
-          nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
-            uri: state.nativeVideoUri, time
-          })).base64,
+          nativeFrameBatchProvider: async (times) => {
+            const response = await NativeEditor.extractFrames({
+              uri: state.nativeVideoUri,
+              times
+            });
+            const frames = response.frames || [];
+            if (frames.length !== times.length) {
+              throw new Error("Android returned an incomplete frame batch. Retry analysis or use an H.264 MP4.");
+            }
+            return frames;
+          },
           onProgress: (event) => {
-            if (event.stage === "frames") {
+            if (event.stage === "native-extract") {
+              const prepared = Math.max(0, Math.min(event.total, Number(event.current) || 0));
+              setStatus(`Preparing Android AI frame batch after ${prepared} of ${event.total} frames...`);
+            } else if (event.stage === "frames") {
               setProgress(Math.round(event.current / event.total * 100));
               setStatus(`Android AI analyzing frame ${event.current}/${event.total}...`);
             }

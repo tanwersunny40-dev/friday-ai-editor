@@ -176,8 +176,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
                 int outputFrameHeight = outputHeight;
                 if ("9:16".equals(aspect)) {
-                    outputWidth = outputHeight == 480 ? 270 : 405;
-                    outputFrameHeight = outputHeight == 480 ? 480 : 720;
+                    outputWidth = outputHeight;
+                    outputFrameHeight = outputHeight == 480 ? 854 : 1280;
                 }
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);

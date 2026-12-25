@@ -219,10 +219,10 @@ export async function analyzeScenes(file, options = {}) {
     // long videos have a better chance of finding short style-specific scenes,
     // while keeping CLIP inference bounded on mid-range phones.
     const frameLimit = nativeScan
-      ? (memory <= 2 ? 16 : memory <= 4 ? 24 : 32)
+      ? (memory <= 2 ? 20 : memory <= 4 ? 40 : 56)
       : (memory <= 2 ? 10 : memory <= 4 ? 18 : memory <= 6 ? 30 : 48);
     const targetInterval = nativeScan
-      ? 45
+      ? (memory <= 2 ? 75 : memory <= 4 ? 35 : 25)
       : (memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const sampleTimes = Array.from({ length: frameCount }, (_, index) =>

@@ -25,3 +25,16 @@ test("rejects invalid durations and ignores invalid timestamps", () => {
   assert.throws(()=>chooseStyleClips({scenes:[]},0,100,"fight"),/duration.*invalid/i);
   assert.throws(()=>chooseStyleClips({scenes:[{time:NaN,category:"fight"}]},10,100,"fight"),/No clear fight moments/);
 });
+
+test("rejects low-agreement AI candidates but honors manual corrections", () => {
+  const scenes = [
+    {time:10,category:"romantic",score:.9,validationSupport:.2},
+    {time:40,category:"romantic",score:.3,validationSupport:.8},
+    {time:70,category:"romantic",score:.1,validationSupport:.1,manualOverride:true}
+  ];
+  const {clips}=chooseStyleClips({scenes},8,100,"romantic");
+  assert.ok(clips.length >= 1);
+  assert.ok(clips.every((clip) => clip.start >= 0));
+  assert.ok(clips.some((clip) => clip.start >= 64 && clip.start <= 70));
+  assert.ok(!clips.some((clip) => clip.start >= 4 && clip.start <= 16));
+});

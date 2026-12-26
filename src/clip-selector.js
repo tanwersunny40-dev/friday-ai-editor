@@ -75,27 +75,30 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
   return { clips: chosen.sort((a, b) => a.start - b.start), notice };
 }
 
+
 /**
- * Align clip starts to nearby music accents without changing their duration,
- * order, or the non-overlap guarantees of the scene selector.
+ * Adjust montage clip durations by a small amount so output cut points,
+ * measured on the music timeline, land near detected accents.
  */
-export function snapClipsToBeats(clips, beats, videoDuration, tolerance = 0.45) {
+export function alignClipDurationsToBeats(clips, beats, videoDuration, tolerance = 0.45) {
   if (!Array.isArray(clips) || !Array.isArray(beats) ||
       !Number.isFinite(videoDuration) || videoDuration <= 0) return clips || [];
-  const ordered = clips.map((clip) => ({...clip}))
-    .sort((a, b) => a.start - b.start);
-  return ordered.map((clip, index) => {
-    if (!Number.isFinite(clip.start) || !Number.isFinite(clip.duration) ||
-        clip.duration <= 0) return clip;
-    const lower = index === 0 ? 0 :
-      ordered[index - 1].start + ordered[index - 1].duration + 0.5;
-    const upper = Math.min(videoDuration - clip.duration,
-      index === ordered.length - 1 ? videoDuration - clip.duration :
-        ordered[index + 1].start - clip.duration - 0.5);
-    if (upper < lower) return clip;
+  let outputOffset = 0;
+  return clips.map((clip) => {
+    const next = {...clip};
+    if (!Number.isFinite(next.start) || !Number.isFinite(next.duration) ||
+        next.duration <= 0) return next;
+    const cutTime = outputOffset + next.duration;
     const nearest = beats.filter((beat) => Number.isFinite(beat) &&
-      Math.abs(beat - clip.start) <= tolerance && beat >= lower && beat <= upper)
-      .sort((a, b) => Math.abs(a - clip.start) - Math.abs(b - clip.start))[0];
-    return nearest === undefined ? clip : {...clip, start: nearest};
+      Math.abs(beat - cutTime) <= tolerance)
+      .sort((a, b) => Math.abs(a - cutTime) - Math.abs(b - cutTime))[0];
+    if (nearest !== undefined) {
+      const adjusted = next.duration + nearest - cutTime;
+      if (adjusted >= 1.5 && next.start + adjusted <= videoDuration) {
+        next.duration = adjusted;
+      }
+    }
+    outputOffset += next.duration;
+    return next;
   });
 }

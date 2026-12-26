@@ -1,4 +1,5 @@
 import { pipeline, env } from "@huggingface/transformers";
+import { estimateFrameMotion } from "./motion.js";
 
 // Cache downloaded model files for later runs.
 env.allowLocalModels = false;
@@ -261,6 +262,7 @@ export async function analyzeScenes(file, options = {}) {
     const results = [];
     let nativeFrames = null;
     let verificationFrames = 0;
+    let previousMotionFrame = null;
 
     for (let i = 0; i < frameCount; i++) {
       const time = sampleTimes[i];
@@ -282,8 +284,12 @@ export async function analyzeScenes(file, options = {}) {
         : nativeFrameProvider
           ? await captureNativeFrame(await nativeFrameProvider(time))
           : await captureFrame(video, time);
-      // Widely spaced source samples cannot provide a valid motion estimate.
-      const sampleDifference = 0;
+      // Compare only nearby source frames. Large gaps are not motion evidence.
+      const motion = previousMotionFrame
+        ? estimateFrameMotion(previousMotionFrame.sample, frame.sample, time - previousMotionFrame.time)
+        : { score: 0, level: "unknown", comparable: false };
+      previousMotionFrame = { time, sample: frame.sample };
+      const sampleDifference = motion.score;
       const predictions = await classifier(frame.image, LABELS.map((item) => item.text));
       const scored = predictions.map((prediction) => ({
         ...prediction,
@@ -334,9 +340,10 @@ export async function analyzeScenes(file, options = {}) {
         label: matchedCategory,
         score: Number(selectedScore || 0),
         sampleDifference,
-        frameDifference: 0,
-        motionScore: 0,
-        sceneChange: false,
+        frameDifference: sampleDifference,
+        motionScore: sampleDifference,
+        motionLevel: motion.level,
+        sceneChange: motion.comparable && sampleDifference >= 0.18,
         predictions: topPredictions
       });
     }
@@ -490,7 +497,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount + verificationFrames,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 8 strongest, time-separated candidates are checked at -2.5s, -1.25s, the candidate center, +1.25s, and +2.5s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Verification uses two different visual descriptions per category and averages their scores before voting; candidates with less than 40% verification agreement are excluded from automatic clip selection unless manually corrected. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 8 strongest, time-separated candidates are checked at -2.5s, -1.25s, the candidate center, +1.25s, and +2.5s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Verification uses two different visual descriptions per category and averages their scores before voting; candidates with less than 40% verification agreement are excluded from automatic clip selection unless manually corrected. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. Nearby source frames and the short verification window produce a low-cost visual-change estimate; it can react to camera movement or cuts and is not semantic action recognition. Samples more than 2.5 seconds apart are not compared. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

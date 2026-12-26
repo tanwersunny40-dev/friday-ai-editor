@@ -23,7 +23,14 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
   const intervals = allScenes.slice(1).map((scene, index) => scene.time - allScenes[index].time)
     .filter((gap) => Number.isFinite(gap) && gap > 0);
   const sampleGap = intervals.length ? intervals.slice().sort((a, b) => a - b)[Math.floor(intervals.length / 2)] : 8;
-  const baseLength = Math.min(12, Math.max(4, targetDuration / Math.max(5, matching.length)));
+  const pace = {
+    romantic: { min: 4.5, max: 9 },
+    sad: { min: 5, max: 10 },
+    fight: { min: 2.8, max: 5.5 },
+    comedy: { min: 3.2, max: 6.5 }
+  }[style] || { min: 4, max: 8 };
+  const baseLength = Math.min(pace.max, Math.max(pace.min,
+    targetDuration / Math.max(5, matching.length)));
   const candidates = matching.map((scene) => {
     const index = allScenes.indexOf(scene);
     const previous = allScenes[index - 1];
@@ -32,7 +39,7 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
     const supported = (previous?.category === style && scene.time - previous.time <= supportWindow) ||
       (next?.category === style && next.time - scene.time <= supportWindow);
     const clipLength = supported ? Math.min(baseLength, 12) : Math.min(baseLength, 5.5);
-    const confidence = scene.manualOverride ? 1 : Math.max(0, Math.min(1, Number(scene.score) || 0));
+    const confidence = scene.manualOverride ? 1 : scene.learnedOverride ? Math.max(0.82, Number(scene.score) || 0) : Math.max(0, Math.min(1, Number(scene.score) || 0));
     const motionBonus = Math.min(0.035, Math.max(0, Number(scene.motionScore) || 0) * 0.07);
     const validationBonus = Math.min(0.04, Math.max(0, Number(scene.validationSupport) || 0) * 0.04);
     const length = Math.min(clipLength, videoDuration);

@@ -815,20 +815,23 @@ async function exportVideo() {
       if (!state.nativeMetadata || !Number.isFinite(state.nativeMetadata.duration) || state.nativeMetadata.duration <= 0) {
         await convertNativeSourceVideo();
       }
-      const metadata = state.nativeMetadata;
-      const duration = getTargetDuration(metadata.duration);
+      let metadata = state.nativeMetadata;
+      let duration = getTargetDuration(metadata.duration);
       if (!state.analysisResult) {
-        setStatus("Running on-device AI scene analysis...");
-        state.analysisResult = await analyzeScenes(null, {
-          duration: metadata.duration,
+        const runNativeAnalysis = () => analyzeScenes(null, {
+          duration: state.nativeMetadata.duration,
           nativeFrameBatchProvider: async (times) => {
-            const response = await NativeEditor.extractFrames({
-              uri: state.nativeVideoUri,
-              times
-            });
-            const frames = response.frames || [];
-            if (frames.length !== times.length) {
-              throw new Error("Android returned an incomplete frame batch. Retry analysis or use an H.264 MP4.");
+            const frames = [];
+            for (let index = 0; index < times.length; index += 4) {
+              const response = await NativeEditor.extractFrames({
+                uri: state.nativeVideoUri,
+                times: times.slice(index, index + 4)
+              });
+              const batch = response.frames || [];
+              if (batch.length !== Math.min(4, times.length - index)) {
+                throw new Error("Android returned an incomplete frame batch. Retry analysis or convert the video to MP4 (H.264).");
+              }
+              frames.push(...batch);
             }
             return frames;
           },
@@ -845,6 +848,16 @@ async function exportVideo() {
             }
           }
         });
+        try {
+          state.analysisResult = await runNativeAnalysis();
+        } catch (analysisError) {
+          const decodeFailure = /decode|frame|seek|media error|codec|video format/i.test(analysisError?.message || "");
+          if (state.nativeConverted || !decodeFailure) throw analysisError;
+          await convertNativeSourceVideo();
+          metadata = state.nativeMetadata;
+          duration = getTargetDuration(metadata.duration);
+          state.analysisResult = await runNativeAnalysis();
+        }
       }
       const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
       setStatus("Android Media3 is exporting selected clips. Keep Friday open.");

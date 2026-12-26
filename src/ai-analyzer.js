@@ -417,7 +417,7 @@ export async function analyzeScenes(file, options = {}) {
         const record = validationByScene.get(request.scene) || { matches: 0, count: 0, samples: [] };
         if (top === request.scene.category) record.matches++;
         record.count++;
-        record.samples.push(frame.sample);
+        record.samples.push({ sample: frame.sample, time: request.time });
         validationByScene.set(request.scene, record);
       }
     }
@@ -425,22 +425,26 @@ export async function analyzeScenes(file, options = {}) {
       const record = validationByScene.get(scene);
       if (!record || !record.count) continue;
       scene.validationSupport = record.matches / record.count;
-      if (record.samples.length >= 2 && record.samples[0].length === record.samples[1].length) {
-        // Compare adjacent verification samples only as a visual-change cue;
-        // do not present this value as semantic motion understanding.
-        let difference = 0;
-        let comparisons = 0;
+      if (record.samples.length >= 2) {
+        // Use only nearby observations from the same verification window.
+        // This measures visible pixel change, not semantic action.
+        const motionPairs = [];
         for (let pair = 1; pair < record.samples.length; pair++) {
-          if (record.samples[pair].length !== record.samples[pair - 1].length) continue;
-          for (let pixel = 0; pixel < record.samples[pair].length; pixel++) {
-            difference += Math.abs(record.samples[pair][pixel] - record.samples[pair - 1][pixel]);
-          }
-          comparisons++;
+          const before = record.samples[pair - 1];
+          const after = record.samples[pair];
+          motionPairs.push(estimateFrameMotion(
+            before.sample, after.sample, after.time - before.time
+          ));
         }
-        if (comparisons) {
-          const sampleLength = record.samples[0].length;
-          scene.motionScore = Number((difference / (sampleLength * comparisons) / 255).toFixed(4));
+        const comparablePairs = motionPairs.filter((item) => item.comparable);
+        if (comparablePairs.length) {
+          scene.motionScore = Number((
+            comparablePairs.reduce((sum, item) => sum + item.score, 0) /
+            comparablePairs.length
+          ).toFixed(4));
           scene.frameDifference = scene.motionScore;
+          scene.motionLevel = scene.motionScore >= 0.14 ? "high" :
+            scene.motionScore >= 0.055 ? "moderate" : "low";
           scene.sceneChange = scene.motionScore >= 0.18;
         }
       }

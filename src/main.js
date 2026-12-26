@@ -859,9 +859,8 @@ async function exportVideo() {
           state.analysisResult = await runNativeAnalysis();
         }
       }
-      const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-      setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
-      const saved = await NativeEditor.exportMontage({
+      let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+      const nativeExportOptions = () => ({
         uri: state.nativeVideoUri,
         clips,
         height: Number(state.quality),
@@ -869,6 +868,21 @@ async function exportVideo() {
         style: state.style,
         musicUri: state.nativeMusicUri || undefined
       });
+      setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
+      let saved;
+      try {
+        saved = await NativeEditor.exportMontage(nativeExportOptions());
+      } catch (firstExportError) {
+        const likelyCodecIssue = /decod|codec|format|unsupported|extractor|muxer|track|container|transform/i
+          .test(firstExportError?.message || String(firstExportError));
+        if (state.nativeConverted || !likelyCodecIssue) throw firstExportError;
+        setStatus("Android cannot export this source codec directly. Friday is converting it to MP4 (H.264 + AAC), then retrying...");
+        await convertNativeSourceVideo();
+        metadata = state.nativeMetadata;
+        duration = getTargetDuration(metadata.duration);
+        clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+        saved = await NativeEditor.exportMontage(nativeExportOptions());
+      }
       setProgress(100);
       const download = $("download");
       download.dataset.nativeUri = saved.uri;

@@ -19,7 +19,7 @@ The GitHub Actions workflow builds a debug APK. It is not a Play Store release. 
 
 - The current classifier is CLIP zero-shot image classification of sampled still frames.
 - It does not understand dialogue, plot, emotion across time, or full-motion action.
-- Similarity scores are estimates, not calibrated probabilities. Review the detected scene labels before export.
+- Similarity scores are estimates, not calibrated probabilities. Up to eight strong candidates receive a five-frame temporal re-check using two visual descriptions per category; automatic clip selection rejects candidates with less than 40% verification agreement unless the user manually corrects the label. Review the detected scene labels before export.
 - Fast sampling can miss short scenes between source samples, especially in long videos.
 - When there is not enough footage confidently matching the selected style, Friday may produce a shorter montage rather than fill the requested duration with unrelated scenes.
 - Native Android analysis extracts frames in batches of four, reuses the Android media retriever, and releases it after analysis/export. The current native sample cap is 24 frames on low reported-memory/CPU tiers and up to 120 frames on devices reporting more than four CPU threads. On a 30-minute video, the 120-frame tier samples roughly every 15 seconds, plus five nearby verification observations for each of up to 8 candidates. Device memory and CPU reports are estimates; this improves coverage but cannot guarantee detection of every short moment.

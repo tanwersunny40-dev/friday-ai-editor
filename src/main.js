@@ -3,7 +3,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
-import { chooseStyleClips as selectStyleClips, snapClipsToBeats } from "./clip-selector.js";
+import { chooseStyleClips as selectStyleClips, alignClipDurationsToBeats } from "./clip-selector.js";
 import { applyLearnedCorrections, readCorrectionMemory, rememberCorrection } from "./learning.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 
@@ -970,12 +970,12 @@ async function exportVideo() {
       setStatus("Checking the selected music for strong beats...");
       const beats = await detectAudioBeats(state.music);
       if (beats.length) {
-        clips = snapClipsToBeats(clips, beats, metadata.duration);
+        clips = alignClipDurationsToBeats(clips, beats, metadata.duration);
         setStatus(`Found ${beats.length} music accents; aligning nearby clip starts.`);
       }
     }
     const videoFilter = getVideoFilter();
-    setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
+    setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips.`);
 
     const audioAvailable = await hasAudioStream(ffmpeg, inputName);
     try {

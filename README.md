@@ -24,7 +24,7 @@ The GitHub Actions workflow builds a debug APK. It is not a Play Store release. 
 - When there is not enough footage confidently matching the selected style, Friday may produce a shorter montage rather than fill the requested duration with unrelated scenes.
 - Native Android analysis extracts small frame batches, reuses the Android media retriever, and releases it after analysis/export. Its current sample cap is 24–96 frames based on reported memory and CPU-core tiers; this improves coverage but does not guarantee detection of every short moment.
 - The browser fallback may be memory-intensive for long videos on mobile devices.
-- If the browser audio-stream probe fails for an unknown reason, Friday now stops rather than risking an export with missing original audio. Real-device export, codec compatibility, audio mixing, analysis speed, and output quality still require physical-device verification.
+- If the browser audio-stream probe fails for an unknown reason, Friday now stops rather than risking an export with missing original audio. Android source-codec export failures are retried once after native H.264 conversion; Real-device export, codec compatibility, audio mixing, analysis speed, and output quality still require physical-device verification.
 
 ## Project structure
 

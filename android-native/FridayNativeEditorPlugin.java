@@ -190,6 +190,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         String[] arguments = new String[] {
             "-y", "-i", input.getAbsolutePath(), "-map", "0:v:0", "-map", "0:a?",
             "-c:v", encoder, "-b:v", "2M", "-maxrate", "3M", "-bufsize", "4M",
+            "-vf", "scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart", output.getAbsolutePath()
         };

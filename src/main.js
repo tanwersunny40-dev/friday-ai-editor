@@ -30,7 +30,7 @@ const state = {
   videoUrl: null,
   nativeVideoUri: null,
   nativeMetadata: null,
-  nativeConverted: false,
+  nativeConverted: false,\n  nativePreviewUri: null,
   nativeMusicUri: null,
   music: null,
   musicUrl: null,
@@ -136,17 +136,39 @@ function clearPreviewLoadTimer() {
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
 $("nativePlayBtn").hidden = !Capacitor.isNativePlatform();
 $("nativePlayBtn").addEventListener("click", async () => {
-  if (!state.nativeVideoUri || state.busy) return;
+  if (!state.nativeVideoUri || state.busy || state.previewBusy) return;
   $("nativePlayBtn").disabled = true;
-  setStatus("Opening the original video in Android's native player...");
+  state.previewBusy = true;
   try {
-    await NativeEditor.playNativeVideo({ uri: state.nativeVideoUri });
-    setStatus("Android native player opened. Close it to return to Friday.");
+    // Always create a browser/ExoPlayer-friendly H.264/AAC MP4 copy first.
+    // Keep the selected original URI untouched for AI frame analysis and export.
+    if (!state.nativeConverted || !state.nativePreviewUri) {
+      setStatus("Making a compatible MP4 preview. The original video remains unchanged...");
+      $("analysis").textContent =
+        "Friday is converting a separate preview copy to H.264/AAC MP4 because this video's codec may not be supported by the phone's preview player. This can take time for long videos.";
+      const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
+      if (!converted?.uri || !converted?.durationMs) {
+        throw new Error("The compatible MP4 preview was not created or its metadata could not be verified.");
+      }
+      state.nativePreviewUri = converted.uri;
+      state.nativeConverted = true;
+      $("videoInfo").textContent = (converted.fileName || "Friday compatible preview") +
+        " | " + formatTime(converted.durationMs / 1000) + " | " +
+        (converted.width || 0) + "x" + (converted.height || 0) + " | H.264/AAC";
+      $("preview").src = Capacitor.convertFileSrc(converted.uri);
+      $("preview").load();
+    }
+    setStatus("Opening the compatible MP4 preview...");
+    await NativeEditor.playNativeVideo({ uri: state.nativePreviewUri });
+    $("analysis").textContent =
+      "Compatible H.264/AAC preview opened. Friday still uses your original video for AI analysis and editing.";
+    setStatus("Compatible preview player opened. Close it to return to Friday.");
   } catch (error) {
     const detail = error?.message || String(error);
-    $("analysis").textContent = "Android native playback failed: " + detail;
-    setStatus("Native video playback failed: " + detail);
+    $("analysis").textContent = "Compatible preview failed: " + detail;
+    setStatus("Compatible preview failed: " + detail);
   } finally {
+    state.previewBusy = false;
     $("nativePlayBtn").disabled = false;
   }
 });
@@ -206,7 +228,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     const picked = await NativeEditor.pickVideo();
     state.nativeVideoUri = picked.uri;
     $("nativePlayBtn").hidden = false;
-    state.nativeConverted = false;
+    state.nativeConverted = false;\n    state.nativePreviewUri = null;
     state.nativeMetadata = {
       duration: (picked.durationMs || 0) / 1000,
       width: picked.width || 0,

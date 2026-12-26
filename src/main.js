@@ -3,7 +3,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
-import { chooseStyleClips as selectStyleClips } from "./clip-selector.js";
+import { chooseStyleClips as selectStyleClips, snapClipsToBeats } from "./clip-selector.js";
 import { applyLearnedCorrections, readCorrectionMemory, rememberCorrection } from "./learning.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 
@@ -304,7 +304,7 @@ function formatTime(seconds) {
 // This is a lightweight beat guide, not a full music transcription system.
 async function detectAudioBeats(file) {
   // Avoid decoding very large music files into PCM on a phone.
-  if (!file || !Number.isFinite(file.size) || file.size > 20 * 1024 * 1024) return [];
+  if (!file || !Number.isFinite(file.size) || file.size > 8 * 1024 * 1024) return [];
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) return [];
   let context;
@@ -338,19 +338,6 @@ async function detectAudioBeats(file) {
   }
 }
 
-function snapClipsToBeats(clips, beats, videoDuration) {
-  if (!beats.length) return clips;
-  return clips.map((clip) => {
-    const nearby = beats
-      .filter((beat) => Math.abs(beat - clip.start) <= 0.45)
-      .sort((a, b) => Math.abs(a - clip.start) - Math.abs(b - clip.start))[0];
-    if (nearby === undefined) return clip;
-    return {
-      ...clip,
-      start: Math.max(0, Math.min(videoDuration - clip.duration, nearby))
-    };
-  });
-}
 
 // Show browser media errors directly in the app instead of leaving the preview at 0:00.
 $("preview").addEventListener("error", () => {

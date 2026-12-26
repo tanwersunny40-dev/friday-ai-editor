@@ -40,7 +40,16 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
       (next?.category === style && next.time - scene.time <= supportWindow);
     const clipLength = supported ? Math.min(baseLength, 12) : Math.min(baseLength, 5.5);
     const confidence = scene.manualOverride ? 1 : scene.learnedOverride ? Math.max(0.82, Number(scene.score) || 0) : Math.max(0, Math.min(1, Number(scene.score) || 0));
-    const motionBonus = Math.min(0.035, Math.max(0, Number(scene.motionScore) || 0) * 0.07);
+    const motionScore = Math.max(0, Math.min(1, Number(scene.motionScore) || 0));
+    // Motion is only a visual-change cue. It helps rank energetic fight clips,
+    // but never converts an unrelated scene into a fight candidate.
+    const motionBonus = style === "fight"
+      ? Math.min(0.12, motionScore * 0.18)
+      : style === "comedy"
+        ? Math.min(0.045, motionScore * 0.06)
+        : style === "sad"
+          ? Math.max(0, 0.025 - motionScore * 0.035)
+          : Math.min(0.035, motionScore * 0.05);
     const validationBonus = Math.min(0.04, Math.max(0, Number(scene.validationSupport) || 0) * 0.04);
     const length = Math.min(clipLength, videoDuration);
     const start = Math.max(0, Math.min(Math.max(0, videoDuration - length), scene.time - length / 2));

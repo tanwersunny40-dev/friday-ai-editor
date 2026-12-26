@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chooseStyleClips } from "../src/clip-selector.js";
+
+test("does not fill requested style with unrelated scenes", () => {
+  assert.throws(() => chooseStyleClips({scenes:[{time:10,category:"sad"}],ranking:[{category:"sad"}]},60,120,"romantic"), /No clear romantic moments/);
+});
+test("returns bounded non-overlapping selected-style clips", () => {
+  const scenes=[{time:10,category:"romantic",score:.9},{time:20,category:"sad",score:.99},{time:40,category:"romantic",score:.8},{time:60,category:"fight",score:.99},{time:80,category:"romantic",score:.7},{time:100,category:"romantic",score:.6}];
+  const {clips}=chooseStyleClips({scenes},15,120,"romantic");
+  assert.ok(clips.length);
+  for(const c of clips){assert.ok(c.start>=0);assert.ok(c.duration>=1.5);assert.ok(c.start+c.duration<=120);}
+  for(let i=1;i<clips.length;i++) assert.ok(clips[i].start>=clips[i-1].start+clips[i-1].duration+.5);
+});
+test("returns a shorter-output notice instead of unrelated footage", () => {
+  const {clips,notice}=chooseStyleClips({scenes:[10,40,70].map(time=>({time,category:"sad",score:.8}))},60,100,"sad");
+  assert.ok(clips.reduce((n,c)=>n+c.duration,0)<60);
+  assert.match(notice,/shorter video rather than add unrelated scenes/);
+});
+test("manual scene corrections outrank raw model scores", () => {
+  const {clips}=chooseStyleClips({scenes:[{time:10,category:"comedy",score:.1,manualOverride:true},{time:40,category:"comedy",score:.99},{time:70,category:"sad",score:1}]},5,100,"comedy");
+  assert.equal(clips[0].start,7.25);
+});
+test("rejects invalid durations and ignores invalid timestamps", () => {
+  assert.throws(()=>chooseStyleClips({scenes:[]},0,100,"fight"),/duration.*invalid/i);
+  assert.throws(()=>chooseStyleClips({scenes:[{time:NaN,category:"fight"}]},10,100,"fight"),/No clear fight moments/);
+});

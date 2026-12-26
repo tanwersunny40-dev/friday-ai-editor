@@ -419,15 +419,14 @@ public class FridayNativeEditorPlugin extends Plugin {
         return scaled;
     }
 
-    // Detect faces on one low-resolution frame near the middle of a clip.
-    // The resulting crop is fixed for that clip (not continuous face tracking).
+    // Sample several low-resolution frames across the clip and average the
+    // normalized face positions. This is more robust than trusting one midpoint
+    // frame, while keeping the crop stable for the whole clip.
     private Crop createFaceCenteredCrop(
-        MediaMetadataRetriever retriever, long timeUs, String aspect) {
-        Bitmap frame = null;
+        MediaMetadataRetriever retriever, long startUs, long durationUs, String aspect) {
         FaceDetector detector = null;
+        List<Bitmap> frames = new ArrayList<>();
         try {
-            frame = getFaceAnalysisFrame(retriever, timeUs);
-            if (frame == null || frame.getWidth() <= 0 || frame.getHeight() <= 0) return null;
             FaceDetectorOptions options = new FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
@@ -435,22 +434,51 @@ public class FridayNativeEditorPlugin extends Plugin {
                 .setMinFaceSize(0.08f)
                 .build();
             detector = FaceDetection.getClient(options);
-            List<Face> faces = Tasks.await(detector.process(InputImage.fromBitmap(frame, 0)),
-                5, java.util.concurrent.TimeUnit.SECONDS);
-            if (faces == null || faces.isEmpty()) return null;
-            List<Face> ordered = new ArrayList<>(faces);
-            Collections.sort(ordered, (left, right) ->
-                Integer.compare(right.getBoundingBox().width() * right.getBoundingBox().height(),
-                    left.getBoundingBox().width() * left.getBoundingBox().height()));
-            int count = Math.min(2, ordered.size());
             float centerX = 0f;
             float centerY = 0f;
-            for (int i = 0; i < count; i++) {
-                Rect bounds = ordered.get(i).getBoundingBox();
-                centerX += (bounds.centerX() / (float) frame.getWidth()) / count;
-                centerY += (bounds.centerY() / (float) frame.getHeight()) / count;
+            int observations = 0;
+            long[] offsets = new long[] {
+                durationUs / 5L, durationUs / 2L, (durationUs * 4L) / 5L
+            };
+            float sourceRatio = 0f;
+            int frameWidth = 0;
+            int frameHeight = 0;
+            for (long offset : offsets) {
+                Bitmap frame = getFaceAnalysisFrame(retriever, startUs + offset);
+                if (frame == null || frame.getWidth() <= 0 || frame.getHeight() <= 0) {
+                    if (frame != null && !frame.isRecycled()) frame.recycle();
+                    continue;
+                }
+                frames.add(frame);
+                if (frameWidth == 0) {
+                    frameWidth = frame.getWidth();
+                    frameHeight = frame.getHeight();
+                    sourceRatio = frameWidth / (float) frameHeight;
+                }
+                List<Face> faces = Tasks.await(
+                    detector.process(InputImage.fromBitmap(frame, 0)),
+                    5, java.util.concurrent.TimeUnit.SECONDS);
+                if (faces == null || faces.isEmpty()) continue;
+                List<Face> ordered = new ArrayList<>(faces);
+                Collections.sort(ordered, (left, right) ->
+                    Integer.compare(
+                        right.getBoundingBox().width() * right.getBoundingBox().height(),
+                        left.getBoundingBox().width() * left.getBoundingBox().height()));
+                int count = Math.min(2, ordered.size());
+                float frameCenterX = 0f;
+                float frameCenterY = 0f;
+                for (int i = 0; i < count; i++) {
+                    Rect bounds = ordered.get(i).getBoundingBox();
+                    frameCenterX += bounds.centerX() / (float) frame.getWidth() / count;
+                    frameCenterY += bounds.centerY() / (float) frame.getHeight() / count;
+                }
+                centerX += frameCenterX;
+                centerY += frameCenterY;
+                observations++;
             }
-            float sourceRatio = frame.getWidth() / (float) frame.getHeight();
+            if (observations == 0 || frameWidth <= 0 || frameHeight <= 0) return null;
+            centerX /= observations;
+            centerY /= observations;
             float targetRatio = "9:16".equals(aspect) ? 9f / 16f : 16f / 9f;
             if (Math.abs(sourceRatio - targetRatio) < 0.08f) return null;
             if (sourceRatio > targetRatio) {
@@ -467,7 +495,9 @@ public class FridayNativeEditorPlugin extends Plugin {
             return null;
         } finally {
             if (detector != null) detector.close();
-            if (frame != null && !frame.isRecycled()) frame.recycle();
+            for (Bitmap frame : frames) {
+                if (frame != null && !frame.isRecycled()) frame.recycle();
+            }
         }
     }
 
@@ -545,7 +575,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
                 Crop faceCrop = faceRetriever == null ? null :
-                    createFaceCenteredCrop(faceRetriever, (startMs + durationMs / 2) * 1000L, aspect);
+                    createFaceCenteredCrop(faceRetriever, startMs * 1000L, durationMs * 1000L, aspect);
                 if (faceCrop != null) videoEffects.add(faceCrop);
                 videoEffects.add(presentation);
                 switch (style) {

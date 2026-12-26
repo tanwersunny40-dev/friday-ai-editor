@@ -303,6 +303,8 @@ function formatTime(seconds) {
 // Estimate beat times from the video's audio using short-window energy changes.
 // This is a lightweight beat guide, not a full music transcription system.
 async function detectAudioBeats(file) {
+  // Avoid decoding very large music files into PCM on a phone.
+  if (!file || !Number.isFinite(file.size) || file.size > 20 * 1024 * 1024) return [];
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) return [];
   let context;
@@ -975,8 +977,16 @@ async function exportVideo() {
     }
 
     let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-    // Avoid decoding an entire long video soundtrack into RAM on Android.
-    // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
+    // Beat-snap only browser-selected background music. Native Android export
+    // mixes music with the original track but does not yet expose beat markers.
+    if (state.music) {
+      setStatus("Checking the selected music for strong beats...");
+      const beats = await detectAudioBeats(state.music);
+      if (beats.length) {
+        clips = snapClipsToBeats(clips, beats, metadata.duration);
+        setStatus(`Found ${beats.length} music accents; aligning nearby clip starts.`);
+      }
+    }
     const videoFilter = getVideoFilter();
     setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
 

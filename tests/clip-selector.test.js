@@ -67,3 +67,12 @@ test("beat snapping leaves clips unchanged when no safe nearby beat exists", asy
   const result = snapClipsToBeats(source,[10.2],40);
   assert.equal(result[0].start,10);
 });
+
+test("learned corrections are not discarded by the original label validation", () => {
+  const {clips}=chooseStyleClips({scenes:[
+    {time:12,category:"romantic",score:.2,validationSupport:0,learnedOverride:true},
+    {time:42,category:"sad",score:.9,validationSupport:.9}
+  ]},5,80,"romantic");
+  assert.ok(clips.length);
+  assert.ok(clips.some((clip) => clip.start <= 12 && clip.start + clip.duration >= 12));
+});

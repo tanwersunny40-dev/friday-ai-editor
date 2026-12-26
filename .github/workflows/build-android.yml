@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "src/**"
+      - "tests/**"
       - "android-native/**"
       - "scripts/**"
       - "package.json"
@@ -17,6 +18,7 @@ on:
       - main
     paths:
       - "src/**"
+      - "tests/**"
       - "android-native/**"
       - "scripts/**"
       - "public/**"
@@ -54,6 +56,9 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Run clip-selection regression tests
+        run: npm test
 
       - name: Build web editor for Android
         run: VITE_BASE=./ npm run build

@@ -232,13 +232,14 @@ export async function analyzeScenes(file, options = {}) {
     const nativeScan = hasNativeFrames;
     // The native retriever can seek more reliably than the browser decoder.
     // Mid-tier Android WebViews commonly report deviceMemory=4 even on
-    // phones with more physical RAM. Keep batches at four frames, but allow
-    // 90 source moments for long native scans; low-tier devices stay capped.
+    // phones with more physical RAM. Keep batches at four frames. On devices
+    // reporting more than four CPU threads, sample up to 120 source moments
+    // (about every 15 seconds for a 30-minute video); low-tier devices stay capped.
     const frameLimit = nativeScan
-      ? (memory <= 2 || hardwareThreads <= 4 ? 24 : memory <= 4 ? 90 : 120)
+      ? (memory <= 2 || hardwareThreads <= 4 ? 24 : memory <= 4 ? 120 : 120)
       : (memory <= 2 ? 10 : memory <= 4 ? 18 : memory <= 6 ? 30 : 48);
     const targetInterval = nativeScan
-      ? (memory <= 2 ? 75 : memory <= 4 ? 20 : 15)
+      ? (memory <= 2 ? 75 : memory <= 4 ? 15 : 15)
       : (memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const sampleTimes = Array.from({ length: frameCount }, (_, index) =>
@@ -434,7 +435,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount + verificationFrames,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 12 strongest, time-separated candidates are checked at -0.65s and +0.65s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 90 on the common reported-memory tier) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 12 strongest, time-separated candidates are checked at -0.65s and +0.65s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

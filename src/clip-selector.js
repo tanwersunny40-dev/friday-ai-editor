@@ -13,7 +13,7 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
   // user corrections always take priority over the model's verification.
   const matching = allScenes.filter((scene) =>
     scene.category === style &&
-    (scene.manualOverride || !Number.isFinite(Number(scene.validationSupport)) ||
+    (scene.manualOverride || scene.learnedOverride || !Number.isFinite(Number(scene.validationSupport)) ||
       Number(scene.validationSupport) >= 0.4)
   );
   if (!matching.length) {

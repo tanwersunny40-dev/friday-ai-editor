@@ -7,6 +7,8 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -143,9 +145,13 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void pickVideo(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        // ACTION_OPEN_DOCUMENT lets the user browse Android Downloads and Gallery providers.
-        // video/* requests video documents regardless of their filename extension.
-        intent.setType("video/*");
+        // Some Downloads providers label video files as application/octet-stream.
+        // Verify the selected document has a video track before accepting it.
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+            "video/*", "application/octet-stream", "application/x-matroska",
+            "application/mp4", "application/mpeg"
+        });
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(call, intent, "videoPicked");
     }
@@ -173,7 +179,28 @@ public class FridayNativeEditorPlugin extends Plugin {
                     width = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                     height = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
                 } catch (Exception metadataError) {
-                    // FFmpeg fallback may still read formats Android cannot inspect.
+                    // Try the platform demuxer when retriever metadata is unavailable.
+                } finally {
+                    try { retriever.release(); } catch (Exception ignored) {}
+                }
+                if (duration <= 0 || width <= 0 || height <= 0) {
+                    MediaExtractor extractor = new MediaExtractor();
+                    try {
+                        extractor.setDataSource(getContext(), uri, null);
+                        for (int i = 0; i < extractor.getTrackCount(); i++) {
+                            MediaFormat format = extractor.getTrackFormat(i);
+                            String mime = format.containsKey(MediaFormat.KEY_MIME) ? format.getString(MediaFormat.KEY_MIME) : null;
+                            if (mime == null || !mime.startsWith("video/")) continue;
+                            if (format.containsKey(MediaFormat.KEY_DURATION)) duration = Math.max(duration, format.getLong(MediaFormat.KEY_DURATION) / 1000L);
+                            if (format.containsKey(MediaFormat.KEY_WIDTH)) width = format.getInteger(MediaFormat.KEY_WIDTH);
+                            if (format.containsKey(MediaFormat.KEY_HEIGHT)) height = format.getInteger(MediaFormat.KEY_HEIGHT);
+                            break;
+                        }
+                    } catch (Exception extractorError) {
+                        // Preserve the source URI; metadataReadable below reports whether it can be analyzed.
+                    } finally {
+                        try { extractor.release(); } catch (Exception ignored) {}
+                    }
                 }
                 JSObject out = new JSObject();
                 out.put("uri", uri.toString());

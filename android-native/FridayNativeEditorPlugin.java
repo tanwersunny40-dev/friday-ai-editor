@@ -222,7 +222,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 input.delete();
                 return;
             }
-            if (!useMediaCodec) {
+            if (!useMediaCodec && !session.getFailStackTrace().isEmpty()) {
                 output.delete();
                 runFridayTranscode(input, output, call, true);
                 return;

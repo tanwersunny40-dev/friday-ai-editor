@@ -18,7 +18,7 @@ test("returns a shorter-output notice instead of unrelated footage", () => {
   assert.match(notice,/shorter video rather than add unrelated scenes/);
 });
 test("manual scene corrections outrank raw model scores", () => {
-  const {clips}=chooseStyleClips({scenes:[{time:10,category:"comedy",score:.1,manualOverride:true},{time:40,category:"comedy",score:.99},{time:70,category:"sad",score:1}]},5,100,"comedy");
+  const {clips}=chooseStyleClips({scenes:[{time:10,category:"comedy",score:.1,manualOverride:true},{time:40,category:"comedy",score:.99},{time:70,category:"sad",score:1}]},8,100,"comedy");
   assert.equal(clips[0].start,8);
 });
 test("rejects invalid durations and ignores invalid timestamps", () => {

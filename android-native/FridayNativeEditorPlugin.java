@@ -5,6 +5,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
@@ -26,10 +27,18 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.arthenica.ffmpegkit.FFmpegKit;
 import com.arthenica.ffmpegkit.ReturnCode;
 
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.Face;
+import com.google.mlkit.vision.face.FaceDetection;
+import com.google.mlkit.vision.face.FaceDetector;
+import com.google.mlkit.vision.face.FaceDetectorOptions;
+
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.audio.ChannelMixingAudioProcessor;
 import androidx.media3.common.audio.ChannelMixingMatrix;
 import androidx.media3.effect.Presentation;
+import androidx.media3.effect.Crop;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
 import androidx.media3.common.Effect;
@@ -377,6 +386,58 @@ public class FridayNativeEditorPlugin extends Plugin {
         });
     }
 
+    // Detect faces on one low-resolution frame near the middle of a clip.
+    // The resulting crop is fixed for that clip (not continuous face tracking).
+    private Crop createFaceCenteredCrop(
+        MediaMetadataRetriever retriever, long timeUs, String aspect) {
+        Bitmap frame = null;
+        FaceDetector detector = null;
+        try {
+            frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+            if (frame == null || frame.getWidth() <= 0 || frame.getHeight() <= 0) return null;
+            FaceDetectorOptions options = new FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                .setMinFaceSize(0.08f)
+                .build();
+            detector = FaceDetection.getClient(options);
+            List<Face> faces = Tasks.await(detector.process(InputImage.fromBitmap(frame, 0)),
+                5, java.util.concurrent.TimeUnit.SECONDS);
+            if (faces == null || faces.isEmpty()) return null;
+            List<Face> ordered = new ArrayList<>(faces);
+            Collections.sort(ordered, (left, right) ->
+                Integer.compare(right.getBoundingBox().width() * right.getBoundingBox().height(),
+                    left.getBoundingBox().width() * left.getBoundingBox().height()));
+            int count = Math.min(2, ordered.size());
+            float centerX = 0f;
+            float centerY = 0f;
+            for (int i = 0; i < count; i++) {
+                Rect bounds = ordered.get(i).getBoundingBox();
+                centerX += (bounds.centerX() / (float) frame.getWidth()) / count;
+                centerY += (bounds.centerY() / (float) frame.getHeight()) / count;
+            }
+            float sourceRatio = frame.getWidth() / (float) frame.getHeight();
+            float targetRatio = "9:16".equals(aspect) ? 9f / 16f : 16f / 9f;
+            if (Math.abs(sourceRatio - targetRatio) < 0.08f) return null;
+            if (sourceRatio > targetRatio) {
+                float halfWidthNdc = Math.max(0.12f, Math.min(1f, targetRatio / sourceRatio));
+                float centerNdc = centerX * 2f - 1f;
+                float left = Math.max(-1f, Math.min(1f - halfWidthNdc * 2f, centerNdc - halfWidthNdc));
+                return new Crop(left, left + halfWidthNdc * 2f, -1f, 1f);
+            }
+            float halfHeightNdc = Math.max(0.12f, Math.min(1f, sourceRatio / targetRatio));
+            float centerNdc = centerY * 2f - 1f;
+            float bottom = Math.max(-1f, Math.min(1f - halfHeightNdc * 2f, centerNdc - halfHeightNdc));
+            return new Crop(-1f, 1f, bottom, bottom + halfHeightNdc * 2f);
+        } catch (Exception error) {
+            return null;
+        } finally {
+            if (detector != null) detector.close();
+            if (frame != null && !frame.isRecycled()) frame.recycle();
+        }
+    }
+
     @PluginMethod
     public void exportMontage(PluginCall call) {
         String uriText = call.getString("uri");
@@ -413,6 +474,9 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             List<EditedMediaItem> items = new ArrayList<>();
             long totalMontageDurationMs = 0;
+            MediaMetadataRetriever faceRetriever = new MediaMetadataRetriever();
+            try { faceRetriever.setDataSource(getContext(), source); }
+            catch (Exception ignored) { try { faceRetriever.release(); } catch (Exception ignoredAgain) {} faceRetriever = null; }
             for (int i = 0; i < clipArray.length(); i++) {
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
                 double startSeconds = clip.getDouble("start");
@@ -447,6 +511,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
+                Crop faceCrop = faceRetriever == null ? null :
+                    createFaceCenteredCrop(faceRetriever, (startMs + durationMs / 2) * 1000L, aspect);
+                if (faceCrop != null) videoEffects.add(faceCrop);
                 videoEffects.add(presentation);
                 switch (style) {
                     case "sad":
@@ -473,6 +540,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 items.add(new EditedMediaItem.Builder(media)
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
+            }
+            if (faceRetriever != null) {
+                try { faceRetriever.release(); } catch (Exception ignored) {}
             }
             EditedMediaItemSequence videoSequence = new EditedMediaItemSequence.Builder(items).build();
             Composition composition;

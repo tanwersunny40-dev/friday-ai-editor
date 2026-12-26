@@ -3,6 +3,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
+import { chooseStyleClips as selectStyleClips } from "./clip-selector.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
@@ -746,73 +747,9 @@ async function writeInput(ffmpeg, file, name) {
 
 
 function chooseStyleClips(result, targetDuration, videoDuration) {
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
-  const matching = allScenes.filter((scene) => scene.category === state.style);
-  if (!matching.length) {
-    const best = (result.ranking || []).slice(0, 2).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
-  }
-
-  // Estimate how far apart the sampled frames are. A single still frame is
-  // weak evidence for a long excerpt, especially in a long source video.
-  const intervals = allScenes.slice(1)
-    .map((scene, index) => scene.time - allScenes[index].time)
-    .filter((gap) => Number.isFinite(gap) && gap > 0);
-  const sampleGap = intervals.length
-    ? intervals.sort((a, b) => a - b)[Math.floor(intervals.length / 2)]
-    : 8;
-  const baseLength = Math.min(12, Math.max(4, targetDuration / Math.max(5, matching.length)));
-
-  const candidates = matching.map((scene) => {
-    const index = allScenes.indexOf(scene);
-    const previous = allScenes[index - 1];
-    const next = allScenes[index + 1];
-    // A large sampling gap is not proof of one continuous scene.
-    // Only nearby detections can support a longer excerpt; otherwise keep
-    // the excerpt short to avoid including unrelated footage.
-    const supportWindow = Math.min(4, sampleGap * 1.5);
-    const supportedByNeighbor =
-      (previous?.category === state.style && scene.time - previous.time <= supportWindow) ||
-      (next?.category === state.style && next.time - scene.time <= supportWindow);
-    // Longer excerpts require evidence from a neighboring sampled frame.
-    // Isolated detections stay short instead of being stretched into 12–16s.
-    const clipLength = supportedByNeighbor
-      ? Math.min(baseLength, 12)
-      : Math.min(baseLength, 5.5);
-    const confidence = scene.manualOverride
-      ? 1
-      : Math.max(0, Math.min(1, Number(scene.score) || 0));
-    const motionBonus = Math.min(0.035, Math.max(0, Number(scene.motionScore) || 0) * 0.07);
-    const validationBonus = Math.min(0.04, Math.max(0, Number(scene.validationSupport) || 0) * 0.04);
-    const supportBonus = supportedByNeighbor ? 0.04 : 0;
-    const length = Math.min(clipLength, videoDuration);
-    const start = Math.max(0, Math.min(Math.max(0, videoDuration - length), scene.time - length / 2));
-    return { start, duration: length, score: confidence + motionBonus + validationBonus + supportBonus };
-  }).sort((a, b) => b.score - a.score);
-
-  const chosen = [];
-  let total = 0;
-  for (const item of candidates) {
-    if (total >= targetDuration) break;
-    const length = Math.min(item.duration, targetDuration - total, videoDuration - item.start);
-    const end = item.start + length;
-    const overlaps = chosen.some((clip) =>
-      item.start < clip.start + clip.duration + 0.5 &&
-      end > clip.start - 0.5
-    );
-    if (overlaps || length < 1.5) continue;
-    chosen.push({ start: item.start, duration: length });
-    total += length;
-  }
-
-  if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
-  if (total < 5) {
-    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${state.style} footage. There is not enough material for a reliable montage. Try another style or video.`);
-  }
-  state.outputNotice = total < targetDuration * 0.85
-    ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`
-    : "";
-  return chosen.sort((a, b) => a.start - b.start);
+  const selection = selectStyleClips(result, targetDuration, videoDuration, state.style);
+  state.outputNotice = selection.notice;
+  return selection.clips;
 }
 
 async function hasAudioStream(ffmpeg, inputName) {

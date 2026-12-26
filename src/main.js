@@ -812,6 +812,9 @@ async function exportVideo() {
 
   try {
     if (state.nativeVideoUri) {
+      if (!state.nativeMetadata || !Number.isFinite(state.nativeMetadata.duration) || state.nativeMetadata.duration <= 0) {
+        await convertNativeSourceVideo();
+      }
       const metadata = state.nativeMetadata;
       const duration = getTargetDuration(metadata.duration);
       if (!state.analysisResult) {

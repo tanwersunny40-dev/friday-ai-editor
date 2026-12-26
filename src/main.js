@@ -194,62 +194,25 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     $("preview").pause();
     $("preview").removeAttribute("src");
     $("preview").load();
-    $("videoInfo").textContent = picked.name + " | Preparing a compatible preview...";
-    $("analysis").textContent = "Friday is checking the video and preparing a standard MP4 preview. Keep the app open.";
     $("download").hidden = true;
     state.analysisResult = null;
-    setStatus("Preparing video for preview. This may take time for large files...");
+    // Never transcode a whole long video just to show a browser preview.
+    // Keep the Android content URI and let native metadata/frame extraction
+    // try the original first. Conversion remains a fallback after decode failure.
+    $("preview").removeAttribute("src");
+    $("preview").load();
+    $("preparePreviewBtn").hidden = false;
+    $("videoInfo").textContent = picked.name + " | Android file selected" +
+      (state.nativeMetadata.duration > 0
+        ? " | " + formatTime(state.nativeMetadata.duration) + " | " +
+          state.nativeMetadata.width + "x" + state.nativeMetadata.height
+        : " | Metadata will be checked by Android");
+    $("analysis").textContent =
+      "Video selected from Android Files / Downloads. Browser preview is optional. Tap Analyze Video; Friday will read the original file first and convert only if native decoding fails.";
+    setStatus("Android video selected. Ready for native AI analysis.");
     setProgress(0);
-    state.busy = true;
-    setControlsBusy(true);
-    $("analyzeBtn").disabled = true;
-    $("editBtn").disabled = true;
-    try {
-      // Keep readable originals for native analysis/export. Convert only when
-      // Android cannot read metadata; this avoids an eager full-length transcode.
-      if (picked.metadataReadable && state.nativeMetadata.duration > 0) {
-        $("videoInfo").textContent = picked.name + " | " +
-          formatTime(state.nativeMetadata.duration) + " | " +
-          state.nativeMetadata.width + "x" + state.nativeMetadata.height +
-          " | Original video selected";
-        $("analysis").textContent =
-          "Video selected. Friday can analyze the original on Android. A playable preview is optional and will be prepared only if you tap the button below.";
-        $("preparePreviewBtn").hidden = false;
-        setStatus("Video ready. Native AI analysis can start without a full conversion.");
-        setProgress(100);
-      } else {
-        const converted = await NativeEditor.convertVideo({ uri: picked.uri });
-        if (!converted?.uri || !converted?.durationMs) {
-          throw new Error("The converted video did not contain readable MP4 metadata.");
-        }
-        state.nativeVideoUri = converted.uri;
-        state.nativeConverted = true;
-        state.nativeMetadata = {
-          duration: converted.durationMs / 1000,
-          width: converted.width || 0,
-          height: converted.height || 0
-        };
-        $("preparePreviewBtn").hidden = true;
-        const previewUrl = Capacitor.convertFileSrc(converted.uri);
-        $("preview").src = previewUrl;
-        $("videoInfo").textContent = (converted.fileName || picked.name) + " | " +
-          formatTime(state.nativeMetadata.duration) + " | " +
-          state.nativeMetadata.width + "x" + state.nativeMetadata.height + " | MP4 preview ready";
-        $("analysis").textContent = "Compatible MP4 prepared. Preview the video, then run Analyze Video.";
-        setStatus("Video converted. Preview is ready.");
-        setProgress(100);
-      }    } catch (conversionError) {
-      const detail = conversionError?.message || String(conversionError);
-      $("videoInfo").textContent = picked.name + " | Preview conversion failed";
-      $("analysis").textContent = "Friday could not prepare a playable preview: " + detail +
-        ". The source may be damaged, protected, or use a codec unavailable to FFmpeg.";
-      setStatus("Video conversion failed: " + detail);
-    } finally {
-      state.busy = false;
-      setControlsBusy(false);
-      $("analyzeBtn").disabled = false;
-      $("editBtn").disabled = false;
-    }
+    $("analyzeBtn").disabled = false;
+    $("editBtn").disabled = false;
   } catch (error) {
     if (!/cancel/i.test(error?.message || "")) {
       setStatus("Video selection failed: " + (error?.message || error));
@@ -625,7 +588,7 @@ async function analyzeVideo() {
 
   try {
     if (state.nativeVideoUri && (!state.nativeMetadata || state.nativeMetadata.duration <= 0)) {
-      await convertNativeSourceVideo();
+      throw new Error("Android could not read this file's duration. Try another video or convert it to MP4 (H.264) before analysis.");
     }
     const runAnalysis = () => analyzeScenes(state.video, {
       ...(state.nativeVideoUri ? {

@@ -33,11 +33,16 @@ const LABELS = [
 ];
 
 const VALIDATION_LABELS = [
-  { key: "romantic", text: "anime romantic affection, a couple sharing a tender or loving moment" },
-  { key: "sad", text: "anime grief, crying, heartbreak or visible emotional sadness" },
-  { key: "fight", text: "anime physical combat, attack, defense or energetic battle" },
-  { key: "comedy", text: "anime humor, exaggerated funny reaction or slapstick" },
-  { key: "other", text: "neutral anime dialogue, ordinary movement or scenery without a strong event" }
+  { key: "romantic", text: "anime couple showing affection, tenderness, blushing or holding hands" },
+  { key: "romantic", text: "anime romantic confession, embrace, caring gesture or loving eye contact" },
+  { key: "sad", text: "anime character crying, grieving, heartbroken or visibly distressed" },
+  { key: "sad", text: "anime farewell, loneliness, loss or quiet emotional despair" },
+  { key: "fight", text: "anime characters physically fighting, striking, blocking or dodging attacks" },
+  { key: "fight", text: "anime battle with combat movement, weapons, impact or powerful attacks" },
+  { key: "comedy", text: "anime funny reaction, exaggerated expression, slapstick or comic surprise" },
+  { key: "comedy", text: "anime playful teasing, silly behavior, awkward humor or comic embarrassment" },
+  { key: "other", text: "neutral anime dialogue, ordinary movement or scenery without a strong event" },
+  { key: "other", text: "calm anime establishing shot or everyday scene without a clear emotional event" }
 ];
 
 let classifierPromise;
@@ -366,6 +371,10 @@ export async function analyzeScenes(file, options = {}) {
       for (const time of uniqueTimes) verificationRequests.push({ scene, time });
     }
     const validationLabels = VALIDATION_LABELS.map((item) => item.text);
+    const validationPromptCounts = VALIDATION_LABELS.reduce((counts, item) => {
+      counts[item.key] = (counts[item.key] || 0) + 1;
+      return counts;
+    }, {});
     const validationByScene = new Map();
     for (let offset = 0; offset < verificationRequests.length; offset += 4) {
       const batch = verificationRequests.slice(offset, offset + 4);
@@ -386,10 +395,15 @@ export async function analyzeScenes(file, options = {}) {
             : await captureFrame(video, request.time);
         verificationFrames++;
         const predictions = await classifier(frame.image, validationLabels);
-        const ranked = predictions
-          .map((prediction) => ({
-            category: VALIDATION_LABELS.find((item) => item.text === prediction.label)?.key || "other",
-            score: Number(prediction.score) || 0
+        const categoryTotals = new Map();
+        for (const prediction of predictions) {
+          const category = VALIDATION_LABELS.find((item) => item.text === prediction.label)?.key || "other";
+          categoryTotals.set(category, (categoryTotals.get(category) || 0) + (Number(prediction.score) || 0));
+        }
+        const ranked = [...categoryTotals.entries()]
+          .map(([category, total]) => ({
+            category,
+            score: total / Math.max(1, validationPromptCounts[category] || 1)
           }))
           .sort((left, right) => right.score - left.score);
         const top = ranked[0]?.category || "other";
@@ -476,7 +490,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount + verificationFrames,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 8 strongest, time-separated candidates are checked at -2.5s, -1.25s, the candidate center, +1.25s, and +2.5s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 8 strongest, time-separated candidates are checked at -2.5s, -1.25s, the candidate center, +1.25s, and +2.5s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Verification uses two different visual descriptions per category and averages their scores before voting; candidates with less than 40% verification agreement are excluded from automatic clip selection unless manually corrected. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -271,6 +271,33 @@ function snapClipsToBeats(clips, beats, videoDuration) {
   });
 }
 
+// Show browser media errors directly in the app instead of leaving the preview at 0:00.
+$("preview").addEventListener("error", () => {
+  const mediaError = $("preview").error;
+  const code = mediaError?.code || 0;
+  const reasons = {
+    1: "Video loading was cancelled. Select it again.",
+    2: "Could not read the selected video. Check file access and try again.",
+    3: "This video could not be decoded by the browser. Use the Android native video picker so Friday can try its MP4 conversion.",
+    4: "This video format or codec is not supported by the browser. Use the Android native video picker so Friday can try its MP4 conversion."
+  };
+  const message = reasons[code] || "The preview could not open this video. Try the Android native video picker or choose another MP4.";
+  $("videoInfo").textContent = "Preview failed (media error " + (code || "unknown") + "): " + message;
+  $("analysis").textContent = "Video preview unavailable. " + message;
+  setStatus("Video preview failed. " + message);
+});
+
+$("preview").addEventListener("loadedmetadata", () => {
+  const preview = $("preview");
+  if (Number.isFinite(preview.duration) && preview.duration > 0) {
+    $("videoInfo").textContent = ($("videoInput").files?.[0]?.name || "Selected video") +
+      " | " + formatSize($("videoInput").files?.[0]?.size || 0) +
+      " | " + formatTime(preview.duration) + " | " + preview.videoWidth + "x" + preview.videoHeight;
+    $("analysis").textContent = "Video preview ready. Run Analyze Video.";
+    setStatus("Video preview loaded successfully.");
+  }
+});
+
 $("videoInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
@@ -288,11 +315,12 @@ $("videoInput").addEventListener("change", (event) => {
   state.video = file;
   state.videoUrl = URL.createObjectURL(file);
 
+  $("preview").pause();
+  $("preview").removeAttribute("src");
+  $("preview").load();
   $("preview").src = state.videoUrl;
-  $("videoInfo").textContent =
-    `${file.name} | ${formatSize(file.size)}`;
-
-  $("analysis").textContent = "Video ready for analysis. Run Analyze Video before AI editing.";
+  $("videoInfo").textContent = `${file.name} | ${formatSize(file.size)} | Loading preview...`;
+  $("analysis").textContent = "Loading video preview. If this format cannot be decoded, Friday will show the reason here. For unsupported codecs, use Select video (Android native) to try native conversion.";
   $("download").hidden = true;
   state.analysisResult = null;
 });

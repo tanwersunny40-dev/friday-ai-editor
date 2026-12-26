@@ -386,6 +386,39 @@ public class FridayNativeEditorPlugin extends Plugin {
         });
     }
 
+    // Decode a bounded frame for face detection instead of loading a full
+    // 4K/8K source frame into memory. Crop coordinates are normalized, so the
+    // smaller analysis bitmap preserves the same framing proportions.
+    private Bitmap getFaceAnalysisFrame(MediaMetadataRetriever retriever, long timeUs) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            try {
+                int width = (int) parseLong(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                int height = (int) parseLong(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                if (width > 0 && height > 0) {
+                    int targetWidth = width >= height ? 640 : Math.max(1, Math.round(640f * width / height));
+                    int targetHeight = height >= width ? 640 : Math.max(1, Math.round(640f * height / width));
+                    return retriever.getScaledFrameAtTime(
+                        timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight);
+                }
+            } catch (Exception ignored) {
+                // Fall back to a normal frame on codecs without scaled retrieval.
+            }
+        }
+        Bitmap frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+        if (frame == null) return null;
+        int maxSide = 640;
+        int maxDimension = Math.max(frame.getWidth(), frame.getHeight());
+        if (maxDimension <= maxSide) return frame;
+        float scale = maxSide / (float) maxDimension;
+        Bitmap scaled = Bitmap.createScaledBitmap(frame,
+            Math.max(1, Math.round(frame.getWidth() * scale)),
+            Math.max(1, Math.round(frame.getHeight() * scale)), true);
+        if (scaled != frame) frame.recycle();
+        return scaled;
+    }
+
     // Detect faces on one low-resolution frame near the middle of a clip.
     // The resulting crop is fixed for that clip (not continuous face tracking).
     private Crop createFaceCenteredCrop(
@@ -393,7 +426,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         Bitmap frame = null;
         FaceDetector detector = null;
         try {
-            frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+            frame = getFaceAnalysisFrame(retriever, timeUs);
             if (frame == null || frame.getWidth() <= 0 || frame.getHeight() <= 0) return null;
             FaceDetectorOptions options = new FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)

@@ -39,6 +39,7 @@ const state = {
   quality: "720",
   ffmpeg: null,
   busy: false,
+  previewBusy: false,
   analysisResult: null,
   ffmpegLogs: [],
   outputNotice: ""
@@ -129,26 +130,37 @@ $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
 $("preparePreviewBtn").hidden = true;
 $("preparePreviewBtn").addEventListener("click", async () => {
-  if (!state.nativeVideoUri || state.nativeConverted || state.busy) return;
-  state.busy = true;
-  setControlsBusy(true);
-  $("analyzeBtn").disabled = true;
-  $("editBtn").disabled = true;
+  // Preview conversion is optional and must never block native AI analysis.
+  // Convert a separate preview copy; keep the original URI for frame extraction
+  // and native export even if preview conversion stalls or fails.
+  if (!state.nativeVideoUri || state.nativeConverted || state.previewBusy || state.busy) return;
+  state.previewBusy = true;
   $("preparePreviewBtn").disabled = true;
+  $("analysis").textContent =
+    "Preparing an optional playable preview in the background. You can still run Android native AI Analysis.";
+  setStatus("Preparing optional preview. Native AI analysis remains available.");
   try {
-    const converted = await convertNativeSourceVideo();
-    $("analysis").textContent = "Playable MP4 preview is ready. Friday can now analyze or edit this converted copy.";
-    setStatus("Preview conversion complete.");
-    setProgress(100);
+    const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
+    if (!converted?.uri || !converted?.durationMs) {
+      throw new Error("Preview conversion did not return a playable MP4 with valid metadata.");
+    }
+    const previewUrl = Capacitor.convertFileSrc(converted.uri);
+    $("preview").src = previewUrl;
+    $("preview").load();
+    $("videoInfo").textContent = (converted.fileName || "Preview copy") + " | " +
+      formatTime(converted.durationMs / 1000) + " | " +
+      (converted.width || 0) + "x" + (converted.height || 0) + " | Preview ready";
+    $("analysis").textContent =
+      "Playable preview is ready. The original video is still selected for native AI analysis.";
+    setStatus("Optional preview conversion complete.");
   } catch (error) {
     const detail = error?.message || String(error);
-    $("analysis").textContent = "Preview preparation failed: " + detail;
-    setStatus("Preview preparation failed: " + detail);
+    $("analysis").textContent =
+      "Preview preparation failed: " + detail +
+      ". This does not prevent Android native AI analysis; use Analyze Video to continue.";
+    setStatus("Optional preview failed. Native AI analysis is still available.");
   } finally {
-    state.busy = false;
-    setControlsBusy(false);
-    $("analyzeBtn").disabled = false;
-    $("editBtn").disabled = false;
+    state.previewBusy = false;
     $("preparePreviewBtn").disabled = false;
   }
 });

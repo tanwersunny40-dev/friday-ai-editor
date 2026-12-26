@@ -4,6 +4,7 @@ import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
 import { chooseStyleClips as selectStyleClips } from "./clip-selector.js";
+import { applyLearnedCorrections, readCorrectionMemory, rememberCorrection } from "./learning.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
@@ -671,6 +672,7 @@ async function analyzeVideo() {
       result = await runAnalysis();
     }
 
+    applyLearnedCorrections(result, readCorrectionMemory());
     state.analysisResult = result;
     const rows = result.ranking
       .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% visual similarity score</p>`)
@@ -705,10 +707,17 @@ async function analyzeVideo() {
         const index = Number(event.currentTarget.dataset.sceneIndex);
         const scene = state.analysisResult?.scenes?.[index];
         if (!scene) return;
-        scene.category = event.currentTarget.value;
+        const correctedCategory = event.currentTarget.value;
+        state.correctionMemory = rememberCorrection(
+          state.correctionMemory || readCorrectionMemory(),
+          scene,
+          correctedCategory
+        );
+        scene.modelCategory = scene.modelCategory || scene.category;
+        scene.category = correctedCategory;
         scene.label = scene.category;
         scene.manualOverride = true;
-        setStatus(`Scene at ${formatTime(scene.time)} corrected to ${scene.category}. Friday will use this correction during editing.`);
+        setStatus("Correction saved. Friday will use it for this edit and closely matching visual patterns in future videos.");
       });
     });
     setProgress(100);
@@ -895,14 +904,14 @@ async function exportVideo() {
           }
         });
         try {
-          state.analysisResult = await runNativeAnalysis();
+          state.analysisResult = applyLearnedCorrections(await runNativeAnalysis(), readCorrectionMemory());
         } catch (analysisError) {
           const decodeFailure = /decode|frame|seek|media error|codec|video format/i.test(analysisError?.message || "");
           if (state.nativeConverted || !decodeFailure) throw analysisError;
           await convertNativeSourceVideo();
           metadata = state.nativeMetadata;
           duration = getTargetDuration(metadata.duration);
-          state.analysisResult = await runNativeAnalysis();
+          state.analysisResult = applyLearnedCorrections(await runNativeAnalysis(), readCorrectionMemory());
         }
       }
       let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
@@ -956,13 +965,13 @@ async function exportVideo() {
     const duration = getTargetDuration(metadata.duration);
     if (!state.analysisResult) {
       setStatus("Analyzing video for your selected editing style...");
-      state.analysisResult = await analyzeScenes(state.video, {
+      state.analysisResult = applyLearnedCorrections(await analyzeScenes(state.video, {
         videoElement: $("preview"),
         onProgress: (event) => {
           if (event.stage === "frames") setStatus(`AI finding matching moments: ${event.current}/${event.total}`);
           else if (typeof event.progress === "number") setStatus("Loading visual AI model...");
         }
-      });
+      }), readCorrectionMemory());
     }
 
     let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);

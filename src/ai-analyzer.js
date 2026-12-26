@@ -291,18 +291,31 @@ export async function analyzeScenes(file, options = {}) {
       for (const item of scored) {
         categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
       }
-      const styleScores = [...categoryScores.entries()]
+      // Normalize category totals to the same prompt count. Without this,
+      // categories with more descriptions (e.g. fight/sad/comedy) get an
+      // artificial score advantage over categories with fewer descriptions.
+      const promptCounts = LABELS.reduce((counts, item) => {
+        counts[item.key] = (counts[item.key] || 0) + 1;
+        return counts;
+      }, {});
+      const normalizedScores = new Map(
+        [...categoryScores.entries()].map(([category, score]) => [
+          category,
+          score * (3 / Math.max(1, promptCounts[category] || 1))
+        ])
+      );
+      const styleScores = [...normalizedScores.entries()]
         .filter(([category]) => category !== "other")
         .sort((a, b) => b[1] - a[1]);
       const bestStyle = styleScores[0];
-      const otherScore = categoryScores.get("other") || 0;
+      const otherScore = normalizedScores.get("other") || 0;
       // Require a useful share of the combined visual score and a clear
       // lead over neutral footage; ambiguous frames remain unclassified.
       // These are similarity-score aggregates, not calibrated probabilities.
       const matchedCategory = bestStyle && bestStyle[1] >= 0.24 &&
         bestStyle[1] > otherScore + 0.04 ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
-      const topPredictions = [...categoryScores.entries()]
+      const topPredictions = [...normalizedScores.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([category, score]) => ({
           label: category,

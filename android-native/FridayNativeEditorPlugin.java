@@ -59,6 +59,31 @@ public class FridayNativeEditorPlugin extends Plugin {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable exportProgressPoller;
 
+    @Override
+    public void load() {
+        super.load();
+        cleanupOldFridayCacheFiles();
+    }
+
+    // Converted inputs and intermediate exports are kept while the current
+    // editing session may still need them. Remove only stale Friday-owned
+    // cache files on the next app launch, never user-selected originals.
+    private void cleanupOldFridayCacheFiles() {
+        File cache = getContext().getCacheDir();
+        File[] files = cache.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        for (File file : files) {
+            String name = file.getName();
+            if ((name.startsWith("friday-convert-input-") ||
+                 name.startsWith("friday-converted-") ||
+                 name.startsWith("friday-native-")) &&
+                file.lastModified() < cutoff) {
+                try { file.delete(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
     @PluginMethod
     public void shareVideo(PluginCall call) {
         String uriText = call.getString("uri");
@@ -372,8 +397,15 @@ public class FridayNativeEditorPlugin extends Plugin {
             List<EditedMediaItem> items = new ArrayList<>();
             for (int i = 0; i < clipArray.length(); i++) {
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
-                long startMs = Math.max(0, Math.round(clip.getDouble("start") * 1000.0));
-                long durationMs = Math.max(1000, Math.round(clip.getDouble("duration") * 1000.0));
+                double startSeconds = clip.getDouble("start");
+                double durationSeconds = clip.getDouble("duration");
+                if (Double.isNaN(startSeconds) || Double.isInfinite(startSeconds) ||
+                    Double.isNaN(durationSeconds) || Double.isInfinite(durationSeconds) ||
+                    startSeconds < 0 || durationSeconds < 1) {
+                    throw new IllegalArgumentException("Clip " + (i + 1) + " has invalid start or duration values.");
+                }
+                long startMs = Math.round(startSeconds * 1000.0);
+                long durationMs = Math.round(durationSeconds * 1000.0);
                 MediaItem media = new MediaItem.Builder()
                     .setUri(source)
                     .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()

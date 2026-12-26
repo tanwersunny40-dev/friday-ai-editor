@@ -57,6 +57,7 @@ app.innerHTML = `
     <section class="panel">
       <h2>1. Select Video</h2>
       <button id="nativeVideoBtn" type="button">Select video (Android native)</button>
+      <button id="nativePlayBtn" type="button" hidden>Play original video (Android player)</button>
       <label class="upload">
         <input id="videoInput" type="file" accept="video/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.ts,.mts,.m2ts,.flv,.wmv,.mpeg,.mpg">
         <span>Select your video</span>
@@ -126,8 +127,29 @@ app.innerHTML = `
 `;
 
 const $ = (id) => document.getElementById(id);
+let previewLoadTimer = null;
+function clearPreviewLoadTimer() {
+  if (previewLoadTimer) clearTimeout(previewLoadTimer);
+  previewLoadTimer = null;
+}
 
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
+$("nativePlayBtn").hidden = !Capacitor.isNativePlatform();
+$("nativePlayBtn").addEventListener("click", async () => {
+  if (!state.nativeVideoUri || state.busy) return;
+  $("nativePlayBtn").disabled = true;
+  setStatus("Opening the original video in Android's native player...");
+  try {
+    await NativeEditor.playNativeVideo({ uri: state.nativeVideoUri });
+    setStatus("Android native player opened. Close it to return to Friday.");
+  } catch (error) {
+    const detail = error?.message || String(error);
+    $("analysis").textContent = "Android native playback failed: " + detail;
+    setStatus("Native video playback failed: " + detail);
+  } finally {
+    $("nativePlayBtn").disabled = false;
+  }
+});
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
 $("preparePreviewBtn").hidden = true;
 $("preparePreviewBtn").addEventListener("click", async () => {
@@ -183,6 +205,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
   try {
     const picked = await NativeEditor.pickVideo();
     state.nativeVideoUri = picked.uri;
+    $("nativePlayBtn").hidden = false;
     state.nativeConverted = false;
     state.nativeMetadata = {
       duration: (picked.durationMs || 0) / 1000,
@@ -317,6 +340,7 @@ async function detectAudioBeats(file) {
 
 // Show browser media errors directly in the app instead of leaving the preview at 0:00.
 $("preview").addEventListener("error", () => {
+  clearPreviewLoadTimer();
   const mediaError = $("preview").error;
   const code = mediaError?.code || 0;
   const reasons = {
@@ -332,6 +356,7 @@ $("preview").addEventListener("error", () => {
 });
 
 $("preview").addEventListener("loadedmetadata", () => {
+  clearPreviewLoadTimer();
   const preview = $("preview");
   if (Number.isFinite(preview.duration) && preview.duration > 0) {
     $("videoInfo").textContent = ($("videoInput").files?.[0]?.name || "Selected video") +
@@ -351,6 +376,7 @@ $("videoInput").addEventListener("change", (event) => {
     return;
   }
 
+  clearPreviewLoadTimer();
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
 
   state.nativeVideoUri = null;
@@ -365,6 +391,14 @@ $("videoInput").addEventListener("change", (event) => {
   $("preview").load();
   $("preview").src = state.videoUrl;
   $("videoInfo").textContent = `${file.name} | ${formatSize(file.size)} | Loading preview...`;
+  previewLoadTimer = setTimeout(() => {
+    previewLoadTimer = null;
+    const preview = $("preview");
+    if (preview.readyState >= 1 || !state.video) return;
+    $("videoInfo").textContent = file.name + " | Browser preview timed out";
+    $("analysis").textContent = "Browser video decoding is taking too long. If this video plays in InShot but not here, use Select video (Android native), then tap Play original video (Android player). This uses Android's native media decoder and does not transcode the whole video.";
+    setStatus("Browser preview timed out. Try Android native playback.");
+  }, 15000);
   $("analysis").textContent = "Loading video preview. If this format cannot be decoded, Friday will show the reason here. For unsupported codecs, use Select video (Android native) to try native conversion.";
   $("download").hidden = true;
   state.analysisResult = null;

@@ -38,3 +38,14 @@ test("rejects low-agreement AI candidates but honors manual corrections", () => 
   assert.ok(clips.some((clip) => clip.start >= 64 && clip.start <= 70));
   assert.ok(!clips.some((clip) => clip.start >= 4 && clip.start <= 16));
 });
+
+test("uses motion only as a ranking cue for already matching fight scenes", () => {
+  const scenes = [
+    {time:10,category:"fight",score:.7,motionScore:.05},
+    {time:35,category:"fight",score:.7,motionScore:.8},
+    {time:60,category:"sad",score:1,motionScore:1}
+  ];
+  const {clips}=chooseStyleClips({scenes},5,90,"fight");
+  assert.ok(clips.some((clip) => clip.start <= 35 && clip.start + clip.duration >= 35));
+  assert.ok(!clips.some((clip) => clip.start <= 60 && clip.start + clip.duration >= 60));
+});

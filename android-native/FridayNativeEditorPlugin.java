@@ -37,6 +37,10 @@ import com.google.mlkit.vision.face.FaceDetector;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.ui.PlayerView;
+import android.app.Dialog;
+import android.view.ViewGroup;
 import androidx.media3.common.audio.ChannelMixingAudioProcessor;
 import androidx.media3.common.audio.ChannelMixingMatrix;
 import androidx.media3.effect.Presentation;
@@ -115,6 +119,46 @@ public class FridayNativeEditorPlugin extends Plugin {
         } catch (Exception error) {
             call.reject("Could not open Android share menu: " + error.getMessage(), error);
         }
+    }
+
+    @PluginMethod
+    public void playNativeVideo(PluginCall call) {
+        String uriText = call.getString("uri");
+        if (uriText == null || uriText.trim().isEmpty()) {
+            call.reject("Select a video before opening the Android player.");
+            return;
+        }
+        Uri videoUri = Uri.parse(uriText);
+        getActivity().runOnUiThread(() -> {
+            ExoPlayer player = null;
+            try {
+                player = new ExoPlayer.Builder(getContext()).build();
+                PlayerView playerView = new PlayerView(getContext());
+                playerView.setUseController(true);
+                playerView.setPlayer(player);
+                Dialog dialog = new Dialog(getActivity());
+                dialog.setTitle("Friday video preview");
+                dialog.setContentView(playerView);
+                ExoPlayer activePlayer = player;
+                dialog.setOnDismissListener(ignored -> {
+                    playerView.setPlayer(null);
+                    activePlayer.release();
+                });
+                dialog.show();
+                android.view.Window window = dialog.getWindow();
+                if (window != null) {
+                    window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                        (int) (getContext().getResources().getDisplayMetrics().heightPixels * 0.72f));
+                }
+                player.setMediaItem(MediaItem.fromUri(videoUri));
+                player.prepare();
+                player.play();
+                call.resolve();
+            } catch (Exception error) {
+                if (player != null) player.release();
+                call.reject("Android native video player could not open this file: " + error.getMessage(), error);
+            }
+        });
     }
 
     @PluginMethod

@@ -143,6 +143,8 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void pickVideo(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // ACTION_OPEN_DOCUMENT lets the user browse Android Downloads and Gallery providers.
+        // video/* requests video documents regardless of their filename extension.
         intent.setType("video/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(call, intent, "videoPicked");

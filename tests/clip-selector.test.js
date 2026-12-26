@@ -49,3 +49,21 @@ test("uses motion only as a ranking cue for already matching fight scenes", () =
   assert.ok(clips.some((clip) => clip.start <= 35 && clip.start + clip.duration >= 35));
   assert.ok(!clips.some((clip) => clip.start <= 60 && clip.start + clip.duration >= 60));
 });
+
+test("beat snapping preserves clip order, gaps, and video bounds", async () => {
+  const { snapClipsToBeats } = await import("../src/clip-selector.js");
+  const source = [{start:10,duration:4},{start:20,duration:4},{start:35,duration:4}];
+  const result = snapClipsToBeats(source,[9.8,10.2,19.7,20.3,35.2],50);
+  assert.equal(result.length,3);
+  for (let i=0;i<result.length;i++) {
+    assert.ok(result[i].start>=0);
+    assert.ok(result[i].start+result[i].duration<=50);
+    if(i) assert.ok(result[i].start>=result[i-1].start+result[i-1].duration+0.5);
+  }
+});
+test("beat snapping leaves clips unchanged when no safe nearby beat exists", async () => {
+  const { snapClipsToBeats } = await import("../src/clip-selector.js");
+  const source = [{start:10,duration:8},{start:18.5,duration:4}];
+  const result = snapClipsToBeats(source,[10.2],40);
+  assert.equal(result[0].start,10);
+});

@@ -343,18 +343,23 @@ export async function analyzeScenes(file, options = {}) {
       .sort((left, right) => right.score - left.score);
     const verified = [];
     for (const candidate of verificationCandidates) {
-      if (verified.length >= 12) break;
-      if (verified.some((item) => Math.abs(item.time - candidate.time) < 3)) continue;
+      // Keep the second pass bounded for mobile CPUs, but spread candidates
+      // farther apart so one long scene does not consume the verification budget.
+      if (verified.length >= 8) break;
+      if (verified.some((item) => Math.abs(item.time - candidate.time) < 5)) continue;
       verified.push(candidate);
     }
     const verificationRequests = [];
     for (const scene of verified) {
-      // Re-check both sides and the center with a separate, compact label set.
-      // Three observations make a single misleading frame less decisive.
+      // Re-check a wider local window with five observations. This improves
+      // confidence that a label persists around the sampled moment, while
+      // keeping the total second-pass work bounded on Android.
       const checkTimes = [
+        Math.max(0.05, scene.time - 2.5),
         Math.max(0.05, scene.time - 1.25),
         scene.time,
-        Math.min(videoDuration - 0.15, scene.time + 1.25)
+        Math.min(videoDuration - 0.15, scene.time + 1.25),
+        Math.min(videoDuration - 0.15, scene.time + 2.5)
       ];
       const uniqueTimes = [...new Set(checkTimes.map((time) => Number(time.toFixed(2))))];
       if (uniqueTimes.length < 2) continue;

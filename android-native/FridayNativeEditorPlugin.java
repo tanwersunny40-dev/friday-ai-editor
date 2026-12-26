@@ -507,6 +507,12 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             final long expectedDurationMs = totalMontageDurationMs;
             final boolean expectAudio = sourceHasAudio || (musicUriText != null && !musicUriText.isEmpty());
+            final int expectedWidth = "9:16".equals(aspect)
+                ? outputHeight
+                : (outputHeight == 480 ? 854 : 1280);
+            final int expectedHeight = "9:16".equals(aspect)
+                ? (outputHeight == 480 ? 854 : 1280)
+                : outputHeight;
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
             ProgressHolder progressHolder = new ProgressHolder();
@@ -528,7 +534,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
                     if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
                     try {
-                        verifyNativeExport(output, expectedDurationMs, expectAudio);
+                        verifyNativeExport(
+                            output, expectedDurationMs, expectedWidth, expectedHeight, expectAudio);
                     } catch (Exception verificationError) {
                         output.delete();
                         call.reject("Friday stopped an incomplete export before saving it: " +
@@ -568,7 +575,9 @@ public class FridayNativeEditorPlugin extends Plugin {
         }
     }
 
-    private void verifyNativeExport(File output, long expectedDurationMs, boolean expectAudio) throws Exception {
+    private void verifyNativeExport(
+        File output, long expectedDurationMs, int expectedWidth, int expectedHeight,
+        boolean expectAudio) throws Exception {
         if (!output.exists() || output.length() < 1024) {
             throw new IllegalStateException("The rendered MP4 is missing or empty.");
         }
@@ -585,6 +594,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
             if (actualDurationMs <= 0 || width <= 0 || height <= 0) {
                 throw new IllegalStateException("Android could not read the final video's duration or dimensions.");
+            }
+            if (width != expectedWidth || height != expectedHeight) {
+                throw new IllegalStateException("The exported video has unexpected dimensions. Expected " +
+                    expectedWidth + "x" + expectedHeight + ", got " + width + "x" + height + ".");
             }
             long toleranceMs = Math.max(2500L, Math.round(expectedDurationMs * 0.08));
             if (Math.abs(actualDurationMs - expectedDurationMs) > toleranceMs) {

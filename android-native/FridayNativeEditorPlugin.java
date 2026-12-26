@@ -394,7 +394,22 @@ public class FridayNativeEditorPlugin extends Plugin {
         final float ratio = "9:16".equals(aspect) ? 9f / 16f : 16f / 9f;
         final Uri source = Uri.parse(uriText);
         try {
+            if (clipArray.length() > 300) {
+                throw new IllegalArgumentException("The montage contains too many clips. Please analyze the video again.");
+            }
+            MediaMetadataRetriever sourceMetadata = new MediaMetadataRetriever();
+            long sourceDurationMs;
+            try {
+                sourceMetadata.setDataSource(getContext(), source);
+                sourceDurationMs = parseLong(sourceMetadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+            } finally {
+                sourceMetadata.release();
+            }
+            if (sourceDurationMs <= 0) {
+                throw new IllegalArgumentException("Friday could not read the source video's duration. Select the video again.");
+            }
             List<EditedMediaItem> items = new ArrayList<>();
+            long totalMontageDurationMs = 0;
             for (int i = 0; i < clipArray.length(); i++) {
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
                 double startSeconds = clip.getDouble("start");
@@ -406,6 +421,13 @@ public class FridayNativeEditorPlugin extends Plugin {
                 }
                 long startMs = Math.round(startSeconds * 1000.0);
                 long durationMs = Math.round(durationSeconds * 1000.0);
+                if (startMs >= sourceDurationMs || durationMs > sourceDurationMs - startMs) {
+                    throw new IllegalArgumentException("Clip " + (i + 1) + " extends beyond the source video. Please analyze the video again.");
+                }
+                totalMontageDurationMs += durationMs;
+                if (totalMontageDurationMs > 180_000L) {
+                    throw new IllegalArgumentException("The selected clips exceed Friday's 3-minute output limit. Reduce the output duration and analyze again.");
+                }
                 MediaItem media = new MediaItem.Builder()
                     .setUri(source)
                     .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()

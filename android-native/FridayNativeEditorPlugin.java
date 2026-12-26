@@ -399,9 +399,12 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             MediaMetadataRetriever sourceMetadata = new MediaMetadataRetriever();
             long sourceDurationMs;
+            boolean sourceHasAudio;
             try {
                 sourceMetadata.setDataSource(getContext(), source);
                 sourceDurationMs = parseLong(sourceMetadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                sourceHasAudio = "yes".equalsIgnoreCase(
+                    sourceMetadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
             } finally {
                 sourceMetadata.release();
             }
@@ -502,6 +505,8 @@ public class FridayNativeEditorPlugin extends Plugin {
             } else {
                 composition = new Composition.Builder(videoSequence).build();
             }
+            final long expectedDurationMs = totalMontageDurationMs;
+            final boolean expectAudio = sourceHasAudio || (musicUriText != null && !musicUriText.isEmpty());
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
             ProgressHolder progressHolder = new ProgressHolder();
@@ -522,6 +527,14 @@ public class FridayNativeEditorPlugin extends Plugin {
                 @Override
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
                     if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
+                    try {
+                        verifyNativeExport(output, expectedDurationMs, expectAudio);
+                    } catch (Exception verificationError) {
+                        output.delete();
+                        call.reject("Friday stopped an incomplete export before saving it: " +
+                            verificationError.getMessage(), verificationError);
+                        return;
+                    }
                     JSObject finished = new JSObject();
                     finished.put("percent", 100);
                     notifyListeners("exportProgress", finished);
@@ -552,6 +565,38 @@ public class FridayNativeEditorPlugin extends Plugin {
         } catch (Exception error) {
             if (exportProgressPoller != null) mainHandler.removeCallbacks(exportProgressPoller);
             call.reject("Could not start native Android export: " + error.getMessage(), error);
+        }
+    }
+
+    private void verifyNativeExport(File output, long expectedDurationMs, boolean expectAudio) throws Exception {
+        if (!output.exists() || output.length() < 1024) {
+            throw new IllegalStateException("The rendered MP4 is missing or empty.");
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(output.getAbsolutePath());
+            long actualDurationMs = parseLong(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+            int width = (int) parseLong(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+            int height = (int) parseLong(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+            boolean outputHasAudio = "yes".equalsIgnoreCase(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
+            if (actualDurationMs <= 0 || width <= 0 || height <= 0) {
+                throw new IllegalStateException("Android could not read the final video's duration or dimensions.");
+            }
+            long toleranceMs = Math.max(2500L, Math.round(expectedDurationMs * 0.08));
+            if (Math.abs(actualDurationMs - expectedDurationMs) > toleranceMs) {
+                throw new IllegalStateException("The exported duration does not match the selected clips. Expected about " +
+                    Math.round(expectedDurationMs / 1000.0) + " seconds, got " +
+                    Math.round(actualDurationMs / 1000.0) + " seconds.");
+            }
+            if (expectAudio && !outputHasAudio) {
+                throw new IllegalStateException("The source video had audio (or background music was selected), but the final MP4 has no audio track. The original will not be silently replaced.");
+            }
+        } finally {
+            retriever.release();
         }
     }
 

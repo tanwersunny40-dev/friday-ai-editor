@@ -349,11 +349,16 @@ export async function analyzeScenes(file, options = {}) {
     }
     const verificationRequests = [];
     for (const scene of verified) {
-      const before = Math.max(0.05, scene.time - 0.65);
-      const after = Math.min(videoDuration - 0.15, scene.time + 0.65);
-      if (after - before < 0.45) continue;
-      verificationRequests.push({ scene, time: before });
-      verificationRequests.push({ scene, time: after });
+      // Re-check both sides and the center with a separate, compact label set.
+      // Three observations make a single misleading frame less decisive.
+      const checkTimes = [
+        Math.max(0.05, scene.time - 1.25),
+        scene.time,
+        Math.min(videoDuration - 0.15, scene.time + 1.25)
+      ];
+      const uniqueTimes = [...new Set(checkTimes.map((time) => Number(time.toFixed(2))))];
+      if (uniqueTimes.length < 2) continue;
+      for (const time of uniqueTimes) verificationRequests.push({ scene, time });
     }
     const validationLabels = VALIDATION_LABELS.map((item) => item.text);
     const validationByScene = new Map();
@@ -395,13 +400,23 @@ export async function analyzeScenes(file, options = {}) {
       if (!record || !record.count) continue;
       scene.validationSupport = record.matches / record.count;
       if (record.samples.length >= 2 && record.samples[0].length === record.samples[1].length) {
+        // Compare adjacent verification samples only as a visual-change cue;
+        // do not present this value as semantic motion understanding.
         let difference = 0;
-        for (let pixel = 0; pixel < record.samples[0].length; pixel++) {
-          difference += Math.abs(record.samples[0][pixel] - record.samples[1][pixel]);
+        let comparisons = 0;
+        for (let pair = 1; pair < record.samples.length; pair++) {
+          if (record.samples[pair].length !== record.samples[pair - 1].length) continue;
+          for (let pixel = 0; pixel < record.samples[pair].length; pixel++) {
+            difference += Math.abs(record.samples[pair][pixel] - record.samples[pair - 1][pixel]);
+          }
+          comparisons++;
         }
-        scene.motionScore = Number((difference / record.samples[0].length / 255).toFixed(4));
-        scene.frameDifference = scene.motionScore;
-        scene.sceneChange = scene.motionScore >= 0.18;
+        if (comparisons) {
+          const sampleLength = record.samples[0].length;
+          scene.motionScore = Number((difference / (sampleLength * comparisons) / 255).toFixed(4));
+          scene.frameDifference = scene.motionScore;
+          scene.sceneChange = scene.motionScore >= 0.18;
+        }
       }
       scene.score = Number((scene.score * (scene.validationSupport === 0 ? 0.78 :
         scene.validationSupport < 1 ? 0.94 : 1.06)).toFixed(4));
@@ -456,7 +471,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount + verificationFrames,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 12 strongest, time-separated candidates are checked at -0.65s and +0.65s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 12 strongest, time-separated candidates are checked at -1.25s, the candidate center, and +1.25s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. The difference between nearby verification frames is only a visual-change signal, not a true motion or action detector. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -6,6 +6,7 @@ import { analyzeScenes } from "./ai-analyzer.js";
 import { chooseStyleClips as selectStyleClips, alignClipDurationsToBeats } from "./clip-selector.js";
 import { applyLearnedCorrections, readCorrectionMemory, rememberCorrection } from "./learning.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
+import { isSupportedVideoFile } from "./file-validation.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
@@ -57,7 +58,7 @@ app.innerHTML = `
       <h2>1. Select Video</h2>
       <button id="nativeVideoBtn" type="button">Select video (Android native)</button>
       <label class="upload">
-        <input id="videoInput" type="file" accept="video/*">
+        <input id="videoInput" type="file" accept="video/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.ts,.mts,.m2ts,.flv,.wmv,.mpeg,.mpg">
         <span>Select your video</span>
       </label>
       <p id="videoInfo">No video selected</p>
@@ -345,8 +346,8 @@ $("videoInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  if (!file.type.startsWith("video/")) {
-    alert("Please select a valid video.");
+  if (!isSupportedVideoFile(file)) {
+    alert("Please select a supported video file. A file extension only allows selection; Android must still support its actual codec.");
     return;
   }
 

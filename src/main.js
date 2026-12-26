@@ -3,9 +3,25 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
+import { chooseStyleClips as selectStyleClips, alignClipDurationsToBeats } from "./clip-selector.js";
+import { applyLearnedCorrections, readCorrectionMemory, rememberCorrection } from "./learning.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
+import { isSupportedVideoFile } from "./file-validation.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
+
+if (Capacitor.isNativePlatform()) {
+  NativeEditor.addListener("exportProgress", ({ percent }) => {
+    if (typeof percent === "number") {
+      setProgress(percent);
+      setStatus(percent >= 100
+        ? "Finishing and saving video..."
+        : `Android video export: ${percent}%`);
+    }
+  }).catch((error) => {
+    console.warn("Native export progress is unavailable:", error);
+  });
+}
 
 const app = document.querySelector("#app");
 
@@ -14,6 +30,7 @@ const state = {
   videoUrl: null,
   nativeVideoUri: null,
   nativeMetadata: null,
+  nativeConverted: false,\n  nativePreviewUri: null,
   nativeMusicUri: null,
   music: null,
   musicUrl: null,
@@ -23,6 +40,7 @@ const state = {
   quality: "720",
   ffmpeg: null,
   busy: false,
+  previewBusy: false,
   analysisResult: null,
   ffmpegLogs: [],
   outputNotice: ""
@@ -39,12 +57,15 @@ app.innerHTML = `
     <section class="panel">
       <h2>1. Select Video</h2>
       <button id="nativeVideoBtn" type="button">Select video (Android native)</button>
+      <button id="nativePlayBtn" type="button" hidden>Play original video (Android player)</button>
       <label class="upload">
-        <input id="videoInput" type="file" accept="video/*">
+        <input id="videoInput" type="file" accept="video/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.ts,.mts,.m2ts,.flv,.wmv,.mpeg,.mpg">
         <span>Select your video</span>
       </label>
       <p id="videoInfo">No video selected</p>
       <video id="preview" controls playsinline></video>
+      <button id="preparePreviewBtn" type="button" hidden>Prepare playable preview</button>
+      <p id="previewHelp">On Android, native analysis can use the original video even when preview conversion is not needed.</p>
     </section>
 
     <section class="panel">
@@ -100,15 +121,94 @@ app.innerHTML = `
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
-      <a id="download" hidden>Download Edited Video</a>
+      <button id="download" type="button" hidden>Download Edited Video</button>
     </section>
   </main>
 `;
 
 const $ = (id) => document.getElementById(id);
+let previewLoadTimer = null;
+function clearPreviewLoadTimer() {
+  if (previewLoadTimer) clearTimeout(previewLoadTimer);
+  previewLoadTimer = null;
+}
 
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
+$("nativePlayBtn").hidden = !Capacitor.isNativePlatform();
+$("nativePlayBtn").addEventListener("click", async () => {
+  if (!state.nativeVideoUri || state.busy || state.previewBusy) return;
+  $("nativePlayBtn").disabled = true;
+  state.previewBusy = true;
+  try {
+    // Always create a browser/ExoPlayer-friendly H.264/AAC MP4 copy first.
+    // Keep the selected original URI untouched for AI frame analysis and export.
+    if (!state.nativeConverted || !state.nativePreviewUri) {
+      setStatus("Making a compatible MP4 preview. The original video remains unchanged...");
+      $("analysis").textContent =
+        "Friday is converting a separate preview copy to H.264/AAC MP4 because this video's codec may not be supported by the phone's preview player. This can take time for long videos.";
+      const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
+      if (!converted?.uri || !converted?.durationMs) {
+        throw new Error("The compatible MP4 preview was not created or its metadata could not be verified.");
+      }
+      state.nativePreviewUri = converted.uri;
+      state.nativeConverted = true;
+      $("videoInfo").textContent = (converted.fileName || "Friday compatible preview") +
+        " | " + formatTime(converted.durationMs / 1000) + " | " +
+        (converted.width || 0) + "x" + (converted.height || 0) + " | H.264/AAC";
+      $("preview").src = Capacitor.convertFileSrc(converted.uri);
+      $("preview").load();
+    }
+    setStatus("Opening the compatible MP4 preview...");
+    await NativeEditor.playNativeVideo({ uri: state.nativePreviewUri });
+    $("analysis").textContent =
+      "Compatible H.264/AAC preview opened. Friday still uses your original video for AI analysis and editing.";
+    setStatus("Compatible preview player opened. Close it to return to Friday.");
+  } catch (error) {
+    const detail = error?.message || String(error);
+    $("analysis").textContent = "Compatible preview failed: " + detail;
+    setStatus("Compatible preview failed: " + detail);
+  } finally {
+    state.previewBusy = false;
+    $("nativePlayBtn").disabled = false;
+  }
+});
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
+$("preparePreviewBtn").hidden = true;
+$("preparePreviewBtn").addEventListener("click", async () => {
+  // Preview conversion is optional and must never block native AI analysis.
+  // Convert a separate preview copy; keep the original URI for frame extraction
+  // and native export even if preview conversion stalls or fails.
+  if (!state.nativeVideoUri || state.nativeConverted || state.previewBusy || state.busy) return;
+  state.previewBusy = true;
+  $("preparePreviewBtn").disabled = true;
+  $("analysis").textContent =
+    "Preparing an optional playable preview in the background. You can still run Android native AI Analysis.";
+  setStatus("Preparing optional preview. Native AI analysis remains available.");
+  try {
+    const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
+    if (!converted?.uri || !converted?.durationMs) {
+      throw new Error("Preview conversion did not return a playable MP4 with valid metadata.");
+    }
+    const previewUrl = Capacitor.convertFileSrc(converted.uri);
+    $("preview").src = previewUrl;
+    $("preview").load();
+    $("videoInfo").textContent = (converted.fileName || "Preview copy") + " | " +
+      formatTime(converted.durationMs / 1000) + " | " +
+      (converted.width || 0) + "x" + (converted.height || 0) + " | Preview ready";
+    $("analysis").textContent =
+      "Playable preview is ready. The original video is still selected for native AI analysis.";
+    setStatus("Optional preview conversion complete.");
+  } catch (error) {
+    const detail = error?.message || String(error);
+    $("analysis").textContent =
+      "Preview preparation failed: " + detail +
+      ". This does not prevent Android native AI analysis; use Analyze Video to continue.";
+    setStatus("Optional preview failed. Native AI analysis is still available.");
+  } finally {
+    state.previewBusy = false;
+    $("preparePreviewBtn").disabled = false;
+  }
+});
 $("nativeMusicBtn").addEventListener("click", async () => {
   if (state.busy) return;
   try {
@@ -127,28 +227,68 @@ $("nativeVideoBtn").addEventListener("click", async () => {
   try {
     const picked = await NativeEditor.pickVideo();
     state.nativeVideoUri = picked.uri;
+    $("nativePlayBtn").hidden = false;
+    state.nativeConverted = false;\n    state.nativePreviewUri = null;
     state.nativeMetadata = {
-      duration: picked.durationMs / 1000,
-      width: picked.width,
-      height: picked.height
+      duration: (picked.durationMs || 0) / 1000,
+      width: picked.width || 0,
+      height: picked.height || 0
     };
     state.video = null;
     if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
     state.videoUrl = null;
+    $("preview").pause();
     $("preview").removeAttribute("src");
     $("preview").load();
-    $("videoInfo").textContent = picked.name + " | " +
-      formatTime(state.nativeMetadata.duration) + " | " +
-      state.nativeMetadata.width + "x" + state.nativeMetadata.height +
-      " | Android native source";
-    $("analysis").textContent = "Native Android video selected. Run Analyze Video.";
     $("download").hidden = true;
     state.analysisResult = null;
+    // Never transcode a whole long video just to show a browser preview.
+    // Keep the Android content URI and let native metadata/frame extraction
+    // try the original first. Conversion remains a fallback after decode failure.
+    $("preview").removeAttribute("src");
+    $("preview").load();
+    $("preparePreviewBtn").hidden = false;
+    $("videoInfo").textContent = picked.name + " | Android file selected" +
+      (state.nativeMetadata.duration > 0
+        ? " | " + formatTime(state.nativeMetadata.duration) + " | " +
+          state.nativeMetadata.width + "x" + state.nativeMetadata.height
+        : " | Metadata will be checked by Android");
+    $("analysis").textContent =
+      "Video selected from Android Files / Downloads. Browser preview is optional. Tap Analyze Video; Friday will read the original file first and convert only if native decoding fails.";
+    setStatus("Android video selected. Ready for native AI analysis.");
+    setProgress(0);
+    $("analyzeBtn").disabled = false;
+    $("editBtn").disabled = false;
   } catch (error) {
     if (!/cancel/i.test(error?.message || "")) {
       setStatus("Video selection failed: " + (error?.message || error));
+      $("analysis").textContent = "Video selection failed: " + (error?.message || error);
     }
   }
+});
+
+$("download").addEventListener("click", async () => {
+  const download = $("download");
+  if (download.dataset.nativeUri) {
+    try {
+      await NativeEditor.shareVideo({ uri: download.dataset.nativeUri });
+      setStatus("Android share menu opened. Choose Save to device or another app.");
+    } catch (error) {
+      setStatus("Could not open saved video: " + (error?.message || error));
+    }
+    return;
+  }
+  const url = download.dataset.downloadUrl;
+  if (!url) {
+    setStatus("Edited video is not ready. Run AI Editing again.");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = download.dataset.fileName || "Friday-Edited.mp4";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 });
 
 const setStatus = (message) => {
@@ -157,6 +297,18 @@ const setStatus = (message) => {
 
 function setProgress(value) {
   $("progressBar").value = Math.max(0, Math.min(100, value));
+}
+
+// Freeze source/settings while analysis or export is running. Without this,
+// a user could replace the video mid-analysis and export clips from mixed state.
+function setControlsBusy(busy) {
+  for (const id of [
+    "nativeVideoBtn", "nativeMusicBtn", "preparePreviewBtn", "videoInput", "musicInput",
+    "style", "aspect", "duration", "quality"
+  ]) {
+    const control = $(id);
+    if (control) control.disabled = busy;
+  }
 }
 
 function formatSize(bytes) {
@@ -172,6 +324,8 @@ function formatTime(seconds) {
 // Estimate beat times from the video's audio using short-window energy changes.
 // This is a lightweight beat guide, not a full music transcription system.
 async function detectAudioBeats(file) {
+  // Avoid decoding very large music files into PCM on a phone.
+  if (!file || !Number.isFinite(file.size) || file.size > 8 * 1024 * 1024) return [];
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) return [];
   let context;
@@ -205,41 +359,69 @@ async function detectAudioBeats(file) {
   }
 }
 
-function snapClipsToBeats(clips, beats, videoDuration) {
-  if (!beats.length) return clips;
-  return clips.map((clip) => {
-    const nearby = beats
-      .filter((beat) => Math.abs(beat - clip.start) <= 0.45)
-      .sort((a, b) => Math.abs(a - clip.start) - Math.abs(b - clip.start))[0];
-    if (nearby === undefined) return clip;
-    return {
-      ...clip,
-      start: Math.max(0, Math.min(videoDuration - clip.duration, nearby))
-    };
-  });
-}
+
+// Show browser media errors directly in the app instead of leaving the preview at 0:00.
+$("preview").addEventListener("error", () => {
+  clearPreviewLoadTimer();
+  const mediaError = $("preview").error;
+  const code = mediaError?.code || 0;
+  const reasons = {
+    1: "Video loading was cancelled. Select it again.",
+    2: "Could not read the selected video. Check file access and try again.",
+    3: "This video could not be decoded by the browser. Use the Android native video picker so Friday can try its MP4 conversion.",
+    4: "This video format or codec is not supported by the browser. Use the Android native video picker so Friday can try its MP4 conversion."
+  };
+  const message = reasons[code] || "The preview could not open this video. Try the Android native video picker or choose another MP4.";
+  $("videoInfo").textContent = "Preview failed (media error " + (code || "unknown") + "): " + message;
+  $("analysis").textContent = "Video preview unavailable. " + message;
+  setStatus("Video preview failed. " + message);
+});
+
+$("preview").addEventListener("loadedmetadata", () => {
+  clearPreviewLoadTimer();
+  const preview = $("preview");
+  if (Number.isFinite(preview.duration) && preview.duration > 0) {
+    $("videoInfo").textContent = ($("videoInput").files?.[0]?.name || "Selected video") +
+      " | " + formatSize($("videoInput").files?.[0]?.size || 0) +
+      " | " + formatTime(preview.duration) + " | " + preview.videoWidth + "x" + preview.videoHeight;
+    $("analysis").textContent = "Video preview ready. Run Analyze Video.";
+    setStatus("Video preview loaded successfully.");
+  }
+});
 
 $("videoInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  if (!file.type.startsWith("video/")) {
-    alert("Please select a valid video.");
+  if (!isSupportedVideoFile(file)) {
+    alert("Please select a supported video file. A file extension only allows selection; Android must still support its actual codec.");
     return;
   }
 
+  clearPreviewLoadTimer();
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
+  state.nativeConverted = false;
+  $("preparePreviewBtn").hidden = true;
   state.video = file;
   state.videoUrl = URL.createObjectURL(file);
 
+  $("preview").pause();
+  $("preview").removeAttribute("src");
+  $("preview").load();
   $("preview").src = state.videoUrl;
-  $("videoInfo").textContent =
-    `${file.name} | ${formatSize(file.size)}`;
-
-  $("analysis").textContent = "Video ready for analysis. Run Analyze Video before AI editing.";
+  $("videoInfo").textContent = `${file.name} | ${formatSize(file.size)} | Loading preview...`;
+  previewLoadTimer = setTimeout(() => {
+    previewLoadTimer = null;
+    const preview = $("preview");
+    if (preview.readyState >= 1 || !state.video) return;
+    $("videoInfo").textContent = file.name + " | Browser preview timed out";
+    $("analysis").textContent = "Browser video decoding is taking too long. If this video plays in InShot but not here, use Select video (Android native), then tap Play original video (Android player). This uses Android's native media decoder and does not transcode the whole video.";
+    setStatus("Browser preview timed out. Try Android native playback.");
+  }, 15000);
+  $("analysis").textContent = "Loading video preview. If this format cannot be decoded, Friday will show the reason here. For unsupported codecs, use Select video (Android native) to try native conversion.";
   $("download").hidden = true;
   state.analysisResult = null;
 });
@@ -423,6 +605,30 @@ function getVideoFilter() {
   return `${crop},${getStyleFilter()}`;
 }
 
+async function convertNativeSourceVideo() {
+  if (!state.nativeVideoUri) throw new Error("No Android video is selected for conversion.");
+  setStatus("Unsupported video format detected. Friday is converting it to MP4 (H.264 + AAC). Keep Friday open...");
+  setProgress(0);
+  const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
+  if (!converted?.uri || !converted?.durationMs) {
+    throw new Error("Friday conversion finished without valid video metadata. The source may be damaged or unsupported.");
+  }
+  state.nativeVideoUri = converted.uri;
+  state.nativeMetadata = {
+    duration: converted.durationMs / 1000,
+    width: converted.width || 0,
+    height: converted.height || 0
+  };
+  state.nativeConverted = true;
+  $("preparePreviewBtn").hidden = true;
+  $("preview").src = Capacitor.convertFileSrc(converted.uri);
+  $("preview").load();
+  $("videoInfo").textContent = (converted.fileName || "Converted video") + " | " +
+    formatTime(state.nativeMetadata.duration) + " | MP4 H.264 | Ready for Friday";
+  $("analysis").textContent = "Video converted to a standard MP4. Friday is ready to analyze it.";
+  return converted;
+}
+
 async function analyzeVideo() {
   if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
@@ -433,34 +639,78 @@ async function analyzeVideo() {
   state.busy = true;
   $("analyzeBtn").disabled = true;
   $("editBtn").disabled = true;
+  setControlsBusy(true);
   setProgress(0);
   $("analysis").textContent = "Loading visual AI model. First download needs internet; later runs may use the browser cache.";
 
   try {
-    const result = await analyzeScenes(state.video, {
+    if (state.nativeVideoUri && (!state.nativeMetadata || state.nativeMetadata.duration <= 0)) {
+      throw new Error("Android could not read this file's duration. Try another video or convert it to MP4 (H.264) before analysis.");
+    }
+    const runAnalysis = () => analyzeScenes(state.video, {
       ...(state.nativeVideoUri ? {
         duration: state.nativeMetadata.duration,
-        nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
-          uri: state.nativeVideoUri, time
-        })).base64
+        nativeFrameBatchProvider: async (times) => {
+          const frames = [];
+          // Small batches limit peak bitmap/base64 memory on Android phones.
+          for (let index = 0; index < times.length; index += 4) {
+            const response = await NativeEditor.extractFrames({
+              uri: state.nativeVideoUri,
+              times: times.slice(index, index + 4)
+            });
+            const batch = response.frames || [];
+            if (batch.length !== Math.min(4, times.length - index)) {
+              throw new Error("Android returned an incomplete frame batch. Retry analysis or use an H.264 MP4.");
+            }
+            frames.push(...batch);
+          }
+          return frames;
+        }
       } : { videoElement: $("preview") }),
       onProgress: (event) => {
-        if (event.stage === "frames") {
-          const percent = Math.round((event.current / event.total) * 100);
+        if (event.stage === "native-extract") {
+          const prepared = Math.max(0, Math.min(event.total, Number(event.current) || 0));
+          setStatus(`Preparing AI frame batch after ${prepared} of ${event.total} frames...`);
+        } else if (event.stage === "frames") {
+          const percent = Math.round((event.current / event.total) * 85);
           setProgress(percent);
           setStatus(`AI analyzing frame ${event.current} of ${event.total}...`);
+        } else if (event.stage === "verify") {
+          setProgress(85 + Math.round((event.current / Math.max(1, event.total)) * 15));
+          setStatus(`Checking scene continuity ${event.current} of ${event.total}...`);
         } else if (typeof event.progress === "number") {
           setStatus("Downloading/loading AI model...");
         }
       }
     });
+    let result;
+    try {
+      result = await runAnalysis();
+    } catch (firstError) {
+      const decodeFailure = /decode|frame|seek|media error|codec|video format/i.test(firstError?.message || "");
+      if (!state.nativeVideoUri || state.nativeConverted || !decodeFailure) throw firstError;
+      await convertNativeSourceVideo();
+      result = await runAnalysis();
+    }
 
+    applyLearnedCorrections(result, readCorrectionMemory());
     state.analysisResult = result;
     const rows = result.ranking
       .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% visual similarity score</p>`)
       .join("");
+    const categories = ["romantic", "sad", "fight", "comedy", "other"];
     const sceneRows = result.scenes
-      .map((item) => `<li>${formatTime(item.time)} — <strong>${item.category}</strong> (${Math.round(item.score * 100)}%)</li>`)
+      .map((item, index) => {
+        const options = categories.map((category) =>
+          `<option value="${category}" ${item.category === category ? "selected" : ""}>${category === "other" ? "Neutral / Other" : category}</option>`
+        ).join("");
+        return `<li class="scene-row">
+          <span><strong>${formatTime(item.time)}</strong> — AI: ${item.category} (${Math.round(item.score * 100)}%)</span>
+          <label class="scene-correction-label">Correct scene
+            <select class="scene-correction" data-scene-index="${index}" aria-label="Correct scene category at ${formatTime(item.time)}">${options}</select>
+          </label>
+        </li>`;
+      })
       .join("");
 
     $("analysis").innerHTML = `
@@ -469,9 +719,28 @@ async function analyzeVideo() {
       <h3>Style ranking</h3>
       ${rows}
       <h3>Frame results</h3>
-      <ul>${sceneRows}</ul>
+      <p>Review the labels below. If Friday classified a moment incorrectly, change its category; the correction will be used for this video's edit.</p>
+      <ul class="scene-list">${sceneRows}</ul>
       <p>${result.note}</p>
     `;
+    $("analysis").querySelectorAll(".scene-correction").forEach((select) => {
+      select.addEventListener("change", (event) => {
+        const index = Number(event.currentTarget.dataset.sceneIndex);
+        const scene = state.analysisResult?.scenes?.[index];
+        if (!scene) return;
+        const correctedCategory = event.currentTarget.value;
+        state.correctionMemory = rememberCorrection(
+          state.correctionMemory || readCorrectionMemory(),
+          scene,
+          correctedCategory
+        );
+        scene.modelCategory = scene.modelCategory || scene.category;
+        scene.category = correctedCategory;
+        scene.label = scene.category;
+        scene.manualOverride = true;
+        setStatus("Correction saved. Friday will use it for this edit and closely matching visual patterns in future videos.");
+      });
+    });
     setProgress(100);
     setStatus("AI analysis complete. Choose a style and start editing. Visual matches are estimates; check the detected moments before export.");
   } catch (error) {
@@ -484,7 +753,13 @@ async function analyzeVideo() {
         : " If this is the first run, check internet access for the AI model download.");
     setStatus("AI analysis failed.");
   } finally {
+    if (state.nativeVideoUri) {
+      try { await NativeEditor.releaseAnalysisFrames(); } catch (error) {
+        console.warn("Could not release native analysis decoder:", error);
+      }
+    }
     state.busy = false;
+    setControlsBusy(false);
     $("analyzeBtn").disabled = false;
     $("editBtn").disabled = false;
   }
@@ -502,65 +777,34 @@ async function writeInput(ffmpeg, file, name) {
 
 
 function chooseStyleClips(result, targetDuration, videoDuration) {
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
-  const matching = allScenes.filter((scene) => scene.category === state.style);
-  if (!matching.length) {
-    const best = (result.ranking || []).slice(0, 2).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
-  }
-
-  // Give each distinct detected moment a little more usable context, while limiting each excerpt to avoid excessive repetition.
-  // The old short clip cap could make a longer montage impossible even
-  // when several well-separated matching moments had been found.
-  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, matching.length)));
-  const candidates = matching.map((scene) => {
-    const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
-    const confidence = Math.max(0, Math.min(1, scene.score || 0));
-    const proposedStart = scene.time - clipLength / 2;
-    return {
-      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), proposedStart)),
-      score: confidence + motionBonus
-    };
-  }).sort((a, b) => b.score - a.score);
-
-  const chosen = [];
-  let total = 0;
-  for (const item of candidates) {
-    if (total >= targetDuration) break;
-    const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
-    const end = item.start + length;
-    // Keep genuinely separate moments, but don't discard clips just because
-    // they are close together; a small 0.25s guard is enough to avoid repeats.
-    const overlaps = chosen.some((clip) =>
-      item.start < clip.start + clip.duration + 0.25 &&
-      end > clip.start - 0.25
-    );
-    if (overlaps || length < 1.5) continue;
-    chosen.push({ start: item.start, duration: length });
-    total += length;
-  }
-
-  if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
-  // Never fill missing time with unrelated styles. If some usable footage
-  // exists, export an honest shorter montage rather than failing the edit.
-  if (total < 5) {
-    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${state.style} footage. There is not enough material for a reliable montage. Try another style or video.`);
-  }
-  state.outputNotice = total < targetDuration * 0.85
-    ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`
-    : "";
-  return chosen.sort((a, b) => a.start - b.start);
+  const selection = selectStyleClips(result, targetDuration, videoDuration, state.style);
+  state.outputNotice = selection.notice;
+  return selection.clips;
 }
 
 async function hasAudioStream(ffmpeg, inputName) {
+  const logStart = state.ffmpegLogs.length;
+  let exitCode;
+  let probeError = null;
   try {
-    const exitCode = await ffmpeg.exec([
+    exitCode = await ffmpeg.exec([
       "-i", inputName, "-map", "0:a:0", "-t", "0.1", "-f", "null", "-"
     ]);
-    return exitCode === 0;
-  } catch {
+  } catch (error) {
+    probeError = error;
+  }
+  const probeLog = state.ffmpegLogs.slice(logStart).join(" ");
+  if (exitCode === 0) return true;
+
+  // Only treat an explicit missing-stream message as a silent source.
+  // A broken probe must never silently strip the user's original soundtrack.
+  if (/matches no streams|does not contain any stream|no audio stream/i.test(probeLog)) {
     return false;
   }
+  throw new Error(
+    "Friday could not verify the original audio track, so it stopped instead of risking a silent export. " +
+    (probeError?.message || probeLog.slice(-500) || "Retry the video or use an H.264 MP4.")
+  );
 }
 
 async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, withAudio) {
@@ -636,6 +880,7 @@ async function exportVideo() {
   state.busy = true;
   $("editBtn").disabled = true;
   $("analyzeBtn").disabled = true;
+  setControlsBusy(true);
   $("download").hidden = true;
   setProgress(0);
 
@@ -643,26 +888,55 @@ async function exportVideo() {
 
   try {
     if (state.nativeVideoUri) {
-      const metadata = state.nativeMetadata;
-      const duration = getTargetDuration(metadata.duration);
+      if (!state.nativeMetadata || !Number.isFinite(state.nativeMetadata.duration) || state.nativeMetadata.duration <= 0) {
+        await convertNativeSourceVideo();
+      }
+      let metadata = state.nativeMetadata;
+      let duration = getTargetDuration(metadata.duration);
       if (!state.analysisResult) {
-        setStatus("Running on-device AI scene analysis...");
-        state.analysisResult = await analyzeScenes(null, {
-          duration: metadata.duration,
-          nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
-            uri: state.nativeVideoUri, time
-          })).base64,
+        const runNativeAnalysis = () => analyzeScenes(null, {
+          duration: state.nativeMetadata.duration,
+          nativeFrameBatchProvider: async (times) => {
+            const frames = [];
+            for (let index = 0; index < times.length; index += 4) {
+              const response = await NativeEditor.extractFrames({
+                uri: state.nativeVideoUri,
+                times: times.slice(index, index + 4)
+              });
+              const batch = response.frames || [];
+              if (batch.length !== Math.min(4, times.length - index)) {
+                throw new Error("Android returned an incomplete frame batch. Retry analysis or convert the video to MP4 (H.264).");
+              }
+              frames.push(...batch);
+            }
+            return frames;
+          },
           onProgress: (event) => {
-            if (event.stage === "frames") {
-              setProgress(Math.round(event.current / event.total * 100));
+            if (event.stage === "native-extract") {
+              const prepared = Math.max(0, Math.min(event.total, Number(event.current) || 0));
+              setStatus(`Preparing Android AI frame batch after ${prepared} of ${event.total} frames...`);
+            } else if (event.stage === "frames") {
+              setProgress(Math.round(event.current / event.total * 85));
               setStatus(`Android AI analyzing frame ${event.current}/${event.total}...`);
+            } else if (event.stage === "verify") {
+              setProgress(85 + Math.round(event.current / Math.max(1, event.total) * 15));
+              setStatus(`Checking scene continuity ${event.current}/${event.total}...`);
             }
           }
         });
+        try {
+          state.analysisResult = applyLearnedCorrections(await runNativeAnalysis(), readCorrectionMemory());
+        } catch (analysisError) {
+          const decodeFailure = /decode|frame|seek|media error|codec|video format/i.test(analysisError?.message || "");
+          if (state.nativeConverted || !decodeFailure) throw analysisError;
+          await convertNativeSourceVideo();
+          metadata = state.nativeMetadata;
+          duration = getTargetDuration(metadata.duration);
+          state.analysisResult = applyLearnedCorrections(await runNativeAnalysis(), readCorrectionMemory());
+        }
       }
-      const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-      setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
-      const saved = await NativeEditor.exportMontage({
+      let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+      const nativeExportOptions = () => ({
         uri: state.nativeVideoUri,
         clips,
         height: Number(state.quality),
@@ -670,10 +944,31 @@ async function exportVideo() {
         style: state.style,
         musicUri: state.nativeMusicUri || undefined
       });
+      setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
+      let saved;
+      try {
+        saved = await NativeEditor.exportMontage(nativeExportOptions());
+      } catch (firstExportError) {
+        const likelyCodecIssue = /decod|codec|format|unsupported|extractor|muxer|track|container|transform/i
+          .test(firstExportError?.message || String(firstExportError));
+        if (state.nativeConverted || !likelyCodecIssue) throw firstExportError;
+        setStatus("Android cannot export this source codec directly. Friday is converting it to MP4 (H.264 + AAC), then retrying...");
+        await convertNativeSourceVideo();
+        metadata = state.nativeMetadata;
+        duration = getTargetDuration(metadata.duration);
+        clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+        saved = await NativeEditor.exportMontage(nativeExportOptions());
+      }
       setProgress(100);
+      const download = $("download");
+      download.dataset.nativeUri = saved.uri;
+      download.dataset.fileName = saved.fileName || "Friday-Edited.mp4";
+      download.dataset.downloadUrl = "";
+      download.textContent = "Save / Share Edited Video";
+      download.hidden = false;
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone.");
-      $("analysis").textContent = "Saved video: " + saved.fileName +
+      $("analysis").textContent = "Saved video: " + (saved.fileName || "Friday-Edited.mp4") +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
         " | Location: Movies/Friday. Original audio is retained when present.";
       return;
@@ -691,20 +986,28 @@ async function exportVideo() {
     const duration = getTargetDuration(metadata.duration);
     if (!state.analysisResult) {
       setStatus("Analyzing video for your selected editing style...");
-      state.analysisResult = await analyzeScenes(state.video, {
+      state.analysisResult = applyLearnedCorrections(await analyzeScenes(state.video, {
         videoElement: $("preview"),
         onProgress: (event) => {
           if (event.stage === "frames") setStatus(`AI finding matching moments: ${event.current}/${event.total}`);
           else if (typeof event.progress === "number") setStatus("Loading visual AI model...");
         }
-      });
+      }), readCorrectionMemory());
     }
 
     let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-    // Avoid decoding an entire long video soundtrack into RAM on Android.
-    // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
+    // Beat-snap only browser-selected background music. Native Android export
+    // mixes music with the original track but does not yet expose beat markers.
+    if (state.music) {
+      setStatus("Checking the selected music for strong beats...");
+      const beats = await detectAudioBeats(state.music);
+      if (beats.length) {
+        clips = alignClipDurationsToBeats(clips, beats, metadata.duration);
+        setStatus(`Found ${beats.length} music accents; aligning nearby clip starts.`);
+      }
+    }
     const videoFilter = getVideoFilter();
-    setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
+    setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips.`);
 
     const audioAvailable = await hasAudioStream(ffmpeg, inputName);
     try {
@@ -748,8 +1051,9 @@ async function exportVideo() {
     outputUrl = URL.createObjectURL(blob);
 
     const download = $("download");
-    download.href = outputUrl;
-    download.download = getOutputName();
+    download.dataset.downloadUrl = outputUrl;
+    download.dataset.fileName = getOutputName();
+    delete download.dataset.nativeUri;
     download.textContent = "Download Edited MP4";
     download.hidden = false;
 
@@ -768,6 +1072,11 @@ async function exportVideo() {
       "Export error details: " + detail +
       ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
   } finally {
+    if (state.nativeVideoUri) {
+      try { await NativeEditor.releaseAnalysisFrames(); } catch (error) {
+        console.warn("Could not release native analysis decoder:", error);
+      }
+    }
     if (state.ffmpeg?.loaded) {
       const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4"];
       for (let i = 0; i < 100; i++) temporaryFiles.push("friday-part-" + i + ".mp4");
@@ -776,6 +1085,7 @@ async function exportVideo() {
       }
     }
     state.busy = false;
+    setControlsBusy(false);
     $("editBtn").disabled = false;
     $("analyzeBtn").disabled = false;
   }

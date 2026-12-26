@@ -164,29 +164,38 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     $("analyzeBtn").disabled = true;
     $("editBtn").disabled = true;
     try {
-      // Android's content:// picker URI cannot be used directly by the WebView
-      // video element. Convert to a local H.264/AAC MP4, then expose the cache
-      // file through Capacitor's WebView file bridge for a real preview.
-      const converted = await NativeEditor.convertVideo({ uri: picked.uri });
-      if (!converted?.uri || !converted?.durationMs) {
-        throw new Error("The converted video did not contain readable MP4 metadata.");
-      }
-      state.nativeVideoUri = converted.uri;
-      state.nativeConverted = true;
-      state.nativeMetadata = {
-        duration: converted.durationMs / 1000,
-        width: converted.width || 0,
-        height: converted.height || 0
-      };
-      const previewUrl = Capacitor.convertFileSrc(converted.uri);
-      $("preview").src = previewUrl;
-      $("videoInfo").textContent = (converted.fileName || picked.name) + " | " +
-        formatTime(state.nativeMetadata.duration) + " | " +
-        state.nativeMetadata.width + "x" + state.nativeMetadata.height + " | MP4 preview ready";
-      $("analysis").textContent = "Compatible MP4 prepared. Preview the video, then run Analyze Video.";
-      setStatus("Video converted. Preview is ready.");
-      setProgress(100);
-    } catch (conversionError) {
+      // Keep readable originals for native analysis/export. Convert only when
+      // Android cannot read metadata; this avoids an eager full-length transcode.
+      if (picked.metadataReadable && state.nativeMetadata.duration > 0) {
+        $("videoInfo").textContent = picked.name + " | " +
+          formatTime(state.nativeMetadata.duration) + " | " +
+          state.nativeMetadata.width + "x" + state.nativeMetadata.height +
+          " | Original video selected";
+        $("analysis").textContent =
+          "Video selected. Friday will analyze it directly on Android; conversion is deferred unless the source codec requires it.";
+        setStatus("Video ready. Native AI analysis can start without a full conversion.");
+        setProgress(100);
+      } else {
+        const converted = await NativeEditor.convertVideo({ uri: picked.uri });
+        if (!converted?.uri || !converted?.durationMs) {
+          throw new Error("The converted video did not contain readable MP4 metadata.");
+        }
+        state.nativeVideoUri = converted.uri;
+        state.nativeConverted = true;
+        state.nativeMetadata = {
+          duration: converted.durationMs / 1000,
+          width: converted.width || 0,
+          height: converted.height || 0
+        };
+        const previewUrl = Capacitor.convertFileSrc(converted.uri);
+        $("preview").src = previewUrl;
+        $("videoInfo").textContent = (converted.fileName || picked.name) + " | " +
+          formatTime(state.nativeMetadata.duration) + " | " +
+          state.nativeMetadata.width + "x" + state.nativeMetadata.height + " | MP4 preview ready";
+        $("analysis").textContent = "Compatible MP4 prepared. Preview the video, then run Analyze Video.";
+        setStatus("Video converted. Preview is ready.");
+        setProgress(100);
+      }    } catch (conversionError) {
       const detail = conversionError?.message || String(conversionError);
       $("videoInfo").textContent = picked.name + " | Preview conversion failed";
       $("analysis").textContent = "Friday could not prepare a playable preview: " + detail +

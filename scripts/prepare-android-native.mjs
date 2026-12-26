@@ -12,13 +12,13 @@ const requiredDependencies = [
 ];
 const missingDependencies = requiredDependencies.filter((dependency) => !gradle.includes(dependency));
 if (missingDependencies.length > 0) {
-  const dependencyBlock = /dependencies\\s*\\{/;
+  const dependencyBlock = /dependencies\s*\{/;
   if (!dependencyBlock.test(gradle)) {
     throw new Error("Could not find app dependencies block in android/app/build.gradle");
   }
   gradle = gradle.replace(
     dependencyBlock,
-    (match) => match + "\\n    " + missingDependencies.join("\\n    ")
+    (match) => match + "\n    " + missingDependencies.join("\n    ")
   );
   writeFileSync(gradlePath, gradle);
 }
@@ -33,26 +33,26 @@ copyFileSync(
 const activityPath = resolve(javaDir, "MainActivity.java");
 let activity = readFileSync(activityPath, "utf8");
 if (!activity.includes("FridayNativeEditorPlugin")) {
-  const importPattern = /import com\\.getcapacitor\\.BridgeActivity;\\s*/;
+  const importPattern = /import com\.getcapacitor\.BridgeActivity;\s*/;
   if (!importPattern.test(activity)) {
     throw new Error("Could not find Capacitor BridgeActivity import in generated MainActivity.java");
   }
   activity = activity.replace(
     importPattern,
-    "import com.getcapacitor.BridgeActivity;\\nimport android.os.Bundle;\\n"
+    "import com.getcapacitor.BridgeActivity;\nimport android.os.Bundle;\n"
   );
 
-  const classPattern = /public class MainActivity extends BridgeActivity\\s*\\{/;
+  const classPattern = /public class MainActivity extends BridgeActivity\s*\{/;
   if (!classPattern.test(activity)) {
     throw new Error("Could not find generated MainActivity class declaration");
   }
   activity = activity.replace(
     classPattern,
-    "public class MainActivity extends BridgeActivity {\\n" +
-      "    @Override\\n" +
-      "    public void onCreate(Bundle savedInstanceState) {\\n" +
-      "        registerPlugin(FridayNativeEditorPlugin.class);\\n" +
-      "        super.onCreate(savedInstanceState);\\n" +
+    "public class MainActivity extends BridgeActivity {\n" +
+      "    @Override\n" +
+      "    public void onCreate(Bundle savedInstanceState) {\n" +
+      "        registerPlugin(FridayNativeEditorPlugin.class);\n" +
+      "        super.onCreate(savedInstanceState);\n" +
       "    }"
   );
   writeFileSync(activityPath, activity);

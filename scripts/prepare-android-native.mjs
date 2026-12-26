@@ -23,6 +23,19 @@ if (missingDependencies.length > 0) {
   writeFileSync(gradlePath, gradle);
 }
 
+
+// FFmpegKit 8.x requires Android API 24 or newer. Capacitor's generated
+// Android project defaults to API 23, so raise the generated app minimum.
+const variablesPath = resolve(root, "android/variables.gradle");
+let variables = readFileSync(variablesPath, "utf8");
+const minSdkPattern = /(minSdkVersion\\s*=\\s*)23\\b/;
+if (minSdkPattern.test(variables)) {
+  variables = variables.replace(minSdkPattern, "$1" + "24");
+  writeFileSync(variablesPath, variables);
+} else if (!/minSdkVersion\\s*=\\s*([2-9][4-9]|[3-9]\\d)\\b/.test(variables)) {
+  throw new Error("Could not safely set Android minSdkVersion to 24 in android/variables.gradle");
+}
+
 const javaDir = resolve(root, "android/app/src/main/java/com/friday/aieditor");
 mkdirSync(javaDir, { recursive: true });
 copyFileSync(

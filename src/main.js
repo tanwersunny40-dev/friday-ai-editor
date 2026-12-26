@@ -59,6 +59,8 @@ app.innerHTML = `
       </label>
       <p id="videoInfo">No video selected</p>
       <video id="preview" controls playsinline></video>
+      <button id="preparePreviewBtn" type="button" hidden>Prepare playable preview</button>
+      <p id="previewHelp">On Android, native analysis can use the original video even when preview conversion is not needed.</p>
     </section>
 
     <section class="panel">
@@ -123,6 +125,31 @@ const $ = (id) => document.getElementById(id);
 
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
+$("preparePreviewBtn").hidden = true;
+$("preparePreviewBtn").addEventListener("click", async () => {
+  if (!state.nativeVideoUri || state.nativeConverted || state.busy) return;
+  state.busy = true;
+  setControlsBusy(true);
+  $("analyzeBtn").disabled = true;
+  $("editBtn").disabled = true;
+  $("preparePreviewBtn").disabled = true;
+  try {
+    const converted = await convertNativeSourceVideo();
+    $("analysis").textContent = "Playable MP4 preview is ready. Friday can now analyze or edit this converted copy.";
+    setStatus("Preview conversion complete.");
+    setProgress(100);
+  } catch (error) {
+    const detail = error?.message || String(error);
+    $("analysis").textContent = "Preview preparation failed: " + detail;
+    setStatus("Preview preparation failed: " + detail);
+  } finally {
+    state.busy = false;
+    setControlsBusy(false);
+    $("analyzeBtn").disabled = false;
+    $("editBtn").disabled = false;
+    $("preparePreviewBtn").disabled = false;
+  }
+});
 $("nativeMusicBtn").addEventListener("click", async () => {
   if (state.busy) return;
   try {
@@ -172,7 +199,8 @@ $("nativeVideoBtn").addEventListener("click", async () => {
           state.nativeMetadata.width + "x" + state.nativeMetadata.height +
           " | Original video selected";
         $("analysis").textContent =
-          "Video selected. Friday will analyze it directly on Android; conversion is deferred unless the source codec requires it.";
+          "Video selected. Friday can analyze the original on Android. A playable preview is optional and will be prepared only if you tap the button below.";
+        $("preparePreviewBtn").hidden = false;
         setStatus("Video ready. Native AI analysis can start without a full conversion.");
         setProgress(100);
       } else {
@@ -187,6 +215,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
           width: converted.width || 0,
           height: converted.height || 0
         };
+        $("preparePreviewBtn").hidden = true;
         const previewUrl = Capacitor.convertFileSrc(converted.uri);
         $("preview").src = previewUrl;
         $("videoInfo").textContent = (converted.fileName || picked.name) + " | " +
@@ -251,7 +280,7 @@ function setProgress(value) {
 // a user could replace the video mid-analysis and export clips from mixed state.
 function setControlsBusy(busy) {
   for (const id of [
-    "nativeVideoBtn", "nativeMusicBtn", "videoInput", "musicInput",
+    "nativeVideoBtn", "nativeMusicBtn", "preparePreviewBtn", "videoInput", "musicInput",
     "style", "aspect", "duration", "quality"
   ]) {
     const control = $(id);
@@ -360,6 +389,7 @@ $("videoInput").addEventListener("change", (event) => {
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
   state.nativeConverted = false;
+  $("preparePreviewBtn").hidden = true;
   state.video = file;
   state.videoUrl = URL.createObjectURL(file);
 
@@ -567,6 +597,9 @@ async function convertNativeSourceVideo() {
     height: converted.height || 0
   };
   state.nativeConverted = true;
+  $("preparePreviewBtn").hidden = true;
+  $("preview").src = Capacitor.convertFileSrc(converted.uri);
+  $("preview").load();
   $("videoInfo").textContent = (converted.fileName || "Converted video") + " | " +
     formatTime(state.nativeMetadata.duration) + " | MP4 H.264 | Ready for Friday";
   $("analysis").textContent = "Video converted to a standard MP4. Friday is ready to analyze it.";

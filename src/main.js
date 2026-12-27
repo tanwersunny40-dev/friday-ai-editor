@@ -229,7 +229,8 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     const picked = await NativeEditor.pickVideo();
     state.nativeVideoUri = picked.uri;
     $("nativePlayBtn").hidden = false;
-    state.nativeConverted = false;\n    state.nativePreviewUri = null;
+    state.nativeConverted = false;
+    state.nativePreviewUri = null;
     state.nativeMetadata = {
       duration: (picked.durationMs || 0) / 1000,
       width: picked.width || 0,

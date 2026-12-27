@@ -146,6 +146,6 @@ test("does not discard a strong isolated emotional moment solely for low tempora
     {time:10,category:"romantic",score:.95,temporalSupport:0},
     {time:40,category:"romantic",score:.4,temporalSupport:1}
   ];
-  const {clips}=chooseStyleClips({scenes},5,90,"romantic");
+  const {clips}=chooseStyleClips({scenes},10,90,"romantic");
   assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
 });

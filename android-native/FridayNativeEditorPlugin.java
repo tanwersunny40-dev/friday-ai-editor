@@ -321,11 +321,20 @@ public class FridayNativeEditorPlugin extends Plugin {
     private void runFridayTranscode(File input, File output, PluginCall call, boolean useMediaCodec) {
         String encoder = useMediaCodec ? "h264_mediacodec" : "libopenh264";
         String[] arguments = new String[] {
-            "-y", "-i", input.getAbsolutePath(), "-map", "0:v:0", "-map", "0:a?",
+            "-y",
+            // Give FFmpeg more room to inspect unusual containers and streams
+            // commonly produced by screen recorders, cameras and downloaders.
+            "-probesize", "100M", "-analyzeduration", "100M",
+            "-fflags", "+genpts", "-i", input.getAbsolutePath(),
+            // Keep the primary video and first audio track when present.
+            // Ignore subtitle/data tracks that are not needed for Friday edits.
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-sn", "-dn",
             "-c:v", encoder, "-b:v", "2M", "-maxrate", "3M", "-bufsize", "4M",
             "-vf", "scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2",
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-            "-movflags", "+faststart", output.getAbsolutePath()
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000",
+            "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
+            output.getAbsolutePath()
         };
         FFmpegKit.executeWithArgumentsAsync(arguments, session -> {
             if (ReturnCode.isSuccess(session.getReturnCode()) && output.exists() && output.length() > 1024) {

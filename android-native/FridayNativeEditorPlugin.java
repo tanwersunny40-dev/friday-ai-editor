@@ -218,10 +218,10 @@ public class FridayNativeEditorPlugin extends Plugin {
         // Some Downloads providers label video files as application/octet-stream.
         // Verify the selected document has a video track before accepting it.
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-            "video/*", "application/octet-stream", "application/x-matroska",
-            "application/mp4", "application/mpeg"
-        });
+        // Do not filter by MIME here: download apps and browser folders often
+        // label MKV/MP4 files as application/octet-stream or unknown. Show all
+        // documents, then accept only files that MediaExtractor proves contain
+        // a video track in videoPicked().
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(call, intent, "videoPicked");
     }
@@ -277,6 +277,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                     // Keep metadata retriever values; the detailed probe result explains missing codec data.
                 } finally {
                     try { extractor.release(); } catch (Exception ignored) {}
+                }
+                if (videoMime.isEmpty()) {
+                    call.reject("The selected file does not contain a readable video track. Choose a video from Downloads or VidMate.");
+                    return;
                 }
                 JSObject out = new JSObject();
                 out.put("uri", uri.toString());

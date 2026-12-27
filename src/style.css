@@ -174,3 +174,6 @@ progress {
     font-size: 32px;
   }
 }
+
+#subtitleInfo { color: #a9adc0; font-size: 13px; line-height: 1.5; }
+#subtitleDownload { display:block; margin-top:12px; padding:14px; border-radius:10px; background:#315b8d; color:white; text-align:center; text-decoration:none; font-weight:bold; }

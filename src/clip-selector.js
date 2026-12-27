@@ -23,8 +23,13 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
     // remain compatible. Explicit user corrections still take precedence.
     const margin = Number(scene.scoreMargin);
     if (Number.isFinite(margin) && margin < 0.015) return false;
-    return !Number.isFinite(Number(scene.validationSupport)) ||
-      Number(scene.validationSupport) >= 0.4;
+    if (Number.isFinite(Number(scene.validationSupport)) &&
+        Number(scene.validationSupport) < 0.4) return false;
+    // A candidate that passed a few individual votes can still have a
+    // different aggregate winner. Require the verification window's overall
+    // category to agree with the selected style before automatic export.
+    if (scene.validationCategory && scene.validationCategory !== style) return false;
+    return true;
   });
   if (!matching.length) {
     const best = (result?.ranking || []).slice(0, 2).map((item) => item.category).join(" / ");

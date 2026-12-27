@@ -705,16 +705,29 @@ async function exportVideo() {
         });
       }
       const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-      setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
+      setStatus("Starting Android Media3 export...");
       $("cancelExportBtn").hidden = false;
+      $("cancelExportBtn").disabled = false;
       let exportFinished = false;
+      let inactivePolls = 0;
       const progressTimer = setInterval(async () => {
         if (exportFinished) return;
         try {
           const progress = await NativeEditor.getExportProgress();
-          if (progress?.active && Number.isFinite(progress.progress)) {
-            setProgress(progress.progress);
-            setStatus("Android video export: " + progress.progress + "%");
+          if (progress?.active) {
+            inactivePolls = 0;
+            setProgress(Number.isFinite(progress.progress) ? progress.progress : 0);
+            setStatus(progress.state === "starting"
+              ? "Android video export is preparing..."
+              : "Android video export: " + (progress.progress || 0) + "%");
+          } else {
+            inactivePolls++;
+            // The plugin reports an active "starting" state immediately. If it
+            // disappears before the export promise settles, surface the lost
+            // native operation instead of leaving a fake 0% progress forever.
+            if (inactivePolls >= 5) {
+              setStatus("Android export stopped before completion. Please retry; no active native export was reported.");
+            }
           }
         } catch (error) {
           console.warn("Native export progress unavailable:", error);
@@ -734,6 +747,7 @@ async function exportVideo() {
         exportFinished = true;
         clearInterval(progressTimer);
         $("cancelExportBtn").hidden = true;
+        $("cancelExportBtn").disabled = false;
       }
       setProgress(100);
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
@@ -854,7 +868,7 @@ $("cancelExportBtn").addEventListener("click", async () => {
   setStatus("Cancelling Android export...");
   try {
     await NativeEditor.cancelExport();
-    setStatus("Export cancelled.");
+    setStatus("Export cancellation requested.");
   } catch (error) {
     setStatus("Could not cancel export: " + (error?.message || error));
   } finally {

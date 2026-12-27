@@ -18,6 +18,11 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
     // Match the analyzer's 0.24 minimum: low-scoring, unverified frames
     // must not become clips merely because they were assigned a style label.
     if (!Number.isFinite(confidence) || confidence < 0.24) return false;
+    // New analyzer results include the lead over the runner-up style. Reject
+    // ambiguous labels defensively; older saved results without this field
+    // remain compatible. Explicit user corrections still take precedence.
+    const margin = Number(scene.scoreMargin);
+    if (Number.isFinite(margin) && margin < 0.015) return false;
     return !Number.isFinite(Number(scene.validationSupport)) ||
       Number(scene.validationSupport) >= 0.4;
   });

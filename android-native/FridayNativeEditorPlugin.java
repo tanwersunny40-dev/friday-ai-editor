@@ -163,7 +163,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     public void onPlayerError(androidx.media3.common.PlaybackException error) {
                         if (!settled[0]) {
                             settled[0] = true;
-                            String detail = error.errorCodeName + ": " + error.getMessage();
+                            String detail = androidx.media3.common.PlaybackException.getErrorCodeName(error.errorCode) + ": " + error.getMessage();
                             call.reject("Android could not decode this video: " + detail, error);
                         }
                         if (dialog.isShowing()) dialog.dismiss();

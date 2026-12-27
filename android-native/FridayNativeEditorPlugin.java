@@ -33,6 +33,7 @@ import androidx.media3.transformer.Effects;
 import androidx.media3.transformer.ExportException;
 import androidx.media3.transformer.ExportResult;
 import androidx.media3.transformer.Transformer;
+import androidx.media3.transformer.ProgressHolder;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -48,6 +49,8 @@ public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private MediaMetadataRetriever analysisRetriever;
     private String analysisUri;
+    private volatile Transformer activeTransformer;
+    private volatile File activeOutput;
 
     @PluginMethod
     public void pickMusic(PluginCall call) {
@@ -155,6 +158,40 @@ public class FridayNativeEditorPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getExportProgress(PluginCall call) {
+        Transformer transformer = activeTransformer;
+        if (transformer == null) {
+            JSObject result = new JSObject();
+            result.put("active", false);
+            result.put("progress", 0);
+            call.resolve(result);
+            return;
+        }
+        ProgressHolder holder = new ProgressHolder();
+        int state = transformer.getProgress(holder);
+        JSObject result = new JSObject();
+        result.put("active", true);
+        result.put("progress", Math.max(0, Math.min(100, holder.progress)));
+        result.put("state", state);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void cancelExport(PluginCall call) {
+        Transformer transformer = activeTransformer;
+        if (transformer == null) {
+            call.reject("There is no active export to cancel.");
+            return;
+        }
+        transformer.cancel();
+        File output = activeOutput;
+        if (output != null) output.delete();
+        activeTransformer = null;
+        activeOutput = null;
+        call.resolve();
+    }
+
+    @PluginMethod
     public void exportMontage(PluginCall call) {
         String uriText = call.getString("uri");
         JSArray clipArray = call.getArray("clips");
@@ -255,6 +292,8 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
+            activeTransformer = transformer;
+            activeOutput = output;
             transformer.addListener(new Transformer.Listener() {
                 @Override
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
@@ -270,6 +309,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);
                         } finally {
                             output.delete();
+                            activeTransformer = null;
+                            activeOutput = null;
                         }
                     });
                 }
@@ -277,11 +318,15 @@ public class FridayNativeEditorPlugin extends Plugin {
                 @Override
                 public void onError(Composition ignored, ExportResult exportResult, ExportException error) {
                     output.delete();
+                    activeTransformer = null;
+                    activeOutput = null;
                     call.reject("Native Android export failed: " + error.getMessage(), error);
                 }
             });
             transformer.start(composition, output.getAbsolutePath());
         } catch (Exception error) {
+            activeTransformer = null;
+            activeOutput = null;
             call.reject("Could not start native Android export: " + error.getMessage(), error);
         }
     }

@@ -174,3 +174,30 @@ progress {
     font-size: 32px;
   }
 }
+
+
+.scene-list {
+  padding-left: 22px;
+}
+
+.scene-row {
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid #30374a;
+  border-radius: 9px;
+  background: #101522;
+}
+
+.scene-correction-label {
+  display: block;
+  margin-top: 8px;
+  color: #aeb4c8;
+  font-size: 12px;
+}
+
+.scene-correction {
+  display: block;
+  margin-top: 5px;
+  padding: 9px;
+  font-size: 14px;
+}

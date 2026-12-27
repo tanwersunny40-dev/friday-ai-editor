@@ -823,3 +823,5 @@ window.addEventListener("beforeunload", () => {
 });
 
 setStatus("Friday is ready. Select a video to begin.");
+
+// Android native picker guard: keep the APK build tied to this verified source revision.

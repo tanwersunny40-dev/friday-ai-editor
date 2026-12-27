@@ -224,9 +224,28 @@ export async function analyzeScenes(file, options = {}) {
         (videoDuration * (i + 0.5)) / frameCount);
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
-      const frame = nativeFrameProvider
-        ? await captureNativeFrame(await nativeFrameProvider(time))
-        : await captureFrame(video, time);
+      let frame;
+      if (nativeFrameProvider) {
+        // Some Android containers cannot return a frame at an exact timestamp.
+        // Probe nearby timestamps before abandoning this sample.
+        const offsets = [0, -0.35, 0.35, -1.0, 1.0];
+        let frameError;
+        for (const offset of offsets) {
+          const candidateTime = Math.max(0.05, Math.min(videoDuration - 0.15, time + offset));
+          try {
+            frame = await captureNativeFrame(await nativeFrameProvider(candidateTime));
+            break;
+          } catch (error) {
+            frameError = error;
+          }
+        }
+        if (!frame) {
+          console.warn("Skipping unavailable Android frame at", time, frameError);
+          continue;
+        }
+      } else {
+        frame = await captureFrame(video, time);
+      }
       let frameDifference = 0;
       if (previousSample && previousSample.length === frame.sample.length) {
         let totalDifference = 0;
@@ -281,20 +300,25 @@ export async function analyzeScenes(file, options = {}) {
     const totals = { romantic: 0, sad: 0, fight: 0, comedy: 0, other: 0 };
     for (const item of results) totals[item.category] += item.score;
 
+    if (results.length < 4) {
+      throw new Error(`Friday could decode only ${results.length} useful frames out of ${frameCount}. The selected video may use an unsupported container or damaged sections.`);
+    }
+
     const ranking = Object.entries(totals)
       .filter(([key]) => key !== "other")
       .sort((a, b) => b[1] - a[1])
       .map(([category, score]) => ({
         category,
-        score: Math.round((score / frameCount) * 100)
+        score: Math.round((score / results.length) * 100)
       }));
 
     return {
       model: "CLIP zero-shot image classification",
-      framesAnalyzed: frameCount,
+      framesAnalyzed: results.length,
+      framesSkipped: frameCount - results.length,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames (maximum 48 to limit phone memory and CPU load). Sampling is sparse on long videos and can miss brief moments between sampled frames. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} of ${frameCount} planned frames (maximum 48 to limit phone memory and CPU load); ${frameCount - results.length} unavailable samples were skipped after nearby-time retries. Sampling is sparse on long videos and can miss brief moments between sampled frames. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

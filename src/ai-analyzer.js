@@ -50,17 +50,32 @@ let classifierPromise;
 
 function getClassifier(onProgress) {
   if (!classifierPromise) {
+    onProgress?.({ stage: "model", status: "initializing", message: "Starting Friday visual AI model..." });
     classifierPromise = pipeline(
       "zero-shot-image-classification",
       "Xenova/clip-vit-base-patch32",
       {
         progress_callback: (event) => {
-          if (event && typeof event.progress === "number") onProgress?.(event);
+          // Transformers.js reports separate file download events. Forward all
+          // useful fields so Android users can see whether the model is moving.
+          if (event && typeof event === "object") {
+            onProgress?.({
+              ...event,
+              stage: "model",
+              status: event.status || "loading"
+            });
+          }
         }
       }
-    ).catch((error) => {
+    ).then((classifier) => {
+      onProgress?.({ stage: "model", status: "ready", progress: 100, message: "Visual AI model is ready." });
+      return classifier;
+    }).catch((error) => {
       classifierPromise = null;
-      throw error;
+      const detail = error?.message || String(error);
+      throw new Error(
+        "Friday could not download or initialize its visual AI model. Check internet access, free storage and try again. Details: " + detail
+      );
     });
   }
   return classifierPromise;

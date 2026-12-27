@@ -152,6 +152,14 @@ $("nativePlayBtn").addEventListener("click", async () => {
         throw new Error("The compatible MP4 preview was not created or its metadata could not be verified.");
       }
       state.nativePreviewUri = converted.uri;
+      // Use the normalized H.264/AAC copy for frame analysis and editing too.
+      // The original file in Downloads/Gallery is never modified.
+      state.nativeVideoUri = converted.uri;
+      state.nativeMetadata = {
+        duration: converted.durationMs / 1000,
+        width: converted.width || 0,
+        height: converted.height || 0
+      };
       state.nativeConverted = true;
       $("videoInfo").textContent = (converted.fileName || "Friday compatible preview") +
         " | " + formatTime(converted.durationMs / 1000) + " | " +
@@ -162,7 +170,7 @@ $("nativePlayBtn").addEventListener("click", async () => {
     setStatus("Opening the compatible MP4 preview...");
     await NativeEditor.playNativeVideo({ uri: state.nativePreviewUri });
     $("analysis").textContent =
-      "Compatible H.264/AAC preview opened. Friday still uses your original video for AI analysis and editing.";
+      "Compatible H.264/AAC copy opened. Friday will now analyze and edit this compatible copy; your original file remains unchanged.";
     setStatus("Compatible preview player opened. Close it to return to Friday.");
   } catch (error) {
     const detail = error?.message || String(error);

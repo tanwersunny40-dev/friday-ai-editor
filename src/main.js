@@ -453,7 +453,7 @@ function getVideoFilter() {
   return `${crop},${getStyleFilter()}`;
 }
 
-async async function analyzeVideo() {
+async function analyzeVideo() {
   if (isNativeAndroid && !state.nativeVideoUri) {
     $("analysis").textContent = "Select your video using the Android native picker first. Friday will not use the browser decoder on Android.";
     setStatus("Waiting for Android native video selection.");

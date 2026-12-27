@@ -60,7 +60,7 @@ app.innerHTML = `
       <button id="nativeVideoBtn" type="button">Select video (Android native)</button>
       <button id="nativePlayBtn" type="button" hidden>Play original video (Android player)</button>
       <label class="upload">
-        <input id="videoInput" type="file" accept="video/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.ts,.mts,.m2ts,.flv,.wmv,.mpeg,.mpg">
+        <input id="videoInput" type="file" accept="video/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.3g2,.ts,.mts,.m2ts,.m2t,.flv,.wmv,.asf,.mpeg,.mpg,.ogv,.vob,.mxf,.divx,.f4v,.rm,.rmvb,.amv,.h264,.h265,.hevc,.av1,.ivf,.y4m">
         <span>Select your video</span>
       </label>
       <p id="videoInfo">No video selected</p>

@@ -11,11 +11,16 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
   // A verified candidate must receive the selected label on at least 40%
   // of nearby frames. Unverified source samples remain eligible; explicit
   // user corrections always take priority over the model's verification.
-  const matching = allScenes.filter((scene) =>
-    scene.category === style &&
-    (scene.manualOverride || scene.learnedOverride || !Number.isFinite(Number(scene.validationSupport)) ||
-      Number(scene.validationSupport) >= 0.4)
-  );
+  const matching = allScenes.filter((scene) => {
+    if (scene.category !== style) return false;
+    if (scene.manualOverride || scene.learnedOverride) return true;
+    const confidence = Number(scene.score);
+    // Match the analyzer's 0.24 minimum: low-scoring, unverified frames
+    // must not become clips merely because they were assigned a style label.
+    if (!Number.isFinite(confidence) || confidence < 0.24) return false;
+    return !Number.isFinite(Number(scene.validationSupport)) ||
+      Number(scene.validationSupport) >= 0.4;
+  });
   if (!matching.length) {
     const best = (result?.ranking || []).slice(0, 2).map((item) => item.category).join(" / ");
     throw new Error(`No clear ${style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);

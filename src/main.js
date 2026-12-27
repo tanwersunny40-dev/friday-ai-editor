@@ -57,13 +57,13 @@ app.innerHTML = `
 
     <section class="panel">
       <h2>1. Select Video</h2>
-      <button id="nativeVideoBtn" type="button">Select video (Android native)</button>
+      <button id="nativeVideoBtn" type="button">Browse downloaded video (Android)</button>
       <button id="nativePlayBtn" type="button" hidden>Play original video (Android player)</button>
       <label class="upload">
-        <input id="videoInput" type="file" accept="video/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.3g2,.ts,.mts,.m2ts,.m2t,.flv,.wmv,.asf,.mpeg,.mpg,.ogv,.vob,.mxf,.divx,.f4v,.rm,.rmvb,.amv,.h264,.h265,.hevc,.av1,.ivf,.y4m">
-        <span>Select your video</span>
+        <input id="videoInput" type="file" accept="video/*,audio/*,.mp4,.m4v,.mkv,.mov,.webm,.avi,.3gp,.3g2,.ts,.mts,.m2ts,.m2t,.flv,.wmv,.asf,.mpeg,.mpg,.ogv,.vob,.mxf,.divx,.f4v,.rm,.rmvb,.amv,.h264,.h265,.hevc,.av1,.ivf,.y4m,*/*">
+        <span>Browse phone files / Downloads</span>
       </label>
-      <p id="videoInfo">No video selected</p>
+      <p id="videoInfo">Choose a downloaded video from Downloads, browser folders, or VidMate. Friday checks that the file contains a video track.</p>
       <video id="preview" controls playsinline></video>
       <button id="preparePreviewBtn" type="button" hidden>Prepare playable preview</button>
       <p id="previewHelp">On Android, native analysis can use the original video even when preview conversion is not needed.</p>

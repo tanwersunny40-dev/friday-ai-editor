@@ -107,8 +107,18 @@ app.innerHTML = `
 
 const $ = (id) => document.getElementById(id);
 
-$("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
-$("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
+const isNativeAndroid = Capacitor.isNativePlatform();
+$("nativeVideoBtn").hidden = !isNativeAndroid;
+$("nativeMusicBtn").hidden = !isNativeAndroid;
+
+// Android APKs must use the native document picker. The HTML file input gives
+// WebView a browser File object and sends analysis through the unreliable
+// browser video-frame decoder, even though Android itself can decode the file.
+if (isNativeAndroid) {
+  $("nativeVideoBtn").textContent = "Select video (Android native — recommended)";
+  $("videoInput").closest("label")?.setAttribute("hidden", "");
+  $("videoInfo").textContent = "Choose your video with the Android native button below.";
+}
 $("nativeMusicBtn").addEventListener("click", async () => {
   if (state.busy) return;
   try {
@@ -122,15 +132,18 @@ $("nativeMusicBtn").addEventListener("click", async () => {
     if (!/cancel/i.test(error?.message || "")) setStatus("Music selection failed: " + (error?.message || error));
   }
 });
-$("nativeVideoBtn").addEventListener("click", async () => {
-  if (state.busy) return;
+async function pickNativeVideo() {
+  if (state.busy) return false;
   try {
     const picked = await NativeEditor.pickVideo();
+    if (!picked?.uri || !Number.isFinite(Number(picked.durationMs)) || Number(picked.durationMs) <= 0) {
+      throw new Error("Android returned incomplete video information. Please select the video again.");
+    }
     state.nativeVideoUri = picked.uri;
     state.nativeMetadata = {
-      duration: picked.durationMs / 1000,
-      width: picked.width,
-      height: picked.height
+      duration: Number(picked.durationMs) / 1000,
+      width: Number(picked.width) || 0,
+      height: Number(picked.height) || 0
     };
     state.video = null;
     if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
@@ -141,13 +154,27 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       formatTime(state.nativeMetadata.duration) + " | " +
       state.nativeMetadata.width + "x" + state.nativeMetadata.height +
       " | Android native source";
-    $("analysis").textContent = "Native Android video selected. Run Analyze Video.";
+    $("analysis").textContent = "Native Android video selected. Friday will extract frames with Android MediaMetadataRetriever, not the browser decoder.";
     $("download").hidden = true;
     state.analysisResult = null;
+    setStatus("Native video ready. Tap Analyze Video.");
+    return true;
   } catch (error) {
     if (!/cancel/i.test(error?.message || "")) {
       setStatus("Video selection failed: " + (error?.message || error));
     }
+    return false;
+  }
+}
+
+$("nativeVideoBtn").addEventListener("click", pickNativeVideo);
+
+// Guard against any old WebView file-input selection on Android. Never let it
+// silently fall through to analyzeScenes' browser decoder.
+$("videoInput").addEventListener("click", (event) => {
+  if (isNativeAndroid) {
+    event.preventDefault();
+    pickNativeVideo();
   }
 });
 
@@ -424,6 +451,12 @@ function getVideoFilter() {
 }
 
 async function analyzeVideo() {
+  if (isNativeAndroid && !state.nativeVideoUri) {
+    $("analysis").textContent = "Select your video using the Android native picker first. Friday will not use the browser decoder on Android.";
+    setStatus("Waiting for Android native video selection.");
+    await pickNativeVideo();
+    return;
+  }
   if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
     return;

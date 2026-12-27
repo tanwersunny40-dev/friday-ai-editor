@@ -117,6 +117,9 @@ $("nativeMusicBtn").hidden = !isNativeAndroid;
 if (isNativeAndroid) {
   $("nativeVideoBtn").textContent = "Select video (Android native — recommended)";
   $("videoInput").closest("label")?.setAttribute("hidden", "");
+  // Use one picker path for each media type in the APK. Mixing a browser File
+  // with a native content URI can leave stale selections and break native export.
+  $("musicInput").closest("label")?.setAttribute("hidden", "");
   $("videoInfo").textContent = "Choose your video with the Android native button below.";
 }
 $("nativeMusicBtn").addEventListener("click", async () => {
@@ -799,9 +802,10 @@ async function exportVideo() {
       error?.toString?.() ||
       "Unknown FFmpeg/browser error. Check internet, memory and browser compatibility.";
     setStatus("Export failed: " + detail);
-    $("analysis").textContent =
-      "Export error details: " + detail +
-      ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
+    const exportHint = state.nativeVideoUri
+      ? " Android native export uses Media3. Check that the selected source and music files are still accessible, then retry. If the error names a Media3 format/decoder, try an MP4 source."
+      : " Browser export uses FFmpeg WebAssembly and may need more free memory. If the error mentions SharedArrayBuffer, this browser deployment needs cross-origin isolation; if it mentions worker/core, the FFmpeg assets may be missing.";
+    $("analysis").textContent = "Export error details: " + detail + exportHint;
   } finally {
     if (state.ffmpeg?.loaded) {
       const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4"];

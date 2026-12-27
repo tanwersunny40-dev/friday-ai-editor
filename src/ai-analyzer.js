@@ -265,10 +265,13 @@ export async function analyzeScenes(file, options = {}) {
     // reporting more than four CPU threads, sample up to 120 source moments
     // (about every 15 seconds for a 30-minute video); low-tier devices stay capped.
     const frameLimit = nativeScan
-      ? (memory <= 2 || hardwareThreads <= 4 ? 24 : memory <= 4 ? 120 : 120)
+      ? (memory <= 2 || hardwareThreads <= 4 ? 24 : 72)
       : (memory <= 2 ? 10 : memory <= 4 ? 18 : memory <= 6 ? 30 : 48);
+    // The previous 15-second native cadence could trigger 100–120 CLIP
+    // inferences on a long Android source. A 30-second cadence with a 72-frame
+    // ceiling cuts CPU work substantially while still scanning the whole video.
     const targetInterval = nativeScan
-      ? (memory <= 2 ? 75 : memory <= 4 ? 15 : 15)
+      ? (memory <= 2 ? 75 : 30)
       : (memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     // Spread samples from near the opening to near the ending. Midpoint-only
@@ -387,21 +390,19 @@ export async function analyzeScenes(file, options = {}) {
     for (const candidate of verificationCandidates) {
       // Keep the second pass bounded for mobile CPUs, but spread candidates
       // farther apart so one long scene does not consume the verification budget.
-      if (verified.length >= 8) break;
+      if (verified.length >= 5) break;
       if (verified.some((item) => Math.abs(item.time - candidate.time) < 5)) continue;
       verified.push(candidate);
     }
     const verificationRequests = [];
     for (const scene of verified) {
-      // Re-check a wider local window with five observations. This improves
-      // confidence that a label persists around the sampled moment, while
-      // keeping the total second-pass work bounded on Android.
+      // Re-check each of the strongest five separated candidates with
+      // three observations. This retains a temporal consistency check while
+      // avoiding up to forty extra CLIP inferences on a long Android video.
       const checkTimes = [
-        Math.max(0.05, scene.time - 2.5),
-        Math.max(0.05, scene.time - 1.25),
+        Math.max(0.05, scene.time - 1.5),
         scene.time,
-        Math.min(videoDuration - 0.15, scene.time + 1.25),
-        Math.min(videoDuration - 0.15, scene.time + 2.5)
+        Math.min(videoDuration - 0.15, scene.time + 1.5)
       ];
       const uniqueTimes = [...new Set(checkTimes.map((time) => Number(time.toFixed(2))))];
       if (uniqueTimes.length < 2) continue;
@@ -548,7 +549,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount + verificationFrames,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 8 strongest, time-separated candidates are checked at -2.5s, -1.25s, the candidate center, +1.25s, and +2.5s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Verification uses two different visual descriptions per category and averages their scores before voting; candidates with less than 40% verification agreement are excluded from automatic clip selection unless manually corrected. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–120 source frames (up to 120 on the common reported-memory tier with more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. Nearby source frames and the short verification window produce a low-cost visual-change estimate; it can react to camera movement or cuts and is not semantic action recognition. Samples more than 2.5 seconds apart are not compared. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} source moments plus up to ${verificationFrames} nearby verification frames. Up to 5 strongest, time-separated candidates are checked at -1.5s, the candidate center, and +1.5s to reduce single-frame false matches; this is short temporal verification, not full plot or dialogue understanding. Verification uses two different visual descriptions per category and averages their scores before voting; candidates with less than 40% verification agreement are excluded from automatic clip selection unless manually corrected. Only samples within 4 seconds count as neighboring scene support. Browser sampling is capped at 10–48 source frames; native Android sampling is capped at 24–72 source frames (up to 72 on devices reporting more than four CPU threads) based on reported memory and CPU-core tiers. Device values are estimates, not measurements of free RAM or available processing power. Very brief moments between source samples can still be missed. Nearby source frames and the short verification window produce a low-cost visual-change estimate; it can react to camera movement or cuts and is not semantic action recognition. Samples more than 2.5 seconds apart are not compared. The model does not understand dialogue or full story context. In the Android APK inference runs in the app WebView and may be CPU-bound. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

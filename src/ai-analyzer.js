@@ -256,9 +256,15 @@ export async function analyzeScenes(file, options = {}) {
       ? (memory <= 2 ? 75 : memory <= 4 ? 15 : 15)
       : (memory <= 2 ? 180 : memory <= 4 ? 90 : memory <= 6 ? 55 : 35);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
+    // Spread samples from near the opening to near the ending. Midpoint-only
+    // bins skipped the first and last half-intervals, which could miss an
+    // opening hook or final emotional moment in short edits.
+    const sampleStart = Math.min(0.5, Math.max(0.05, videoDuration * 0.02));
+    const sampleEnd = Math.max(sampleStart, videoDuration - Math.min(0.5, videoDuration * 0.02));
     const sampleTimes = Array.from({ length: frameCount }, (_, index) =>
-      Math.min(Math.max(0.05, videoDuration - 0.15),
-        (videoDuration * (index + 0.5)) / frameCount));
+      frameCount <= 1
+        ? sampleStart
+        : sampleStart + ((sampleEnd - sampleStart) * index) / (frameCount - 1));
     const results = [];
     let nativeFrames = null;
     let verificationFrames = 0;

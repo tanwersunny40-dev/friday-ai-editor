@@ -90,3 +90,21 @@ test("fills 50-second short-form duration from enough matching scenes", () => {
   assert.ok(Math.abs(total - 50) < 0.001);
   assert.equal(notice, "");
 });
+
+
+test("rejects weak unverified style labels instead of treating them as usable footage", () => {
+  const scenes = [
+    {time:10,category:"sad",score:0.12},
+    {time:40,category:"sad",score:0.18}
+  ];
+  assert.throws(() => chooseStyleClips({scenes}, 10, 90, "sad"), /No clear sad moments/);
+});
+
+test("keeps low-score scenes when the user explicitly corrects their category", () => {
+  const scenes = [
+    {time:10,category:"sad",score:0.08,manualOverride:true},
+    {time:40,category:"sad",score:0.12,manualOverride:true}
+  ];
+  const {clips}=chooseStyleClips({scenes}, 8, 90, "sad");
+  assert.ok(clips.length > 0);
+});

@@ -511,10 +511,12 @@ async function analyzeVideo() {
     console.error(error);
     const message = error?.message || "Unknown analysis error";
     const isDecode = /decode|frame|seek|media error|codec|video format/i.test(message);
-    $("analysis").textContent = "AI analysis failed: " + message +
-      (isDecode
-        ? " Gallery playback works, so Friday's browser frame decoder may be failing. Re-select the video, wait for its preview, then retry."
-        : " If this is the first run, check internet access for the AI model download.");
+    const recoveryHint = isDecode
+      ? (state.nativeVideoUri
+          ? " Android's native frame extractor could not read enough frames. Try another video file or convert it to MP4 (H.264 video with AAC audio), then select it again."
+          : " The browser could not decode enough frames. Try MP4 (H.264 video with AAC audio), wait for the preview, then select it again.")
+      : " If this is the first run, check internet access and free storage for the AI model download.";
+    $("analysis").textContent = "AI analysis failed: " + message + recoveryHint;
     setStatus("AI analysis failed.");
   } finally {
     state.busy = false;

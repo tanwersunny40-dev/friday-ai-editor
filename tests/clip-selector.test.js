@@ -129,3 +129,23 @@ test("manual corrections override an ambiguous model score margin", () => {
   assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
   assert.ok(clips.some((clip) => clip.start <= 30 && clip.start + clip.duration >= 30));
 });
+
+test("ranks sustained nearby emotion above an isolated equal-confidence moment", () => {
+  const scenes = [
+    {time:10,category:"sad",score:.7,temporalSupport:0},
+    {time:40,category:"sad",score:.7,temporalSupport:1},
+    {time:43,category:"sad",score:.7,temporalSupport:1}
+  ];
+  const {clips}=chooseStyleClips({scenes},5,90,"sad");
+  assert.ok(clips.some((clip) => clip.start <= 40 && clip.start + clip.duration >= 40));
+  assert.ok(!clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+});
+
+test("does not discard a strong isolated emotional moment solely for low temporal support", () => {
+  const scenes = [
+    {time:10,category:"romantic",score:.95,temporalSupport:0},
+    {time:40,category:"romantic",score:.4,temporalSupport:1}
+  ];
+  const {clips}=chooseStyleClips({scenes},5,90,"romantic");
+  assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+});

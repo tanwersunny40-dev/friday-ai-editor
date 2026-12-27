@@ -19,7 +19,7 @@ The GitHub Actions workflow builds a debug APK. It is not a Play Store release. 
 
 - The current classifier is CLIP zero-shot image classification of sampled still frames.
 - It does not understand dialogue, plot, emotion across time, or full-motion action.
-- Similarity scores are estimates, not calibrated probabilities. Up to eight strong candidates receive a five-frame temporal re-check using two visual descriptions per category; automatic clip selection rejects candidates with less than 40% verification agreement unless the user manually corrects the label. Review the detected scene labels before export.
+- Similarity scores are estimates, not calibrated probabilities. Up to five strong, time-separated candidates receive a temporal re-check using up to three nearby observations per candidate. Automatic clip selection rejects candidates that fail the current verification-agreement threshold unless the user manually corrects the label. Review the detected scene labels before export.
 - Fast sampling can miss short scenes between source samples, especially in long videos.
 - Nearby sampled frames provide a bounded visual-change estimate. This can react to cuts or camera movement and is not semantic action recognition.
 - Android export now attempts ML Kit face detection on a low-resolution frame near each selected clip midpoint and applies a fixed face-centered crop for that clip. It falls back to the normal center crop when no face is found. This is per-clip subject framing, not continuous face tracking; the framing can change between clips.

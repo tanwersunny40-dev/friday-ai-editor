@@ -690,8 +690,25 @@ async function analyzeVideo() {
         } else if (event.stage === "verify") {
           setProgress(85 + Math.round((event.current / Math.max(1, event.total)) * 15));
           setStatus(`Checking scene continuity ${event.current} of ${event.total}...`);
+        } else if (event.stage === "model") {
+          const file = String(event.file || event.name || "").split("/").pop();
+          const percent = Number(event.progress);
+          if (event.status === "ready") {
+            setProgress(5);
+            setStatus("AI model loaded. Preparing video frames...");
+          } else if (Number.isFinite(percent)) {
+            const bounded = Math.max(0, Math.min(100, percent));
+            setProgress(Math.round(bounded * 0.05));
+            setStatus("Downloading AI model" +
+              (file ? " (" + file + ")" : "") +
+              ": " + Math.round(bounded) + "%");
+          } else if (event.status === "done") {
+            setStatus("Loaded AI model file" + (file ? ": " + file : "") + "...");
+          } else {
+            setStatus(event.message || "Connecting to download Friday AI model...");
+          }
         } else if (typeof event.progress === "number") {
-          setStatus("Downloading/loading AI model...");
+          setStatus("Loading AI model: " + Math.round(event.progress) + "%");
         }
       }
     });

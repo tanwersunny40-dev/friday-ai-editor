@@ -149,3 +149,23 @@ test("does not discard a strong isolated emotional moment solely for low tempora
   const {clips}=chooseStyleClips({scenes},10,90,"romantic");
   assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
 });
+
+test("rejects a scene when nearby validation's aggregate winner conflicts with selected style", () => {
+  const scenes = [
+    {time:10,category:"sad",score:.82,scoreMargin:.08,validationSupport:.8,validationCategory:"romantic"},
+    {time:40,category:"sad",score:.78,scoreMargin:.07,validationSupport:.8,validationCategory:"sad"},
+    {time:70,category:"sad",score:.75,scoreMargin:.06,validationSupport:.8,validationCategory:"sad"}
+  ];
+  const {clips}=chooseStyleClips({scenes},8,100,"sad");
+  assert.ok(!clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+  assert.ok(clips.some((clip) => clip.start <= 40 && clip.start + clip.duration >= 40));
+});
+
+test("manual correction remains authoritative when temporal validation disagrees", () => {
+  const scenes = [
+    {time:10,category:"romantic",score:.1,validationSupport:.1,validationCategory:"sad",manualOverride:true},
+    {time:35,category:"romantic",score:.1,validationSupport:.1,validationCategory:"sad",manualOverride:true}
+  ];
+  const {clips}=chooseStyleClips({scenes},8,70,"romantic");
+  assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+});

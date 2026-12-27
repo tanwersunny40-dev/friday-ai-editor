@@ -122,8 +122,10 @@ test("rejects ambiguous automatic emotion labels with a narrow score margin", ()
 
 test("manual corrections override an ambiguous model score margin", () => {
   const scenes = [
-    {time:10,category:"romantic",score:.3,scoreMargin:.001,manualOverride:true}
+    {time:10,category:"romantic",score:.3,scoreMargin:.001,manualOverride:true},
+    {time:30,category:"romantic",score:.28,scoreMargin:.002,manualOverride:true}
   ];
-  const {clips}=chooseStyleClips({scenes},5,60,"romantic");
+  const {clips}=chooseStyleClips({scenes},8,60,"romantic");
   assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+  assert.ok(clips.some((clip) => clip.start <= 30 && clip.start + clip.duration >= 30));
 });

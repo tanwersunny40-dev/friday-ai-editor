@@ -3,6 +3,11 @@ import { pipeline, env } from "@huggingface/transformers";
 // Cache downloaded model files for later runs.
 env.allowLocalModels = false;
 env.useBrowserCache = true;
+// Android WebView may not expose cross-origin isolation / SharedArrayBuffer.
+// Run ONNX inference in one local WASM thread and disable proxy workers so the
+// model does not depend on browser worker isolation support.
+env.backends.onnx.wasm.numThreads = 1;
+env.backends.onnx.wasm.proxy = false;
 
 // Multiple visual descriptions per style reduce dependence on one wording.
 // This is still image classification, not full story or motion understanding.

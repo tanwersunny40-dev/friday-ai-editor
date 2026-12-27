@@ -266,13 +266,17 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     $("preview").removeAttribute("src");
     $("preview").load();
     $("preparePreviewBtn").hidden = false;
-    $("videoInfo").textContent = picked.name + " | Android file selected" +
+    const codecDetails = [
+      picked.videoMime ? "Video: " + picked.videoMime : "Video codec: not identified",
+      picked.audioMime ? "Audio: " + picked.audioMime : "Audio: none / unknown"
+    ].join(" | ");
+    $("videoInfo").textContent = picked.name + " | Android file selected | " + codecDetails +
       (state.nativeMetadata.duration > 0
         ? " | " + formatTime(state.nativeMetadata.duration) + " | " +
           state.nativeMetadata.width + "x" + state.nativeMetadata.height
-        : " | Metadata will be checked by Android");
+        : " | Metadata will be checked during analysis");
     $("analysis").textContent =
-      "Video selected from Android Files / Downloads. Browser preview is optional. Tap Analyze Video; Friday will read the original file first and convert only if native decoding fails.";
+      "Video selected. Android has probed its media tracks. Friday will try the original file first, then automatically convert to H.264/AAC if decoding fails. DRM-protected or damaged files may still be unsupported.";
     setStatus("Android video selected. Ready for native AI analysis.");
     setProgress(0);
     $("analyzeBtn").disabled = false;

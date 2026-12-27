@@ -51,6 +51,10 @@ public class FridayNativeEditorPlugin extends Plugin {
     private String analysisUri;
     private volatile Transformer activeTransformer;
     private volatile File activeOutput;
+    // Keep the JS progress UI truthful while the source metadata is validated
+    // and the Media3 Transformer is being constructed.
+    private volatile boolean exportStarting = false;
+    private volatile boolean exportCancelled = false;
 
     @PluginMethod
     public void pickMusic(PluginCall call) {
@@ -162,8 +166,9 @@ public class FridayNativeEditorPlugin extends Plugin {
         Transformer transformer = activeTransformer;
         if (transformer == null) {
             JSObject result = new JSObject();
-            result.put("active", false);
+            result.put("active", exportStarting);
             result.put("progress", 0);
+            result.put("state", exportStarting ? "starting" : "idle");
             call.resolve(result);
             return;
         }
@@ -180,6 +185,11 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void cancelExport(PluginCall call) {
         Transformer transformer = activeTransformer;
         if (transformer == null) {
+            if (exportStarting) {
+                exportCancelled = true;
+                call.resolve();
+                return;
+            }
             call.reject("There is no active export to cancel.");
             return;
         }
@@ -188,6 +198,8 @@ public class FridayNativeEditorPlugin extends Plugin {
         if (output != null) output.delete();
         activeTransformer = null;
         activeOutput = null;
+        exportStarting = false;
+        exportCancelled = true;
         call.resolve();
     }
 
@@ -203,6 +215,12 @@ public class FridayNativeEditorPlugin extends Plugin {
             call.reject("A source video and at least one selected clip are required.");
             return;
         }
+        if (activeTransformer != null || exportStarting) {
+            call.reject("Another Android export is already active. Wait for it to finish or cancel it.");
+            return;
+        }
+        exportCancelled = false;
+        exportStarting = true;
         if (height != 480 && height != 720) height = 720;
         final int outputHeight = height;
         final float ratio = "9:16".equals(aspect) ? 9f / 16f : 16f / 9f;
@@ -291,9 +309,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                 composition = new Composition.Builder(videoSequence).build();
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
+            if (exportCancelled) throw new IllegalStateException("Export was cancelled before Media3 could start.");
             Transformer transformer = new Transformer.Builder(getContext()).build();
-            activeTransformer = transformer;
             activeOutput = output;
+            activeTransformer = transformer;
+            exportStarting = false;
             transformer.addListener(new Transformer.Listener() {
                 @Override
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
@@ -311,6 +331,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                             output.delete();
                             activeTransformer = null;
                             activeOutput = null;
+                            exportStarting = false;
                         }
                     });
                 }
@@ -320,6 +341,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     output.delete();
                     activeTransformer = null;
                     activeOutput = null;
+                    exportStarting = false;
                     call.reject("Native Android export failed: " + error.getMessage(), error);
                 }
             });
@@ -327,6 +349,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         } catch (Exception error) {
             activeTransformer = null;
             activeOutput = null;
+            exportStarting = false;
             call.reject("Could not start native Android export: " + error.getMessage(), error);
         }
     }

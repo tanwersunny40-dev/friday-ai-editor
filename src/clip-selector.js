@@ -38,7 +38,11 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
     const supportWindow = Math.min(4, sampleGap * 1.5);
     const supported = (previous?.category === style && scene.time - previous.time <= supportWindow) ||
       (next?.category === style && next.time - scene.time <= supportWindow);
-    const clipLength = supported ? Math.min(baseLength, 12) : Math.min(baseLength, 5.5);
+    // Short-form edits (40–50s) need enough distinct moments to reach the
+    // requested runtime. Allow a slightly longer isolated candidate, while
+    // keeping it shorter than a supported continuous scene. This does not
+    // relax the category filter or reuse unrelated footage.
+    const clipLength = supported ? Math.min(baseLength, 12) : Math.min(baseLength, 8);
     const confidence = scene.manualOverride ? 1 : scene.learnedOverride ? Math.max(0.82, Number(scene.score) || 0) : Math.max(0, Math.min(1, Number(scene.score) || 0));
     const motionScore = Math.max(0, Math.min(1, Number(scene.motionScore) || 0));
     // Motion is only a visual-change cue. It helps rank energetic fight clips,

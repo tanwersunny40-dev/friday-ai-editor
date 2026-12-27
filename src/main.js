@@ -143,41 +143,47 @@ $("nativePlayBtn").addEventListener("click", async () => {
   $("nativePlayBtn").disabled = true;
   state.previewBusy = true;
   try {
-    // Always create a browser/ExoPlayer-friendly H.264/AAC MP4 copy first.
-    // Keep the selected original URI untouched for AI frame analysis and export.
-    if (!state.nativeConverted || !state.nativePreviewUri) {
-      setStatus("Making a compatible MP4 preview. The original video remains unchanged...");
+    // First try Android's native decoder on the original source. This avoids
+    // needlessly transcoding long videos and preserves the original URI for AI.
+    setStatus("Trying Android native preview...");
+    $("analysis").textContent =
+      "Friday is opening the original video with Android's native decoder. If the codec is unsupported, Friday will create a compatible H.264/AAC preview copy.";
+    try {
+      await NativeEditor.playNativeVideo({ uri: state.nativeVideoUri });
       $("analysis").textContent =
-        "Friday is converting a separate preview copy to H.264/AAC MP4 because this video's codec may not be supported by the phone's preview player. This can take time for long videos.";
+        "Original video preview opened successfully. The original file remains selected for AI analysis.";
+      setStatus("Original video preview completed.");
+    } catch (nativeError) {
+      const reason = nativeError?.message || String(nativeError);
+      setStatus("Original codec is not supported. Preparing compatible preview...");
+      $("analysis").textContent =
+        "Android could not preview the original codec (" + reason +
+        "). Friday is creating a separate H.264/AAC MP4 preview. The original video will not be changed.";
       const converted = await NativeEditor.convertVideo({ uri: state.nativeVideoUri });
       if (!converted?.uri || !converted?.durationMs) {
-        throw new Error("The compatible MP4 preview was not created or its metadata could not be verified.");
+        throw new Error("Android could not play the original and the H.264/AAC fallback was not created. " +
+          (converted?.message || reason));
       }
       state.nativePreviewUri = converted.uri;
-      // Use the normalized H.264/AAC copy for frame analysis and editing too.
-      // The original file in Downloads/Gallery is never modified.
-      state.nativeVideoUri = converted.uri;
-      state.nativeMetadata = {
-        duration: converted.durationMs / 1000,
-        width: converted.width || 0,
-        height: converted.height || 0
-      };
-      state.nativeConverted = true;
+      // Keep nativeVideoUri/nativeMetadata pointing to the original source.
+      // Only the preview element/player uses the converted cache copy.
+      const previewUrl = Capacitor.convertFileSrc(converted.uri);
+      $("preview").src = previewUrl;
+      $("preview").load();
       $("videoInfo").textContent = (converted.fileName || "Friday compatible preview") +
         " | " + formatTime(converted.durationMs / 1000) + " | " +
-        (converted.width || 0) + "x" + (converted.height || 0) + " | H.264/AAC";
-      $("preview").src = Capacitor.convertFileSrc(converted.uri);
-      $("preview").load();
+        (converted.width || 0) + "x" + (converted.height || 0) + " | H.264/AAC preview";
+      await NativeEditor.playNativeVideo({ uri: converted.uri });
+      $("analysis").textContent =
+        "Compatible preview opened. The original video remains selected for AI analysis and export.";
+      setStatus("Compatible preview opened successfully.");
     }
-    setStatus("Opening the compatible MP4 preview...");
-    await NativeEditor.playNativeVideo({ uri: state.nativePreviewUri });
-    $("analysis").textContent =
-      "Compatible H.264/AAC copy opened. Friday will now analyze and edit this compatible copy; your original file remains unchanged.";
-    setStatus("Compatible preview player opened. Close it to return to Friday.");
   } catch (error) {
     const detail = error?.message || String(error);
-    $("analysis").textContent = "Compatible preview failed: " + detail;
-    setStatus("Compatible preview failed: " + detail);
+    $("analysis").textContent =
+      "Preview could not be opened: " + detail +
+      ". This does not automatically mean the source cannot be analyzed; try Analyze Video separately.";
+    setStatus("Preview failed: " + detail);
   } finally {
     state.previewBusy = false;
     $("nativePlayBtn").disabled = false;

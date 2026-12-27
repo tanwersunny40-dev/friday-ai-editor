@@ -325,12 +325,18 @@ export async function analyzeScenes(file, options = {}) {
         .filter(([category]) => category !== "other")
         .sort((a, b) => b[1] - a[1]);
       const bestStyle = styleScores[0];
+      const runnerUpStyle = styleScores[1];
       const otherScore = normalizedScores.get("other") || 0;
-      // Require a useful share of the combined visual score and a clear
-      // lead over neutral footage; ambiguous frames remain unclassified.
-      // These are similarity-score aggregates, not calibrated probabilities.
+      const styleMargin = bestStyle
+        ? bestStyle[1] - (runnerUpStyle?.[1] || 0)
+        : 0;
+      // Require both a useful score and a lead over neutral footage AND the
+      // next competing style. This reduces romance/sad and comedy/fight
+      // confusion when a single frame visually resembles several categories.
+      // Similarity scores are not calibrated probabilities.
       const matchedCategory = bestStyle && bestStyle[1] >= 0.24 &&
-        bestStyle[1] > otherScore + 0.04 ? bestStyle[0] : "other";
+        bestStyle[1] > otherScore + 0.04 && styleMargin >= 0.015
+        ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
       const topPredictions = [...normalizedScores.entries()]
         .sort((a, b) => b[1] - a[1])
@@ -345,6 +351,9 @@ export async function analyzeScenes(file, options = {}) {
         category: matchedCategory,
         label: matchedCategory,
         score: Number(selectedScore || 0),
+        scoreMargin: Number(styleMargin || 0),
+        runnerUpCategory: runnerUpStyle?.[0] || "other",
+        runnerUpScore: Number(runnerUpStyle?.[1] || 0),
         sampleDifference,
         frameDifference: sampleDifference,
         motionScore: sampleDifference,

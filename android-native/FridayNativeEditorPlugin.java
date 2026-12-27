@@ -32,6 +32,7 @@ import androidx.media3.transformer.EditedMediaItemSequence;
 import androidx.media3.transformer.Effects;
 import androidx.media3.transformer.ExportException;
 import androidx.media3.transformer.ExportResult;
+import androidx.media3.transformer.ProgressHolder;
 import androidx.media3.transformer.Transformer;
 
 import java.io.File;
@@ -48,6 +49,10 @@ public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private MediaMetadataRetriever analysisRetriever;
     private String analysisUri;
+    private volatile Transformer activeTransformer;
+    private volatile boolean exportStarting = false;
+    private volatile boolean exportCancelled = false;
+    private volatile int exportProgress = 0;
 
     @PluginMethod
     public void pickMusic(PluginCall call) {
@@ -155,6 +160,47 @@ public class FridayNativeEditorPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getExportProgress(PluginCall call) {
+        JSObject result = new JSObject();
+        Transformer transformer = activeTransformer;
+        if (transformer == null) {
+            result.put("active", exportStarting);
+            result.put("state", exportStarting ? "starting" : "idle");
+            result.put("progress", exportProgress);
+            call.resolve(result);
+            return;
+        }
+        ProgressHolder holder = new ProgressHolder();
+        int state = transformer.getProgress(holder);
+        if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+            exportProgress = Math.max(0, Math.min(100, holder.progress));
+        }
+        result.put("active", true);
+        result.put("state", "exporting");
+        result.put("progress", exportProgress);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void cancelExport(PluginCall call) {
+        exportCancelled = true;
+        Transformer transformer = activeTransformer;
+        if (transformer != null) {
+            try {
+                transformer.cancel();
+                call.resolve();
+            } catch (Exception error) {
+                call.reject("Could not cancel Android export: " + error.getMessage(), error);
+            }
+        } else if (exportStarting) {
+            call.resolve();
+        } else {
+            exportCancelled = false;
+            call.reject("There is no active export to cancel.");
+        }
+    }
+
+    @PluginMethod
     public void exportMontage(PluginCall call) {
         String uriText = call.getString("uri");
         JSArray clipArray = call.getArray("clips");
@@ -165,6 +211,15 @@ public class FridayNativeEditorPlugin extends Plugin {
         if (uriText == null || clipArray == null || clipArray.length() == 0) {
             call.reject("A source video and at least one selected clip are required.");
             return;
+        }
+        synchronized (this) {
+            if (exportStarting || activeTransformer != null) {
+                call.reject("An Android export is already running.");
+                return;
+            }
+            exportStarting = true;
+            exportCancelled = false;
+            exportProgress = 0;
         }
         if (height != 480 && height != 720) height = 720;
         final int outputHeight = height;
@@ -236,6 +291,15 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             Transformer transformer = new Transformer.Builder(getContext()).build();
+            if (exportCancelled) {
+                exportStarting = false;
+                exportCancelled = false;
+                output.delete();
+                call.reject("Android export was cancelled before rendering started.");
+                return;
+            }
+            activeTransformer = transformer;
+            exportStarting = false;
             transformer.addListener(new Transformer.Listener() {
                 @Override
                 public void onCompleted(Composition ignored, ExportResult exportResult) {
@@ -251,6 +315,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);
                         } finally {
                             output.delete();
+                            activeTransformer = null;
+                            exportStarting = false;
+                            exportCancelled = false;
+                            exportProgress = 100;
                         }
                     });
                 }
@@ -258,11 +326,17 @@ public class FridayNativeEditorPlugin extends Plugin {
                 @Override
                 public void onError(Composition ignored, ExportResult exportResult, ExportException error) {
                     output.delete();
+                    activeTransformer = null;
+                    exportStarting = false;
+                    exportCancelled = false;
                     call.reject("Native Android export failed: " + error.getMessage(), error);
                 }
             });
             transformer.start(composition, output.getAbsolutePath());
         } catch (Exception error) {
+            activeTransformer = null;
+            exportStarting = false;
+            exportCancelled = false;
             call.reject("Could not start native Android export: " + error.getMessage(), error);
         }
     }

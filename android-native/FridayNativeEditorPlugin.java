@@ -171,11 +171,29 @@ public class FridayNativeEditorPlugin extends Plugin {
         final float ratio = "9:16".equals(aspect) ? 9f / 16f : 16f / 9f;
         final Uri source = Uri.parse(uriText);
         try {
+            // Validate clip ranges against the actual source duration before
+            // passing them to Media3. Invalid ranges otherwise fail late in export.
+            long sourceDurationMs;
+            try (MediaMetadataRetriever metadata = new MediaMetadataRetriever()) {
+                metadata.setDataSource(getContext(), source);
+                sourceDurationMs = parseLong(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+            }
+            if (sourceDurationMs <= 0) throw new IllegalArgumentException("Android could not read the source video duration.");
+
             List<EditedMediaItem> items = new ArrayList<>();
+            if (clipArray.length() > 120) throw new IllegalArgumentException("Too many selected clips. Analyze the video again.");
             for (int i = 0; i < clipArray.length(); i++) {
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
-                long startMs = Math.max(0, Math.round(clip.getDouble("start") * 1000.0));
-                long durationMs = Math.max(1000, Math.round(clip.getDouble("duration") * 1000.0));
+                double startSeconds = clip.optDouble("start", -1);
+                double durationSeconds = clip.optDouble("duration", -1);
+                if (!Double.isFinite(startSeconds) || !Double.isFinite(durationSeconds) ||
+                    startSeconds < 0 || durationSeconds < 1.5) {
+                    continue;
+                }
+                long startMs = Math.max(0, Math.round(startSeconds * 1000.0));
+                if (startMs >= sourceDurationMs) continue;
+                long durationMs = Math.min(Math.round(durationSeconds * 1000.0), sourceDurationMs - startMs);
+                if (durationMs < 1000) continue;
                 MediaItem media = new MediaItem.Builder()
                     .setUri(source)
                     .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
@@ -219,6 +237,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
             }
+            if (items.isEmpty()) throw new IllegalArgumentException("No valid clips remain inside the selected video.");
             EditedMediaItemSequence videoSequence = new EditedMediaItemSequence.Builder(items).build();
             Composition composition;
             if (musicUriText != null && !musicUriText.isEmpty()) {
@@ -245,7 +264,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                             JSObject result = new JSObject();
                             result.put("uri", saved.toString());
                             result.put("durationMs", exportResult.durationMs);
-                            result.put("fileName", "Friday-Edited-" + System.currentTimeMillis() + ".mp4");
+                            result.put("fileName", displayName(saved));
                             call.resolve(result);
                         } catch (Exception error) {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);

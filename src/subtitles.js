@@ -56,7 +56,19 @@ function normalizeChunks(result, duration) {
   return text ? [{ start: 0, end: duration, text }] : [];
 }
 
-export async function createSubtitles(audioData, duration, target, onProgress = () => {}) {
+export async function createSubtitles(wavBytes, duration, target, onProgress = () => {}) {
+  const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!AudioContextClass) throw new Error("This browser does not support audio decoding for subtitles.");
+  const audioContext = new AudioContextClass();
+  let audioBuffer;
+  try {
+    const bytes = wavBytes instanceof Uint8Array ? wavBytes : new Uint8Array(wavBytes);
+    const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    audioBuffer = await audioContext.decodeAudioData(copy);
+  } finally {
+    try { await audioContext.close(); } catch {}
+  }
+  const audioData = audioBuffer.getChannelData(0);
   const asr = await getASR(onProgress);
   onProgress({ stage: "transcribe" });
   const result = await asr(audioData, {

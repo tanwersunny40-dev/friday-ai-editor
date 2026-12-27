@@ -4,6 +4,7 @@ import { fetchFile } from "@ffmpeg/util";
 import "./style.css";
 import { analyzeScenes } from "./ai-analyzer.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
+import { createSubtitles, toSRT } from "./subtitles.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
@@ -25,7 +26,10 @@ const state = {
   busy: false,
   analysisResult: null,
   ffmpegLogs: [],
-  outputNotice: ""
+  outputNotice: "",
+  subtitleMode: "off",
+  subtitleChunks: null,
+  subtitleUrl: null
 };
 
 app.innerHTML = `
@@ -80,7 +84,7 @@ app.innerHTML = `
     </section>
 
     <section class="panel">
-      <h2>4. Background Music (Optional)</h2>
+      <h2>4. Subtitles (Optional)</h2>\n      <select id="subtitleMode">\n        <option value="off">No Subtitles</option>\n        <option value="hi">Hindi Subtitles</option>\n        <option value="en">English Subtitles</option>\n        <option value="ja-en">Japanese → English Subtitles</option>\n        <option value="ja-hi">Japanese → Hindi Subtitles</option>\n      </select>\n      <p id="subtitleInfo">Subtitles are off. Choose a language to generate translated subtitles automatically.</p>\n\n      <h2>5. Background Music (Optional)</h2>
       <button id="nativeMusicBtn" type="button">Select music (Android native)</button>
       <label class="upload">
         <input id="musicInput" type="file" accept="audio/*">
@@ -90,18 +94,18 @@ app.innerHTML = `
     </section>
 
     <section class="panel">
-      <h2>5. Friday AI Analysis</h2>
+      <h2>6. Friday AI Analysis</h2>
       <button id="analyzeBtn">Analyze Video</button>
       <div id="analysis">Waiting for video analysis...</div>
     </section>
 
     <section class="panel">
-      <h2>6. Automatic Editing</h2>
+      <h2>7. Automatic Editing</h2>
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
       <button id="cancelExportBtn" type="button" hidden>Cancel Export</button>
-      <a id="download" hidden>Download Edited Video</a>
+      <a id="download" hidden>Download Edited Video</a>\n      <a id="subtitleDownload" hidden>Download Subtitles (.srt)</a>
     </section>
   </main>
 `;
@@ -110,7 +114,7 @@ const $ = (id) => document.getElementById(id);
 
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
-$("cancelExportBtn").hidden = true;
+$("cancelExportBtn").hidden = true;\n$("subtitleMode").addEventListener("change", (event) => {\n  state.subtitleMode = event.target.value;\n  state.subtitleChunks = null;\n  $("subtitleDownload").hidden = true;\n  $("subtitleInfo").textContent = state.subtitleMode === "off" ? "Subtitles are off." : "Friday will transcribe the video audio and create " + (state.subtitleMode === "hi" ? "Hindi" : state.subtitleMode === "en" ? "English" : state.subtitleMode === "ja-en" ? "Japanese-to-English" : "Japanese-to-Hindi") + " subtitles.";\n});
 $("cancelExportBtn").addEventListener("click", async () => {
   if (!state.busy || !Capacitor.isNativePlatform()) return;
   $("cancelExportBtn").disabled = true;
@@ -124,7 +128,7 @@ $("nativeMusicBtn").addEventListener("click", async () => {
     const picked = await NativeEditor.pickMusic();
     state.nativeMusicUri = picked.uri;
     state.music = null;
-    if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
+    if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);\n  if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
     state.musicUrl = null;
     $("musicInfo").textContent = picked.name + " | Android native audio track";
   } catch (error) {
@@ -653,7 +657,7 @@ async function exportVideo() {
   try {
     if (state.nativeVideoUri) {
       const metadata = state.nativeMetadata;
-      const duration = getTargetDuration(metadata.duration);
+      const duration = getTargetDuration(metadata.duration);\n    state.subtitleChunks = null;
       if (!state.analysisResult) {
         setStatus("Running on-device AI scene analysis...");
         state.analysisResult = await analyzeScenes(null, {
@@ -669,7 +673,7 @@ async function exportVideo() {
           }
         });
       }
-      const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+      const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);\n      if (state.subtitleMode !== "off") throw new Error("Automatic subtitles are currently available in browser-file mode. Select the video with the normal Select your video button; Android native video subtitle extraction is being added separately.");
       setStatus("Android Media3 is starting export...");
       $("cancelExportBtn").hidden = false;
       $("cancelExportBtn").disabled = false;
@@ -741,7 +745,7 @@ async function exportVideo() {
         (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
     }
 
-    if (state.music) {
+    if (state.subtitleMode !== "off") {\n      setStatus("Extracting audio for subtitle transcription...");\n      const audioExit = await ffmpeg.exec(["-i", inputName, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "friday-audio.wav"]);\n      if (audioExit !== 0) throw new Error("Could not extract audio for subtitles. Check that the video contains an audio track.");\n      const wav = await ffmpeg.readFile("friday-audio.wav");\n      setStatus("Friday is transcribing speech and translating subtitles. The first model download may be large.");\n      const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;\n      state.subtitleChunks = await createSubtitles(wav, metadata.duration, target, (event) => {\n        if (event.stage === "translate") setStatus("Translating subtitle line " + event.current + " of " + event.total + "...");\n        else setStatus("Loading/downloading speech recognition model...");\n      });\n      const srt = toSRT(state.subtitleChunks);\n      await ffmpeg.writeFile("friday-subtitles.srt", new TextEncoder().encode(srt));\n      const subtitleBlob = new Blob([srt], { type: "application/x-subrip;charset=utf-8" });\n      if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);\n      state.subtitleUrl = URL.createObjectURL(subtitleBlob);\n      $("subtitleDownload").href = state.subtitleUrl;\n      $("subtitleDownload").download = "Friday-" + state.subtitleMode + "-subtitles.srt";\n      $("subtitleDownload").hidden = false;\n      const subtitledExit = await ffmpeg.exec(["-i", outputName, "-i", "friday-subtitles.srt", "-map", "0", "-map", "1:0", "-c", "copy", "-c:s", "mov_text", "-movflags", "+faststart", "friday-subtitled.mp4"]);\n      if (subtitledExit === 0) {\n        const subtitledData = await ffmpeg.readFile("friday-subtitled.mp4");\n        if (subtitledData?.length > 1024) await ffmpeg.writeFile(outputName, subtitledData);\n      } else {\n        $("subtitleInfo").textContent = "Subtitles created as a separate SRT file. This MP4 could not accept an embedded subtitle track on this device.";\n      }\n      if ($("subtitleInfo").textContent.startsWith("Friday will")) $("subtitleInfo").textContent = "Subtitles created. If the player supports subtitle tracks, turn them on; the separate SRT file is also available.";\n    }\n\n    if (state.music) {
       setStatus("Adding optional background music...");
       await writeInput(ffmpeg, state.music, "background-music");
       const hasMontageAudio = await hasAudioStream(ffmpeg, outputName);
@@ -795,7 +799,7 @@ async function exportVideo() {
       ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
   } finally {
     if (state.ffmpeg?.loaded) {
-      const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4"];
+      const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4", "friday-audio.wav", "friday-subtitles.srt", "friday-subtitled.mp4"];
       for (let i = 0; i < 100; i++) temporaryFiles.push("friday-part-" + i + ".mp4");
       for (const name of temporaryFiles) {
         try { await state.ffmpeg.deleteFile(name); } catch {}

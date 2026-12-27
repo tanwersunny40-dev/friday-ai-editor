@@ -253,24 +253,30 @@ public class FridayNativeEditorPlugin extends Plugin {
                 } finally {
                     try { retriever.release(); } catch (Exception ignored) {}
                 }
-                if (duration <= 0 || width <= 0 || height <= 0) {
-                    MediaExtractor extractor = new MediaExtractor();
-                    try {
-                        extractor.setDataSource(getContext(), uri, null);
-                        for (int i = 0; i < extractor.getTrackCount(); i++) {
-                            MediaFormat format = extractor.getTrackFormat(i);
-                            String mime = format.containsKey(MediaFormat.KEY_MIME) ? format.getString(MediaFormat.KEY_MIME) : null;
-                            if (mime == null || !mime.startsWith("video/")) continue;
-                            if (format.containsKey(MediaFormat.KEY_DURATION)) duration = Math.max(duration, format.getLong(MediaFormat.KEY_DURATION) / 1000L);
-                            if (format.containsKey(MediaFormat.KEY_WIDTH)) width = format.getInteger(MediaFormat.KEY_WIDTH);
-                            if (format.containsKey(MediaFormat.KEY_HEIGHT)) height = format.getInteger(MediaFormat.KEY_HEIGHT);
-                            break;
+                String videoMime = "";
+                String audioMime = "";
+                int trackCount = 0;
+                MediaExtractor extractor = new MediaExtractor();
+                try {
+                    extractor.setDataSource(getContext(), uri, null);
+                    trackCount = extractor.getTrackCount();
+                    for (int i = 0; i < trackCount; i++) {
+                        MediaFormat format = extractor.getTrackFormat(i);
+                        String mime = format.containsKey(MediaFormat.KEY_MIME) ? format.getString(MediaFormat.KEY_MIME) : null;
+                        if (mime == null) continue;
+                        if (mime.startsWith("video/") && videoMime.isEmpty()) {
+                            videoMime = mime;
+                            if (format.containsKey(MediaFormat.KEY_DURATION) && duration <= 0) duration = format.getLong(MediaFormat.KEY_DURATION) / 1000L;
+                            if (format.containsKey(MediaFormat.KEY_WIDTH) && width <= 0) width = format.getInteger(MediaFormat.KEY_WIDTH);
+                            if (format.containsKey(MediaFormat.KEY_HEIGHT) && height <= 0) height = format.getInteger(MediaFormat.KEY_HEIGHT);
+                        } else if (mime.startsWith("audio/") && audioMime.isEmpty()) {
+                            audioMime = mime;
                         }
-                    } catch (Exception extractorError) {
-                        // Preserve the source URI; metadataReadable below reports whether it can be analyzed.
-                    } finally {
-                        try { extractor.release(); } catch (Exception ignored) {}
                     }
+                } catch (Exception extractorError) {
+                    // Keep metadata retriever values; the detailed probe result explains missing codec data.
+                } finally {
+                    try { extractor.release(); } catch (Exception ignored) {}
                 }
                 JSObject out = new JSObject();
                 out.put("uri", uri.toString());
@@ -279,6 +285,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 out.put("height", height);
                 out.put("name", displayName(uri));
                 out.put("metadataReadable", duration > 0 && width > 0 && height > 0);
+                out.put("videoMime", videoMime);
+                out.put("audioMime", audioMime);
+                out.put("trackCount", trackCount);
+                out.put("codecProbeAvailable", !videoMime.isEmpty());
                 call.resolve(out);
             } catch (Exception error) {
                 call.reject("Could not access the selected video file: " + error.getMessage(), error);

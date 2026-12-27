@@ -189,6 +189,22 @@ $("nativePlayBtn").addEventListener("click", async () => {
     $("nativePlayBtn").disabled = false;
   }
 });
+// On Android, route the "Browse phone files / Downloads" control through the
+// same native document picker. A browser File object cannot be decoded by the
+// native frame extractor, so keeping the two pickers separate caused codec
+// errors to block AI analysis for otherwise readable source videos.
+if (Capacitor.isNativePlatform()) {
+  const phoneFilesLabel = $("videoInput").closest(".upload");
+  const phoneFilesText = phoneFilesLabel?.querySelector("span");
+  if (phoneFilesText) phoneFilesText.textContent = "Browse phone files / Downloads (Android)";
+  phoneFilesLabel?.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    $("nativeVideoBtn").click();
+  }, true);
+  $("nativeVideoBtn").textContent = "Browse downloaded video / phone files (Android)";
+}
+
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
 $("preparePreviewBtn").hidden = true;
 $("preparePreviewBtn").addEventListener("click", async () => {
@@ -395,8 +411,17 @@ $("preview").addEventListener("error", () => {
   };
   const message = reasons[code] || "The preview could not open this video. Try the Android native video picker or choose another MP4.";
   $("videoInfo").textContent = "Preview failed (media error " + (code || "unknown") + "): " + message;
-  $("analysis").textContent = "Video preview unavailable. " + message;
-  setStatus("Video preview failed. " + message);
+  if (state.nativeVideoUri && Capacitor.isNativePlatform()) {
+    // Browser preview failure is independent from Android native analysis.
+    // Keep the analysis panel and status actionable instead of implying that
+    // the selected source itself is unusable.
+    $("analysis").textContent =
+      "Browser preview is unavailable for this codec. Android native AI analysis can still read the original selected video. Tap Analyze Video; preview conversion is optional.";
+    setStatus("Browser preview unavailable. Android native AI analysis is ready.");
+  } else {
+    $("analysis").textContent = "Video preview unavailable. " + message;
+    setStatus("Video preview failed. " + message);
+  }
 });
 
 $("preview").addEventListener("loadedmetadata", () => {

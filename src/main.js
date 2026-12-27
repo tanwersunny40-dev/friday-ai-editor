@@ -7,6 +7,9 @@ import { registerPlugin, Capacitor } from "@capacitor/core";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
+// Android WebView can pause background tabs aggressively; keep analysis/export
+// actions explicit and prevent duplicate native operations.
+
 const app = document.querySelector("#app");
 
 const state = {
@@ -684,7 +687,7 @@ async function exportVideo() {
       const metadata = state.nativeMetadata;
       const duration = getTargetDuration(metadata.duration);
       if (!state.analysisResult) {
-        setStatus("Running on-device AI scene analysis...");
+        setStatus("Running on-device AI scene analysis. Keep Friday in the foreground...");
         state.analysisResult = await analyzeScenes(null, {
           duration: metadata.duration,
           nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({

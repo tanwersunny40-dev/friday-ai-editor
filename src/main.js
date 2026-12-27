@@ -407,6 +407,13 @@ $("preview").addEventListener("loadedmetadata", () => {
       " | " + formatSize($("videoInput").files?.[0]?.size || 0) +
       " | " + formatTime(preview.duration) + " | " + preview.videoWidth + "x" + preview.videoHeight;
     $("analysis").textContent = "Video preview ready. Run Analyze Video.";
+    // A browser-selected file is a valid analysis source even when the Android
+    // native picker was not used. Explicitly unlock both actions after metadata
+    // is ready; do not rely on their initial HTML disabled state.
+    if (!state.busy && (state.video || state.nativeVideoUri)) {
+      $("analyzeBtn").disabled = false;
+      $("editBtn").disabled = false;
+    }
     setStatus("Video preview loaded successfully.");
   }
 });
@@ -446,6 +453,12 @@ $("videoInput").addEventListener("change", (event) => {
   $("analysis").textContent = "Loading video preview. If this format cannot be decoded, Friday will show the reason here. For unsupported codecs, use Select video (Android native) to try native conversion.";
   $("download").hidden = true;
   state.analysisResult = null;
+  // Make analysis/edit available as soon as a supported file is selected;
+  // loadedmetadata will confirm readiness and unlock them again if needed.
+  if (!state.busy) {
+    $("analyzeBtn").disabled = false;
+    $("editBtn").disabled = false;
+  }
 });
 
 $("musicInput").addEventListener("change", (event) => {

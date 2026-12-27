@@ -1,0 +1,90 @@
+import { pipeline } from "@huggingface/transformers";
+
+let asrPromise;
+const translationPromises = new Map();
+
+async function getASR(onProgress) {
+  if (!asrPromise) {
+    asrPromise = pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {
+      device: "wasm",
+      dtype: "q8",
+      progress_callback: onProgress
+    }).catch((error) => { asrPromise = null; throw error; });
+  }
+  return asrPromise;
+}
+
+async function getTranslator(model, onProgress) {
+  if (!translationPromises.has(model)) {
+    translationPromises.set(model, pipeline("translation", model, {
+      device: "wasm",
+      dtype: "q8",
+      progress_callback: onProgress
+    }).catch((error) => { translationPromises.delete(model); throw error; }));
+  }
+  return translationPromises.get(model);
+}
+
+function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
+function hasJapanese(text) { return /[\u3040-\u30ff\u3400-\u9fff]/.test(text); }
+
+async function translateText(text, target, onProgress) {
+  if (target === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
+  if (target === "hi" && hasHindi(text)) return text;
+  let model = "Xenova/opus-mt-en-hi";
+  if (hasJapanese(text)) model = target === "hi" ? "Xenova/opus-mt-ja-en" : "Xenova/opus-mt-ja-en";
+  else if (target === "en" && hasHindi(text)) model = "Xenova/opus-mt-hi-en";
+  const translator = await getTranslator(model, onProgress);
+  const result = await translator(text, { max_new_tokens: 256 });
+  let translated = Array.isArray(result) ? result[0]?.translation_text : result?.translation_text;
+  if (!translated) throw new Error("Translation model returned no translated text.");
+  if (target === "hi" && hasJapanese(text)) {
+    const hindiTranslator = await getTranslator("Xenova/opus-mt-en-hi", onProgress);
+    const hindi = await hindiTranslator(translated, { max_new_tokens: 256 });
+    translated = Array.isArray(hindi) ? hindi[0]?.translation_text : hindi?.translation_text;
+  }
+  return translated || text;
+}
+
+function normalizeChunks(result, duration) {
+  const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
+  if (chunks.length) return chunks.map((chunk, index) => {
+    const ts = chunk.timestamp || [index * 3, Math.min(duration, (index + 1) * 3)];
+    return { start: Number(ts[0]) || 0, end: Number(ts[1]) || Math.min(duration, (Number(ts[0]) || 0) + 3), text: String(chunk.text || "").trim() };
+  }).filter((x) => x.text);
+  const text = String(result?.text || "").trim();
+  return text ? [{ start: 0, end: duration, text }] : [];
+}
+
+export async function createSubtitles(audioData, duration, target, onProgress = () => {}) {
+  const asr = await getASR(onProgress);
+  onProgress({ stage: "transcribe" });
+  const result = await asr(audioData, {
+    chunk_length_s: 30,
+    stride_length_s: 5,
+    return_timestamps: true
+  });
+  const chunks = normalizeChunks(result, duration);
+  if (!chunks.length) throw new Error("No speech was detected in this video.");
+  const translated = [];
+  for (let i = 0; i < chunks.length; i++) {
+    onProgress({ stage: "translate", current: i + 1, total: chunks.length });
+    const text = await translateText(chunks[i].text, target, onProgress);
+    translated.push({ ...chunks[i], text });
+  }
+  return translated;
+}
+
+export function toSRT(chunks) {
+  const stamp = (seconds) => {
+    const ms = Math.max(0, Math.round(seconds * 1000));
+    const h = Math.floor(ms / 3600000);
+    const m = Math.floor((ms % 3600000) / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
+    const milli = ms % 1000;
+    return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":") + "," + String(milli).padStart(3, "0");
+  };
+  return chunks.map((item, index) =>
+    (index + 1) + "\n" + stamp(item.start) + " --> " + stamp(Math.max(item.start + 0.4, item.end)) + "\n" + item.text
+  ).join("\n\n") + "\n";
+}

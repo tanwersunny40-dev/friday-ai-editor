@@ -69,3 +69,24 @@ test("does not stretch a clip beyond source bounds or below minimum length", asy
   const result = alignClipDurationsToBeats(source,[4.4,3.4],42);
   assert.equal(result[0].duration,4);
 });
+
+
+test("fills 40-second short-form duration from enough matching scenes", () => {
+  const scenes = Array.from({length:10}, (_, index) => ({
+    time: 15 + index * 20, category: "fight", score: 0.8 - index * 0.01
+  }));
+  const { clips, notice } = chooseStyleClips({scenes}, 40, 240, "fight");
+  const total = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  assert.ok(Math.abs(total - 40) < 0.001);
+  assert.equal(notice, "");
+});
+
+test("fills 50-second short-form duration from enough matching scenes", () => {
+  const scenes = Array.from({length:10}, (_, index) => ({
+    time: 15 + index * 20, category: "comedy", score: 0.8 - index * 0.01
+  }));
+  const { clips, notice } = chooseStyleClips({scenes}, 50, 240, "comedy");
+  const total = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  assert.ok(Math.abs(total - 50) < 0.001);
+  assert.equal(notice, "");
+});

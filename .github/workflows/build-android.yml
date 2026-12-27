@@ -15,6 +15,7 @@ on:
   push:
     branches:
       - main
+      - feature/native-android-media-engine
     paths:
       - "src/**"
       - "android-native/**"

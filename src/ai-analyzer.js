@@ -215,11 +215,16 @@ export async function analyzeScenes(file, options = {}) {
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
     const memory = Number(navigator.deviceMemory) || 4;
-    // Keep the workload bounded on Android: WebView's deviceMemory value is
-    // only a rough hardware tier and does not report currently free RAM.
-    // A moderate cap is safer than attempting 60–96 CLIP inferences on a phone.
-    const frameLimit = memory <= 2 ? 12 : memory <= 4 ? 32 : memory <= 6 ? 40 : 48;
-    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 55 : memory <= 6 ? 40 : 30;
+    // Android APKs extract frames with MediaMetadataRetriever, avoiding the
+    // WebView video decoder. On-device CLIP inference is sequential, so allow
+    // a larger but still bounded sample for long native videos. Browser mode
+    // remains more conservative because decoded frames compete with FFmpeg RAM.
+    const frameLimit = nativeFrameProvider
+      ? (memory <= 2 ? 24 : memory <= 4 ? 64 : 72)
+      : (memory <= 2 ? 12 : memory <= 4 ? 32 : memory <= 6 ? 40 : 48);
+    const targetInterval = nativeFrameProvider
+      ? (memory <= 2 ? 75 : 28)
+      : (memory <= 2 ? 150 : memory <= 4 ? 55 : memory <= 6 ? 40 : 30);
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -323,7 +328,7 @@ export async function analyzeScenes(file, options = {}) {
       framesSkipped: frameCount - results.length,
       scenes: results,
       ranking,
-      note: `Analyzed ${results.length} of ${frameCount} planned frames (maximum 48 to limit phone memory and CPU load); ${frameCount - results.length} unavailable samples were skipped after nearby-time retries. Sampling is sparse on long videos and can miss brief moments between sampled frames. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} of ${frameCount} planned frames (maximum 72 on native Android (24 on low-memory devices) or 48 in browser mode to limit phone memory and CPU load); ${frameCount - results.length} unavailable samples were skipped after nearby-time retries. Sampling is still spaced across the full video and can miss brief moments between sampled frames; native Android now samples more densely on devices with sufficient reported memory. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

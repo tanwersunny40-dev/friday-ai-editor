@@ -108,3 +108,22 @@ test("keeps low-score scenes when the user explicitly corrects their category", 
   const {clips}=chooseStyleClips({scenes}, 8, 90, "sad");
   assert.ok(clips.length > 0);
 });
+
+test("rejects ambiguous automatic emotion labels with a narrow score margin", () => {
+  const scenes = [
+    {time:10,category:"sad",score:.42,scoreMargin:.006},
+    {time:40,category:"sad",score:.38,scoreMargin:.021}
+  ];
+  const {clips}=chooseStyleClips({scenes},8,90,"sad");
+  assert.ok(clips.length > 0);
+  assert.ok(!clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+  assert.ok(clips.some((clip) => clip.start <= 40 && clip.start + clip.duration >= 40));
+});
+
+test("manual corrections override an ambiguous model score margin", () => {
+  const scenes = [
+    {time:10,category:"romantic",score:.3,scoreMargin:.001,manualOverride:true}
+  ];
+  const {clips}=chooseStyleClips({scenes},5,60,"romantic");
+  assert.ok(clips.some((clip) => clip.start <= 10 && clip.start + clip.duration >= 10));
+});

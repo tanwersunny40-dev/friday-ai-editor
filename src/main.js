@@ -28,7 +28,8 @@ const state = {
   busy: false,
   analysisResult: null,
   ffmpegLogs: [],
-  outputNotice: ""
+  outputNotice: "",
+  cancelRequested: false
 };
 
 app.innerHTML = `
@@ -103,6 +104,7 @@ app.innerHTML = `
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
+      <button id="cancelExportBtn" type="button" hidden>Cancel export</button>
       <a id="download" hidden>Download Edited Video</a>
     </section>
   </main>
@@ -684,6 +686,7 @@ async function exportVideo() {
 
   try {
     if (state.nativeVideoUri) {
+      state.cancelRequested = false;
       const metadata = state.nativeMetadata;
       const duration = getTargetDuration(metadata.duration);
       if (!state.analysisResult) {
@@ -703,14 +706,35 @@ async function exportVideo() {
       }
       const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
       setStatus("Android Media3 is exporting selected clips. Keep Friday open.");
-      const saved = await NativeEditor.exportMontage({
-        uri: state.nativeVideoUri,
-        clips,
-        height: Number(state.quality),
-        aspect: state.aspect,
-        style: state.style,
-        musicUri: state.nativeMusicUri || undefined
-      });
+      $("cancelExportBtn").hidden = false;
+      let exportFinished = false;
+      const progressTimer = setInterval(async () => {
+        if (exportFinished) return;
+        try {
+          const progress = await NativeEditor.getExportProgress();
+          if (progress?.active && Number.isFinite(progress.progress)) {
+            setProgress(progress.progress);
+            setStatus("Android video export: " + progress.progress + "%");
+          }
+        } catch (error) {
+          console.warn("Native export progress unavailable:", error);
+        }
+      }, 700);
+      let saved;
+      try {
+        saved = await NativeEditor.exportMontage({
+          uri: state.nativeVideoUri,
+          clips,
+          height: Number(state.quality),
+          aspect: state.aspect,
+          style: state.style,
+          musicUri: state.nativeMusicUri || undefined
+        });
+      } finally {
+        exportFinished = true;
+        clearInterval(progressTimer);
+        $("cancelExportBtn").hidden = true;
+      }
       setProgress(100);
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone.");
@@ -820,8 +844,23 @@ async function exportVideo() {
     state.busy = false;
     $("editBtn").disabled = false;
     $("analyzeBtn").disabled = false;
+    $("cancelExportBtn").hidden = true;
   }
 }
+
+$("cancelExportBtn").addEventListener("click", async () => {
+  if (!state.nativeVideoUri || !state.busy) return;
+  $("cancelExportBtn").disabled = true;
+  setStatus("Cancelling Android export...");
+  try {
+    await NativeEditor.cancelExport();
+    setStatus("Export cancelled.");
+  } catch (error) {
+    setStatus("Could not cancel export: " + (error?.message || error));
+  } finally {
+    $("cancelExportBtn").disabled = false;
+  }
+});
 
 $("editBtn").addEventListener("click", exportVideo);
 

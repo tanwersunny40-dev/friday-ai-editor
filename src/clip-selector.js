@@ -65,9 +65,19 @@ export function chooseStyleClips(result, targetDuration, videoDuration, style) {
           ? Math.max(0, 0.025 - motionScore * 0.035)
           : Math.min(0.035, motionScore * 0.05);
     const validationBonus = Math.min(0.04, Math.max(0, Number(scene.validationSupport) || 0) * 0.04);
+    // Nearby same-emotion samples provide useful continuity evidence. Treat
+    // this as a ranking signal, not a hard gate: brief emotional moments can
+    // still be selected when they have strong visual confidence.
+    const temporalSupport = Number(scene.temporalSupport);
+    const temporalBonus = Number.isFinite(temporalSupport)
+      ? Math.max(-0.035, Math.min(0.035, (temporalSupport - 0.5) * 0.07))
+      : 0;
     const length = Math.min(clipLength, videoDuration);
     const start = Math.max(0, Math.min(Math.max(0, videoDuration - length), scene.time - length / 2));
-    return { start, duration: length, score: confidence + motionBonus + validationBonus + (supported ? 0.04 : 0) };
+    return {
+      start, duration: length,
+      score: confidence + motionBonus + validationBonus + temporalBonus + (supported ? 0.04 : 0)
+    };
   }).sort((a, b) => b.score - a.score);
   const chosen = [];
   let total = 0;

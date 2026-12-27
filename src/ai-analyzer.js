@@ -444,9 +444,18 @@ export async function analyzeScenes(file, options = {}) {
           }))
           .sort((left, right) => right.score - left.score);
         const top = ranked[0]?.category || "other";
-        const record = validationByScene.get(request.scene) || { matches: 0, count: 0, samples: [] };
-        if (top === request.scene.category) record.matches++;
+        const runnerUp = ranked[1];
+        const margin = Math.max(0, (ranked[0]?.score || 0) - (runnerUp?.score || 0));
+        const record = validationByScene.get(request.scene) || {
+          matches: 0, count: 0, samples: [], margins: [], categoryScores: {}
+        };
+        if (top === request.scene.category && margin >= 0.008) record.matches++;
         record.count++;
+        record.margins.push(margin);
+        for (const item of ranked) {
+          record.categoryScores[item.category] =
+            (record.categoryScores[item.category] || 0) + item.score;
+        }
         record.samples.push({ sample: frame.sample, time: request.time });
         validationByScene.set(request.scene, record);
       }
@@ -455,6 +464,14 @@ export async function analyzeScenes(file, options = {}) {
       const record = validationByScene.get(scene);
       if (!record || !record.count) continue;
       scene.validationSupport = record.matches / record.count;
+      scene.validationMargin = Number((
+        record.margins.reduce((sum, value) => sum + value, 0) /
+        Math.max(1, record.margins.length)
+      ).toFixed(4));
+      const validationRanking = Object.entries(record.categoryScores)
+        .map(([category, total]) => ({ category, score: total / record.count }))
+        .sort((left, right) => right.score - left.score);
+      scene.validationCategory = validationRanking[0]?.category || "other";
       if (record.samples.length >= 2) {
         // Use only nearby observations from the same verification window.
         // This measures visible pixel change, not semantic action.

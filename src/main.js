@@ -88,7 +88,9 @@ app.innerHTML = `
 
       <h2>Output Duration</h2>
       <select id="duration">
-        <option value="auto">Automatic</option>
+        <option value="auto">Automatic (up to 3 minutes)</option>
+        <option value="40">40 Seconds</option>
+        <option value="50">50 Seconds</option>
         <option value="60">1 Minute</option>
         <option value="120">2 Minutes</option>
         <option value="180">3 Minutes</option>

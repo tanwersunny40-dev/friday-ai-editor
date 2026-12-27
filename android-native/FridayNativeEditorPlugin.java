@@ -37,6 +37,7 @@ import com.google.mlkit.vision.face.FaceDetector;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 import android.app.Dialog;
@@ -130,19 +131,43 @@ public class FridayNativeEditorPlugin extends Plugin {
         }
         Uri videoUri = Uri.parse(uriText);
         getActivity().runOnUiThread(() -> {
-            ExoPlayer player = null;
+            final ExoPlayer player;
+            final Dialog dialog;
+            final boolean[] settled = new boolean[] { false };
             try {
                 player = new ExoPlayer.Builder(getContext()).build();
                 PlayerView playerView = new PlayerView(getContext());
                 playerView.setUseController(true);
                 playerView.setPlayer(player);
-                Dialog dialog = new Dialog(getActivity());
+                dialog = new Dialog(getActivity());
                 dialog.setTitle("Friday video preview");
                 dialog.setContentView(playerView);
-                ExoPlayer activePlayer = player;
                 dialog.setOnDismissListener(ignored -> {
                     playerView.setPlayer(null);
-                    activePlayer.release();
+                    if (!settled[0]) {
+                        settled[0] = true;
+                        call.reject("Video preview was closed before Android finished decoding the first frame.");
+                    }
+                    player.release();
+                });
+                player.addListener(new Player.Listener() {
+                    @Override
+                    public void onPlaybackStateChanged(int playbackState) {
+                        if (playbackState == Player.STATE_READY && !settled[0]) {
+                            settled[0] = true;
+                            call.resolve();
+                        }
+                    }
+
+                    @Override
+                    public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                        if (!settled[0]) {
+                            settled[0] = true;
+                            String detail = error.errorCodeName + ": " + error.getMessage();
+                            call.reject("Android could not decode this video: " + detail, error);
+                        }
+                        if (dialog.isShowing()) dialog.dismiss();
+                    }
                 });
                 dialog.show();
                 android.view.Window window = dialog.getWindow();
@@ -153,10 +178,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                 player.setMediaItem(MediaItem.fromUri(videoUri));
                 player.prepare();
                 player.play();
-                call.resolve();
             } catch (Exception error) {
-                if (player != null) player.release();
-                call.reject("Android native video player could not open this file: " + error.getMessage(), error);
+                if (!settled[0]) {
+                    settled[0] = true;
+                    call.reject("Android native video player could not open this file: " + error.getMessage(), error);
+                }
             }
         });
     }

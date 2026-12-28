@@ -222,8 +222,10 @@ export async function analyzeScenes(file, options = {}) {
     const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
       ? reportedMemory
       : (isAndroid ? 8 : 4);
-    const frameLimit = memory <= 2 ? 16 : memory <= 4 ? (isAndroid ? 48 : 32) : memory <= 6 ? 72 : 120;
-    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 40 : memory <= 6 ? 25 : 15;
+    // A slightly denser sample helps catch short anime action/emotion
+    // moments in long episodes. Keep conservative limits on low-memory phones.
+    const frameLimit = memory <= 2 ? 16 : memory <= 4 ? (isAndroid ? 48 : 32) : memory <= 6 ? 72 : 160;
+    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 40 : memory <= 6 ? 25 : 12;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;

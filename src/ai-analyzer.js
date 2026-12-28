@@ -291,9 +291,40 @@ export async function analyzeScenes(file, options = {}) {
       });
     }
 
-    // Convert sampled frames into rough shot intervals. A strong visual
-    // difference marks a cut; clip candidates are kept inside these intervals
-    // instead of blindly spanning across unrelated scenes.
+    // Temporal consistency pass suppresses weak one-frame false positives
+    // while retaining strong isolated moments and recovering borderline frames
+    // when both neighboring samples agree on the same category.
+    const rawCategories = results.map((item) => item.category);
+    for (let index = 0; index < results.length; index++) {
+      const item = results[index];
+      if (item.category === "other") continue;
+      const previous = rawCategories[index - 1] || "other";
+      const next = rawCategories[index + 1] || "other";
+      if (previous !== item.category && next !== item.category && item.score < 0.28) {
+        item.category = "other";
+        item.label = "other";
+        item.score = item.predictions.find((prediction) => prediction.category === "other")?.score || 0;
+        item.temporalSuppressed = true;
+      }
+    }
+    for (let index = 1; index < results.length - 1; index++) {
+      const item = results[index];
+      const previous = results[index - 1];
+      const next = results[index + 1];
+      if (previous.category === next.category && previous.category !== "other" &&
+          item.category === "other" && item.score < 0.24) {
+        const supported = item.predictions.find((prediction) => prediction.category === previous.category);
+        if (supported && supported.score >= 0.10) {
+          item.category = previous.category;
+          item.label = previous.category;
+          item.score = supported.score;
+          item.temporalRecovered = true;
+        }
+      }
+    }
+
+    // Convert temporally checked samples into rough shot intervals. A strong visual
+    // difference marks a cut; clip candidates stay inside these intervals.
     const halfStep = videoDuration / frameCount / 2;
     for (let index = 0; index < results.length; index++) {
       const item = results[index];
@@ -329,11 +360,11 @@ export async function analyzeScenes(file, options = {}) {
       }));
 
     return {
-      model: "CLIP zero-shot image classification",
+      model: "CLIP zero-shot image classification with temporal consistency filtering",
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style (up to 120 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style and temporal consistency filtering (up to 160 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -645,8 +645,20 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
         category,
         start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
-        score: Math.max(0, Math.min(1, scene.score || 0)) +
-          Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18)
+        // Prefer moments supported by nearby samples of the same style.
+        // This reduces one-frame false positives; fight scenes additionally
+        // benefit from visible motion/change between sampled frames.
+        score: (() => {
+          const index = matchingByCategory[category].indexOf(scene);
+          const nearby = matchingByCategory[category].filter((other) =>
+            other !== scene && Math.abs(other.time - scene.time) <= Math.max(12, videoDuration / 18)
+          ).length;
+          const continuity = Math.min(0.10, nearby * 0.025);
+          const motionWeight = category === "fight" ? 0.20 : 0.08;
+          return Math.max(0, Math.min(1, scene.score || 0)) +
+            continuity +
+            Math.min(0.08, Math.max(0, scene.frameDifference || 0) * motionWeight);
+        })()
       };
     }).filter((candidate) => candidate.duration >= 2.5).sort((a, b) => b.score - a.score)
   ]));

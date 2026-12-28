@@ -251,7 +251,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
                 videoEffects.add(presentation);
-                switch (style) {
+                String clipStyle = "mixed".equals(style) ? clip.optString("category", "romantic") : style;
+                switch (clipStyle) {
                     case "sad":
                         videoEffects.add(new RgbAdjustment.Builder()
                             .setRedScale(0.94f).setGreenScale(1.0f).setBlueScale(1.10f).build());

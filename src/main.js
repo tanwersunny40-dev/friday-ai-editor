@@ -643,9 +643,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     list.push(`file '${partName}'`);
   }
 
-  await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("
-") + "
-"));
+  await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\n") + "\n"));
   setStatus("Joining finished clips (fast mode)...");
   const joinArgs = ["-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
   let joinCode = await ffmpeg.exec(joinArgs);

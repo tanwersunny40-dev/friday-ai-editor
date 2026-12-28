@@ -912,16 +912,43 @@ async function exportVideo() {
     }
 
     if (state.subtitleMode !== "off") {
-      setStatus("Extracting audio for subtitle transcription...");
-      const audioExit = await ffmpeg.exec(["-i", inputName, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "friday-audio.wav"]);
+      // Decode and transcribe short audio windows instead of decoding a full
+      // 20–30 minute WAV into one AudioBuffer (which can consume >1 GB RAM).
+      setStatus("Extracting audio in 30-second subtitle chunks...");
+      const chunkSeconds = 30;
+      const audioExit = await ffmpeg.exec([
+        "-i", inputName, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+        "-f", "segment", "-segment_time", String(chunkSeconds), "-reset_timestamps", "1",
+        "friday-audio-%03d.wav"
+      ]);
       if (audioExit !== 0) throw new Error("Could not extract audio for subtitles. Check that the video contains an audio track.");
-      const wav = await ffmpeg.readFile("friday-audio.wav");
-      setStatus("Friday is transcribing speech and translating subtitles. The first model download may be large.");
+      setStatus("Friday is transcribing speech and translating subtitles in short chunks.");
       const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
-      state.subtitleChunks = await createSubtitles(wav, metadata.duration, target, (event) => {
-        if (event.stage === "translate") setStatus("Translating subtitle line " + event.current + " of " + event.total + "...");
-        else setStatus("Loading/downloading speech recognition model...");
-      });
+      const sourceSubtitleChunks = [];
+      const expectedChunks = Math.ceil(metadata.duration / chunkSeconds);
+      let foundAudioChunk = false;
+      for (let chunkIndex = 0; chunkIndex < expectedChunks; chunkIndex++) {
+        const audioName = "friday-audio-" + String(chunkIndex).padStart(3, "0") + ".wav";
+        let wav;
+        try { wav = await ffmpeg.readFile(audioName); } catch { break; }
+        if (!wav || wav.length < 128) continue;
+        foundAudioChunk = true;
+        const chunkDuration = Math.min(chunkSeconds, metadata.duration - chunkIndex * chunkSeconds);
+        const captions = await createSubtitles(wav, chunkDuration, target, (event) => {
+          if (event.stage === "translate") setStatus("Subtitle chunk " + (chunkIndex + 1) + "/" + expectedChunks + " · translating line " + event.current + "/" + event.total);
+          else setStatus("Subtitle chunk " + (chunkIndex + 1) + "/" + expectedChunks + " · loading speech model");
+        });
+        for (const caption of captions) {
+          sourceSubtitleChunks.push({
+            ...caption,
+            start: caption.start + chunkIndex * chunkSeconds,
+            end: caption.end + chunkIndex * chunkSeconds
+          });
+        }
+        try { await ffmpeg.deleteFile(audioName); } catch {}
+      }
+      if (!foundAudioChunk) throw new Error("No readable audio chunks were created. Check that the video contains an audio track.");
+      state.subtitleChunks = sourceSubtitleChunks;
       // Remap original-video caption times into the concatenated montage timeline.
       let montageOffset = 0;
       const montageSubtitles = [];

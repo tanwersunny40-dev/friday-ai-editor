@@ -143,8 +143,22 @@ public class FridayNativeEditorPlugin extends Plugin {
                     analysisRetriever.setDataSource(getContext(), Uri.parse(uriText));
                     analysisUri = uriText;
                 }
-                frame = analysisRetriever.getFrameAtTime((long) (timeSeconds * 1_000_000L), MediaMetadataRetriever.OPTION_CLOSEST);
-                if (frame == null) throw new IllegalStateException("Android could not decode a frame at " + timeSeconds + " seconds.");
+                long requestedTimeUs = (long) (timeSeconds * 1_000_000L);
+                // Some Android codecs fail to return an interpolated closest frame
+                // even though a nearby keyframe is decodable. Fall back to sync frame.
+                try {
+                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+                } catch (Exception ignored) {
+                    frame = null;
+                }
+                if (frame == null) {
+                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                }
+                if (frame == null) {
+                    long previousSyncUs = Math.max(0L, requestedTimeUs - 1_000_000L);
+                    frame = analysisRetriever.getFrameAtTime(previousSyncUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                }
+                if (frame == null) throw new IllegalStateException("Android could not decode a frame near " + timeSeconds + " seconds. This video's codec may not be supported by Android's frame decoder.");
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
                 int targetHeight = Math.max(1, Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));

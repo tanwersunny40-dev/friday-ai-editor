@@ -22,6 +22,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.ConstantSpeedProvider;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
@@ -212,6 +213,9 @@ public class FridayNativeEditorPlugin extends Plugin {
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
         String filterPreset = call.getString("filterPreset", "none");
+        float playbackSpeed = call.getFloat("speed", 1.0f);
+        if (!Float.isFinite(playbackSpeed) || playbackSpeed < 0.5f || playbackSpeed > 2.0f) playbackSpeed = 1.0f;
+        final float outputSpeed = playbackSpeed;
         float filterIntensity = Math.max(0f, Math.min(1f, call.getInt("filterIntensity", 70) / 100f));
         if (uriText == null || clipArray == null || clipArray.length() == 0) {
             call.reject("A source video and at least one selected clip are required.");
@@ -276,11 +280,14 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(endMs)
                         .build())
                     .build();
-                plainItemsForFallback.add(new EditedMediaItem.Builder(media).build());
+                plainItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new ConstantSpeedProvider(outputSpeed))
+                    .build());
                 // Last-resort compatibility path: some source audio decoders stall
                 // Media3's muxer even when video frames are available. Keep the
                 // selected picture clips and explicitly omit audio for this retry.
                 videoOnlyItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new ConstantSpeedProvider(outputSpeed))
                     .setRemoveAudio(true)
                     .build());
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
@@ -355,6 +362,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     }
                 }
                 items.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new ConstantSpeedProvider(outputSpeed))
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
             }

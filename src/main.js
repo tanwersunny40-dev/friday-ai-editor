@@ -157,6 +157,13 @@ $("nativeVideoBtn").addEventListener("click", async () => {
   if (state.busy) return;
   try {
     const picked = await NativeEditor.pickVideo();
+    if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
+    state.videoUrl = null;
+    state.video = null;
+    $("videoInput").value = "";
+    $("download").hidden = true;
+    $("subtitleDownload").hidden = true;
+    state.analysisResult = null;
     state.nativeVideoUri = picked.uri;
     state.nativeMetadata = {
       duration: picked.durationMs / 1000,
@@ -260,6 +267,11 @@ $("videoInput").addEventListener("change", (event) => {
   }
 
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
+  if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
+  state.subtitleUrl = null;
+  $("subtitleDownload").hidden = true;
+  $("download").hidden = true;
+  state.analysisResult = null;
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
@@ -778,7 +790,29 @@ async function exportVideo() {
         if (event.stage === "translate") setStatus("Translating subtitle line " + event.current + " of " + event.total + "...");
         else setStatus("Loading/downloading speech recognition model...");
       });
-      const srt = toSRT(state.subtitleChunks);
+      // Remap original-video caption times into the concatenated montage timeline.
+      let montageOffset = 0;
+      const montageSubtitles = [];
+      for (const clip of clips) {
+        const clipStart = clip.start;
+        const clipEnd = clip.start + clip.duration;
+        for (const caption of state.subtitleChunks) {
+          const overlapStart = Math.max(caption.start, clipStart);
+          const overlapEnd = Math.min(caption.end, clipEnd);
+          if (overlapEnd <= overlapStart) continue;
+          montageSubtitles.push({
+            start: montageOffset + (overlapStart - clipStart),
+            end: montageOffset + (overlapEnd - clipStart),
+            text: caption.text
+          });
+        }
+        montageOffset += clip.duration;
+      }
+      montageSubtitles.sort((a, b) => a.start - b.start);
+      if (!montageSubtitles.length) {
+        throw new Error("Speech was detected, but no subtitle lines overlapped the selected highlight clips.");
+      }
+      const srt = toSRT(montageSubtitles);
       await ffmpeg.writeFile("friday-subtitles.srt", new TextEncoder().encode(srt));
       const subtitleBlob = new Blob([srt], { type: "application/x-subrip;charset=utf-8" });
       if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
@@ -869,6 +903,7 @@ $("editBtn").addEventListener("click", exportVideo);
 window.addEventListener("beforeunload", () => {
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
   if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
+  if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
   if (state.ffmpeg) state.ffmpeg.terminate();
 });
 

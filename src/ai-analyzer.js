@@ -183,18 +183,24 @@ async function captureNativeFrame(base64) {
 export async function analyzeScenes(file, options = {}) {
   const onProgress = options.onProgress || (() => {});
   const nativeFrameProvider = options.nativeFrameProvider;
-  const video = nativeFrameProvider ? null : document.createElement("video");
-  const ownsVideo = !nativeFrameProvider;
+  // Reuse the visible preview when available. Creating a second decoder for
+  // the same large Android video often causes seek/decode failures on phones.
+  const suppliedVideo = options.videoElement;
+  const video = nativeFrameProvider ? null :
+    (suppliedVideo instanceof HTMLVideoElement ? suppliedVideo : document.createElement("video"));
+  const ownsVideo = Boolean(video && video !== suppliedVideo);
   const objectUrl = ownsVideo ? URL.createObjectURL(file) : null;
   if (video) {
     video.pause();
     video.preload = "auto";
     video.muted = true;
     video.playsInline = true;
-    video.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px;opacity:0.01;pointer-events:none;z-index:-1";
-    document.body.appendChild(video);
-    video.src = objectUrl;
-    video.load();
+    if (ownsVideo) {
+      video.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px;opacity:0.01;pointer-events:none;z-index:-1";
+      document.body.appendChild(video);
+      video.src = objectUrl;
+      video.load();
+    }
   }
 
   try {

@@ -244,6 +244,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 throw new IllegalStateException("Android could not read the source video duration.");
             }
             List<EditedMediaItem> items = new ArrayList<>();
+            List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
             for (int i = 0; i < clipArray.length(); i++) {
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
                 double requestedStart = clip.optDouble("start", -1);
@@ -265,6 +266,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(endMs)
                         .build())
                     .build();
+                plainItemsForFallback.add(new EditedMediaItem.Builder(media).build());
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
                 int outputFrameHeight = outputHeight;
                 if ("9:16".equals(aspect)) {
@@ -421,22 +423,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                         fallbackAttempt[0] = 2;
                         try {
                             output.delete();
-                            List<EditedMediaItem> plainItems = new ArrayList<>();
-                            for (int clipIndex = 0; clipIndex < clipArray.length(); clipIndex++) {
-                                org.json.JSONObject clip = clipArray.getJSONObject(clipIndex);
-                                long startMs = Math.max(0, Math.round(clip.getDouble("start") * 1000.0));
-                                long durationMs = Math.max(1000, Math.round(clip.getDouble("duration") * 1000.0));
-                                MediaItem plainMedia = new MediaItem.Builder()
-                                    .setUri(source)
-                                    .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
-                                        .setStartPositionMs(startMs)
-                                        .setEndPositionMs(startMs + durationMs)
-                                        .build())
-                                    .build();
-                                plainItems.add(new EditedMediaItem.Builder(plainMedia).build());
-                            }
+                            // Reuse the already validated/clamped clip items. The
+                            // fallback must never rebuild raw, potentially out-of-range
+                            // timestamps from the original request.
                             EditedMediaItemSequence plainSequence =
-                                new EditedMediaItemSequence.Builder(plainItems).build();
+                                new EditedMediaItemSequence.Builder(plainItemsForFallback).build();
                             Transformer fallback = new Transformer.Builder(getContext())
                                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                                 .setAudioMimeType(MimeTypes.AUDIO_AAC)

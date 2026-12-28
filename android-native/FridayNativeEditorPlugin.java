@@ -26,6 +26,7 @@ import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
 import androidx.media3.common.Effect;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.EditedMediaItem;
 import androidx.media3.transformer.EditedMediaItemSequence;
@@ -290,7 +291,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 composition = new Composition.Builder(videoSequence).build();
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
-            Transformer transformer = new Transformer.Builder(getContext()).build();
+            Transformer transformer = new Transformer.Builder(getContext())
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .build();
             if (exportCancelled) {
                 exportStarting = false;
                 exportCancelled = false;
@@ -329,7 +333,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     activeTransformer = null;
                     exportStarting = false;
                     exportCancelled = false;
-                    call.reject("Native Android export failed: " + error.getMessage(), error);
+                    call.reject("Native Android export failed (" + error.errorCodeName + "): " + describeExportError(error), error);
                 }
             });
             transformer.start(composition, output.getAbsolutePath());
@@ -339,6 +343,20 @@ public class FridayNativeEditorPlugin extends Plugin {
             exportCancelled = false;
             call.reject("Could not start native Android export: " + error.getMessage(), error);
         }
+    }
+
+    private String describeExportError(ExportException error) {
+        StringBuilder details = new StringBuilder();
+        Throwable cause = error;
+        int depth = 0;
+        while (cause != null && depth++ < 5) {
+            if (details.length() > 0) details.append(" <- ");
+            details.append(cause.getClass().getSimpleName()).append(": ");
+            String message = cause.getMessage();
+            details.append(message == null || message.isEmpty() ? "no detail" : message);
+            cause = cause.getCause();
+        }
+        return details.toString();
     }
 
     private Uri saveToMovies(File source, int height) throws Exception {

@@ -979,12 +979,12 @@ async function exportVideo() {
           const overlapEnd = Math.min(caption.end, clipEnd);
           if (overlapEnd <= overlapStart) continue;
           montageSubtitles.push({
-            start: montageOffset + (overlapStart - clipStart),
-            end: montageOffset + (overlapEnd - clipStart),
+            start: montageOffset + (overlapStart - clipStart) / (Number(state.speed) || 1),
+            end: montageOffset + (overlapEnd - clipStart) / (Number(state.speed) || 1),
             text: caption.text
           });
         }
-        montageOffset += clip.duration;
+        montageOffset += clip.duration / (Number(state.speed) || 1);
       }
       montageSubtitles.sort((a, b) => a.start - b.start);
       if (!montageSubtitles.length) {

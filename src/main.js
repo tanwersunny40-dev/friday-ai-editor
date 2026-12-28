@@ -753,7 +753,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     const args = [
       "-ss", clip.start.toFixed(3),
       "-i", inputName,
-      "-t", clip.duration.toFixed(3),
+      "-t", (clip.duration / (Number(state.speed) || 1)).toFixed(3),
       // Keep picture cuts clean. Fading every shot to/from black creates
       // repeated flashes and looks less professional than intentional cuts.
       // Audio receives short fades below to avoid clicks between segments.
@@ -763,7 +763,6 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     if (withAudio) {
       args.push("-map", "0:a:0");
       // Short audio fades prevent clicks and harsh cuts at montage boundaries.
-      const fadeOutStart = Math.max(0, clip.duration - 0.22).toFixed(3);
       const tempo = Number(state.speed) || 1;
       args.push(
         "-af",
@@ -912,7 +911,11 @@ async function exportVideo() {
       });
     }
 
-    let clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+    const playbackSpeed = Number(state.speed) || 1;
+    // Select enough source footage to produce the requested final duration
+    // after the playback-speed transform (slow motion needs more source time).
+    const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
+    let clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
     // Avoid decoding an entire long video soundtrack into RAM on Android.
     // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
     const videoFilter = getVideoFilter();

@@ -38,6 +38,8 @@ import androidx.media3.transformer.Transformer;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -227,8 +229,14 @@ public class FridayNativeEditorPlugin extends Plugin {
         if (height != 480 && height != 720) height = 720;
         final int outputHeight = height;
         final float ratio = "9:16".equals(aspect) ? 9f / 16f : 16f / 9f;
-        final Uri source = Uri.parse(uriText);
+        worker.execute(() -> {
+        File cachedSource = null;
         try {
+            // Copy SAF/cloud-provider content URIs to a seekable app-cache file.
+            // Media3 may request random access repeatedly when rendering many
+            // clipped segments; some document providers cannot reliably seek.
+            cachedSource = copySourceToCache(Uri.parse(uriText));
+            final Uri source = Uri.fromFile(cachedSource);
             // Read the source duration once and clamp every requested clip to
             // the actual media bounds. Invalid end timestamps can otherwise make
             // Media3 fail later with a generic muxer/decoder error.
@@ -475,11 +483,43 @@ public class FridayNativeEditorPlugin extends Plugin {
             });
             transformer.start(composition, output.getAbsolutePath());
         } catch (Exception error) {
+            if (cachedSource != null) cachedSource.delete();
             activeTransformer = null;
             exportStarting = false;
             exportCancelled = false;
-            call.reject("Could not start native Android export: " + error.getMessage(), error);
+            call.reject("Could not prepare/start native Android export: " + error.getMessage(), error);
         }
+        });
+    }
+
+    private File copySourceToCache(Uri source) throws Exception {
+        String suffix = ".mp4";
+        String display = displayName(source);
+        if (display != null) {
+            int dot = display.lastIndexOf('.');
+            if (dot >= 0 && dot < display.length() - 1) {
+                String candidate = display.substring(dot).toLowerCase(java.util.Locale.ROOT);
+                if (candidate.matches("\\.[a-z0-9]{1,8}")) suffix = candidate;
+            }
+        }
+        File target = new File(getContext().getCacheDir(),
+            "friday-source-" + System.currentTimeMillis() + suffix);
+        try (InputStream input = getContext().getContentResolver().openInputStream(source);
+             FileOutputStream output = new FileOutputStream(target)) {
+            if (input == null) throw new IllegalStateException("Android could not open the selected video.");
+            byte[] buffer = new byte[1024 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        } catch (Exception error) {
+            target.delete();
+            throw error;
+        }
+        if (!target.isFile() || target.length() < 1024) {
+            target.delete();
+            throw new IllegalStateException("The selected video could not be copied to local storage for reliable editing.");
+        }
+        return target;
     }
 
     private String describeExportError(ExportException error) {

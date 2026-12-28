@@ -29,7 +29,9 @@ const state = {
   outputNotice: "",
   subtitleMode: "off",
   subtitleChunks: null,
-  subtitleUrl: null
+  subtitleUrl: null,
+  filterPreset: "none",
+  filterIntensity: 70
 };
 
 app.innerHTML = `
@@ -85,7 +87,26 @@ app.innerHTML = `
     </section>
 
     <section class="panel">
-      <h2>4. Subtitles (Optional)</h2>
+      <h2>4. Professional Filters & Effects</h2>
+      <label for="filterPreset">Color Filter</label>
+      <select id="filterPreset">
+        <option value="none">Original / No Filter</option>
+        <option value="cinematic">Cinematic</option>
+        <option value="warm">Warm Golden</option>
+        <option value="cool">Cool Blue</option>
+        <option value="vintage">Vintage Film</option>
+        <option value="bw">Black & White</option>
+        <option value="vivid">Vivid Colors</option>
+        <option value="dreamy">Dreamy Soft</option>
+      </select>
+      <label for="filterIntensity">Filter Intensity <span id="filterIntensityValue">70%</span></label>
+      <input id="filterIntensity" type="range" min="0" max="100" step="5" value="70">
+      <p id="filterInfo">Choose a filter and adjust its strength. Preview updates immediately.</p>
+      <button id="resetFiltersBtn" type="button">Reset Filters</button>
+    </section>
+
+    <section class="panel">
+      <h2>5. Subtitles (Optional)</h2>
       <select id="subtitleMode">
         <option value="off">No Subtitles</option>
         <option value="hi">Hindi Subtitles</option>
@@ -95,7 +116,7 @@ app.innerHTML = `
       </select>
       <p id="subtitleInfo">Subtitles are off. Choose a language to generate translated subtitles automatically.</p>
 
-      <h2>5. Background Music (Optional)</h2>
+      <h2>6. Background Music (Optional)</h2>
       <button id="nativeMusicBtn" type="button">Select music (Android native)</button>
       <label class="upload">
         <input id="musicInput" type="file" accept="audio/*">
@@ -105,13 +126,13 @@ app.innerHTML = `
     </section>
 
     <section class="panel">
-      <h2>6. Friday AI Analysis</h2>
+      <h2>7. Friday AI Analysis</h2>
       <button id="analyzeBtn">Analyze Video</button>
       <div id="analysis">Waiting for video analysis...</div>
     </section>
 
     <section class="panel">
-      <h2>7. Automatic Editing</h2>
+      <h2>8. Automatic Editing</h2>
       <button id="editBtn">Start AI Editing</button>
       <div id="progress">Ready</div>
       <progress id="progressBar" value="0" max="100"></progress>
@@ -322,6 +343,21 @@ $("duration").addEventListener("change", (event) => {
 $("quality").addEventListener("change", (event) => {
   state.quality = event.target.value;
 });
+$("filterPreset").addEventListener("change", (event) => {
+  state.filterPreset = event.target.value;
+  updateFilterPreview();
+});
+$("filterIntensity").addEventListener("input", (event) => {
+  state.filterIntensity = Number(event.target.value);
+  updateFilterPreview();
+});
+$("resetFiltersBtn").addEventListener("click", () => {
+  state.filterPreset = "none";
+  state.filterIntensity = 70;
+  $("filterPreset").value = "none";
+  $("filterIntensity").value = "70";
+  updateFilterPreview();
+});
 
 async function loadFFmpeg() {
   if (state.ffmpeg?.loaded) return state.ffmpeg;
@@ -441,30 +477,50 @@ function getStyleFilter() {
   }
 }
 
+function getProfessionalFilter() {
+  const amount = Math.max(0, Math.min(1, state.filterIntensity / 100));
+  const mix = (value) => (1 + (value - 1) * amount).toFixed(3);
+  switch (state.filterPreset) {
+    case "cinematic": return `eq=saturation=${mix(0.82)}:contrast=${mix(1.22)}:brightness=${(0.012 * amount).toFixed(3)},colorbalance=rs=${(-0.035 * amount).toFixed(3)}:bs=${(0.045 * amount).toFixed(3)}`;
+    case "warm": return `colorbalance=rs=${(0.10 * amount).toFixed(3)}:gs=${(0.025 * amount).toFixed(3)}:bs=${(-0.09 * amount).toFixed(3)},eq=saturation=${mix(1.16)}`;
+    case "cool": return `colorbalance=rs=${(-0.08 * amount).toFixed(3)}:gs=${(0.01 * amount).toFixed(3)}:bs=${(0.11 * amount).toFixed(3)},eq=saturation=${mix(1.04)}`;
+    case "vintage": return `colorbalance=rs=${(0.08 * amount).toFixed(3)}:gs=${(0.025 * amount).toFixed(3)}:bs=${(-0.08 * amount).toFixed(3)},eq=saturation=${mix(0.72)}:contrast=${mix(0.94)},vignette=PI/5`;
+    case "bw": return `hue=s=0,eq=contrast=${mix(1.12)}`;
+    case "vivid": return `eq=saturation=${mix(1.55)}:contrast=${mix(1.12)}`;
+    case "dreamy": return `eq=saturation=${mix(1.12)}:brightness=${(0.035 * amount).toFixed(3)}:contrast=${mix(0.91)},gblur=sigma=${(0.35 * amount).toFixed(2)}`;
+    default: return "null";
+  }
+}
+
 function getVideoFilter() {
   const height = Number(state.quality);
   const aspect = state.aspect;
+  let crop = aspect === "9:16"
+    ? "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+    : "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720";
+  if (height === 480) crop = aspect === "9:16"
+    ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
+    : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
+  return [crop, getStyleFilter(), getProfessionalFilter()].filter((item) => item && item !== "null").join(",");
+}
 
-  let crop;
-
-  if (aspect === "9:16") {
-    crop =
-      "scale=720:1280:force_original_aspect_ratio=increase," +
-      "crop=720:1280";
-  } else {
-    crop =
-      "scale=1280:720:force_original_aspect_ratio=increase," +
-      "crop=1280:720";
-  }
-
-  if (height === 480) {
-    crop =
-      aspect === "9:16"
-        ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
-        : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
-  }
-
-  return `${crop},${getStyleFilter()}`;
+function updateFilterPreview() {
+  const intensity = state.filterIntensity / 100;
+  const map = {
+    none: "",
+    cinematic: `saturate(${1 - 0.18 * intensity}) contrast(${1 + 0.18 * intensity})`,
+    warm: `sepia(${0.22 * intensity}) saturate(${1 + 0.12 * intensity})`,
+    cool: `hue-rotate(${-10 * intensity}deg) saturate(1.05)`,
+    vintage: `sepia(${0.45 * intensity}) saturate(${1 - 0.25 * intensity}) contrast(0.95)`,
+    bw: "grayscale(1)",
+    vivid: `saturate(${1 + 0.65 * intensity}) contrast(1.08)`,
+    dreamy: `saturate(1.1) brightness(${1 + 0.04 * intensity}) blur(${0.35 * intensity}px)`
+  };
+  $("preview").style.filter = map[state.filterPreset] || "";
+  $("filterIntensityValue").textContent = state.filterIntensity + "%";
+  $("filterInfo").textContent = state.filterPreset === "none"
+    ? "Original colors selected. No creative color filter will be applied."
+    : state.filterPreset + " filter preview at " + state.filterIntensity + "% intensity.";
 }
 
 async function analyzeVideo() {
@@ -763,6 +819,8 @@ async function exportVideo() {
         height: Number(state.quality),
         aspect: state.aspect,
         style: state.style,
+        filterPreset: state.filterPreset,
+        filterIntensity: state.filterIntensity,
         musicUri: state.nativeMusicUri || undefined
       }); } finally { clearInterval(pollTimer); $("cancelExportBtn").hidden = true; $("cancelExportBtn").disabled = false; }
       setProgress(100);

@@ -168,7 +168,6 @@ $("nativeMusicBtn").addEventListener("click", async () => {
     state.nativeMusicUri = picked.uri;
     state.music = null;
     if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
-  if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
     state.musicUrl = null;
     $("musicInfo").textContent = picked.name + " | Android native audio track";
   } catch (error) {
@@ -193,8 +192,6 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       height: picked.height
     };
     state.video = null;
-    if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
-    state.videoUrl = null;
     $("preview").removeAttribute("src");
     $("preview").load();
     $("videoInfo").textContent = picked.name + " | " +

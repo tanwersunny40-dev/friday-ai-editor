@@ -58,6 +58,7 @@ app.innerHTML = `
         <option value="sad">Sad Emotional</option>
         <option value="fight">Anime Fight</option>
         <option value="comedy">Comedy</option>
+        <option value="mixed">Mixed Emotions (Romantic + Sad + Comedy)</option>
       </select>
     </section>
 
@@ -546,52 +547,84 @@ async function writeInput(ffmpeg, file, name) {
 
 function chooseStyleClips(result, targetDuration, videoDuration) {
   const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
-  const matching = allScenes.filter((scene) => scene.category === state.style);
-  if (!matching.length) {
-    const best = (result.ranking || []).slice(0, 2).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${state.style} moments were detected. The visual scan's strongest styles were ${best || "unclear"}. Analyze again or choose a shorter duration.`);
+  const categories = state.style === "mixed"
+    ? ["romantic", "sad", "comedy"]
+    : [state.style];
+  const matchingByCategory = Object.fromEntries(
+    categories.map((category) => [
+      category,
+      allScenes.filter((scene) => scene.category === category)
+    ])
+  );
+  const availableCategories = categories.filter((category) => matchingByCategory[category].length);
+  if (!availableCategories.length) {
+    const best = (result.ranking || []).slice(0, 3).map((item) => item.category).join(" / ");
+    throw new Error(`No clear ${state.style === "mixed" ? "romantic, sad or comedy" : state.style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
   }
 
-  // Give each distinct detected moment a little more usable context, while limiting each excerpt to avoid excessive repetition.
-  // The old short clip cap could make a longer montage impossible even
-  // when several well-separated matching moments had been found.
-  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, matching.length)));
-  const candidates = matching.map((scene) => {
-    const motionBonus = Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18);
-    const confidence = Math.max(0, Math.min(1, scene.score || 0));
-    const proposedStart = scene.time - clipLength / 2;
-    return {
-      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), proposedStart)),
-      score: confidence + motionBonus
-    };
-  }).sort((a, b) => b.score - a.score);
+  const allMatching = availableCategories.flatMap((category) =>
+    matchingByCategory[category].map((scene) => ({ ...scene, selectedCategory: category }))
+  );
+  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, allMatching.length)));
+  const candidatesByCategory = Object.fromEntries(availableCategories.map((category) => [
+    category,
+    matchingByCategory[category].map((scene) => ({
+      category,
+      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), scene.time - clipLength / 2)),
+      score: Math.max(0, Math.min(1, scene.score || 0)) +
+        Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18)
+    })).sort((a, b) => b.score - a.score)
+  ]));
 
   const chosen = [];
   let total = 0;
-  for (const item of candidates) {
-    if (total >= targetDuration) break;
-    const length = Math.min(clipLength, targetDuration - total, videoDuration - item.start);
-    const end = item.start + length;
-    // Keep genuinely separate moments, but don't discard clips just because
-    // they are close together; a small 0.25s guard is enough to avoid repeats.
-    const overlaps = chosen.some((clip) =>
-      item.start < clip.start + clip.duration + 0.25 &&
-      end > clip.start - 0.25
-    );
-    if (overlaps || length < 1.5) continue;
-    chosen.push({ start: item.start, duration: length });
-    total += length;
+  const selectedCounts = Object.fromEntries(categories.map((category) => [category, 0]));
+  const cursor = Object.fromEntries(categories.map((category) => [category, 0]));
+  // Mixed mode cycles through romantic, sad and comedy candidates so one
+  // high-scoring category cannot consume the entire requested duration.
+  let madeProgress = true;
+  while (total < targetDuration && madeProgress) {
+    madeProgress = false;
+    for (const category of categories) {
+      const candidates = candidatesByCategory[category] || [];
+      let candidate = null;
+      while (cursor[category] < candidates.length) {
+        const next = candidates[cursor[category]++];
+        const length = Math.min(clipLength, targetDuration - total, videoDuration - next.start);
+        const end = next.start + length;
+        const overlaps = chosen.some((clip) =>
+          next.start < clip.start + clip.duration + 0.25 &&
+          end > clip.start - 0.25
+        );
+        if (!overlaps && length >= 1.5) {
+          candidate = { start: next.start, duration: length, category };
+          break;
+        }
+      }
+      if (!candidate) continue;
+      chosen.push(candidate);
+      selectedCounts[category]++;
+      total += candidate.duration;
+      madeProgress = true;
+      if (total >= targetDuration) break;
+    }
   }
 
-  if (!chosen.length) throw new Error("The AI could not find enough usable moments for this style.");
-  // Never fill missing time with unrelated styles. If some usable footage
-  // exists, export an honest shorter montage rather than failing the edit.
-  if (total < 5) {
-    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${state.style} footage. There is not enough material for a reliable montage. Try another style or video.`);
+  if (!chosen.length || total < 5) {
+    const label = state.style === "mixed" ? "mixed romantic/sad/comedy" : state.style;
+    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${label} footage. Try another video or a shorter duration.`);
   }
-  state.outputNotice = total < targetDuration * 0.85
-    ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`
-    : "";
+  const missing = categories.filter((category) => !selectedCounts[category]);
+  if (state.style === "mixed") {
+    const found = categories.filter((category) => selectedCounts[category]).join(", ");
+    state.outputNotice = missing.length
+      ? `Mixed edit used: ${found}. No reliable ${missing.join(", ")} moments were detected, so Friday did not invent or add unrelated clips.`
+      : `Mixed edit: ${selectedCounts.romantic} romantic + ${selectedCounts.sad} sad + ${selectedCounts.comedy} comedy clips.`;
+  } else {
+    state.outputNotice = total < targetDuration * 0.85
+      ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`
+      : "";
+  }
   return chosen.sort((a, b) => a.start - b.start);
 }
 

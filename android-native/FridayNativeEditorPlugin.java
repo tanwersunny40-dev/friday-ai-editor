@@ -245,6 +245,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             List<EditedMediaItem> items = new ArrayList<>();
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
+            List<EditedMediaItem> videoOnlyItemsForFallback = new ArrayList<>();
             for (int i = 0; i < clipArray.length(); i++) {
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
                 double requestedStart = clip.optDouble("start", -1);
@@ -267,6 +268,12 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .build())
                     .build();
                 plainItemsForFallback.add(new EditedMediaItem.Builder(media).build());
+                // Last-resort compatibility path: some source audio decoders stall
+                // Media3's muxer even when video frames are available. Keep the
+                // selected picture clips and explicitly omit audio for this retry.
+                videoOnlyItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setRemoveAudio(true)
+                    .build());
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
                 int outputFrameHeight = outputHeight;
                 if ("9:16".equals(aspect)) {
@@ -366,8 +373,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .build();
             final boolean hasOptionalMusic = musicUriText != null && !musicUriText.isEmpty();
-            // Retry ladder: first remove optional music (most common muxer conflict),
-            // then remove visual effects while retaining the selected clips and source audio.
+            // Retry ladder: remove optional music, then visual effects, then
+            // source audio if its decoder is preventing muxer output. The final
+            // retry may produce a silent video; report that to the UI on success.
             final int[] fallbackAttempt = { 0 };
             if (exportCancelled) {
                 exportStarting = false;
@@ -388,6 +396,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                             result.put("uri", saved.toString());
                             result.put("durationMs", exportResult.durationMs);
                             result.put("fileName", "Friday-Edited-" + System.currentTimeMillis() + ".mp4");
+                            if (fallbackAttempt[0] >= 3) {
+                                result.put("warning", "The source audio track stalled Android encoding. Friday exported the selected video clips without audio.");
+                            }
                             call.resolve(result);
                         } catch (Exception error) {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);
@@ -423,9 +434,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         fallbackAttempt[0] = 2;
                         try {
                             output.delete();
-                            // Reuse the already validated/clamped clip items. The
-                            // fallback must never rebuild raw, potentially out-of-range
-                            // timestamps from the original request.
+                            // Reuse validated clip ranges and remove visual effects.
                             EditedMediaItemSequence plainSequence =
                                 new EditedMediaItemSequence.Builder(plainItemsForFallback).build();
                             Transformer fallback = new Transformer.Builder(getContext())
@@ -435,6 +444,23 @@ public class FridayNativeEditorPlugin extends Plugin {
                             activeTransformer = fallback;
                             fallback.addListener(this);
                             fallback.start(new Composition.Builder(plainSequence).build(), output.getAbsolutePath());
+                            return;
+                        } catch (Exception retryError) {
+                            error.addSuppressed(retryError);
+                        }
+                    }
+                    if (fallbackAttempt[0] <= 2 && !exportCancelled) {
+                        fallbackAttempt[0] = 3;
+                        try {
+                            output.delete();
+                            EditedMediaItemSequence videoOnlySequence =
+                                new EditedMediaItemSequence.Builder(videoOnlyItemsForFallback).build();
+                            Transformer videoOnlyFallback = new Transformer.Builder(getContext())
+                                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                .build();
+                            activeTransformer = videoOnlyFallback;
+                            videoOnlyFallback.addListener(this);
+                            videoOnlyFallback.start(new Composition.Builder(videoOnlySequence).build(), output.getAbsolutePath());
                             return;
                         } catch (Exception retryError) {
                             error.addSuppressed(retryError);

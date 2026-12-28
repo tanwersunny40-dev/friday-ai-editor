@@ -836,11 +836,13 @@ async function exportVideo() {
         musicUri: state.nativeMusicUri || undefined
       }); } finally { clearInterval(pollTimer); $("cancelExportBtn").hidden = true; $("cancelExportBtn").disabled = false; }
       setProgress(100);
+      const nativeWarning = saved.warning ? " " + saved.warning : "";
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
-        "Native export complete. Saved in Movies/Friday on your phone.");
+        "Native export complete. Saved in Movies/Friday on your phone." + nativeWarning);
       $("analysis").textContent = "Saved video: " + saved.fileName +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
-        " | Location: Movies/Friday. Original audio is retained when present.";
+        " | Location: Movies/Friday." +
+        (saved.warning ? " Warning: " + saved.warning : " Original audio is retained when present.");
       return;
     }
 
@@ -980,9 +982,10 @@ async function exportVideo() {
       error?.toString?.() ||
       "Unknown FFmpeg/browser error. Check internet, memory and browser compatibility.";
     setStatus("Export failed: " + detail);
-    $("analysis").textContent =
-      "Export error details: " + detail +
-      ". If this mentions SharedArrayBuffer, cross-origin isolation is required. If it mentions worker/core, the FFmpeg engine failed to load.";
+    $("analysis").textContent = "Export error details: " + detail +
+      (state.nativeVideoUri
+        ? ". This export used Android Media3. SharedArrayBuffer and FFmpeg worker messages do not diagnose this native export failure."
+        : ". If this mentions SharedArrayBuffer, the browser needs cross-origin isolation. If it mentions worker/core, check the bundled FFmpeg engine.");
   } finally {
     if (state.ffmpeg?.loaded) {
       const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4", "friday-audio.wav", "friday-subtitles.srt", "friday-subtitled.mp4"];

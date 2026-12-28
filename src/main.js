@@ -458,8 +458,8 @@ function getTargetDuration(videoDuration) {
   return Math.min(videoDuration, Number(state.duration));
 }
 
-function getStyleFilter() {
-  switch (state.style) {
+function getStyleFilter(style = state.style) {
+  switch (style) {
     case "romantic":
       return "eq=saturation=1.18:brightness=0.025:contrast=1.04";
 
@@ -492,7 +492,7 @@ function getProfessionalFilter() {
   }
 }
 
-function getVideoFilter() {
+function getVideoFilter(style = state.style) {
   const height = Number(state.quality);
   const aspect = state.aspect;
   let crop = aspect === "9:16"
@@ -501,7 +501,7 @@ function getVideoFilter() {
   if (height === 480) crop = aspect === "9:16"
     ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
-  return [crop, getStyleFilter(), getProfessionalFilter()].filter((item) => item && item !== "null").join(",");
+  return [crop, getStyleFilter(style), getProfessionalFilter()].filter((item) => item && item !== "null").join(",");
 }
 
 function updateFilterPreview() {
@@ -702,11 +702,14 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
   for (let index = 0; index < clips.length; index++) {
     const clip = clips[index];
     const partName = `friday-part-${index}.mp4`;
+    const clipFilter = state.style === "mixed"
+      ? getVideoFilter(clip.category || "romantic")
+      : videoFilter;
     const args = [
       "-ss", clip.start.toFixed(3),
       "-i", inputName,
       "-t", clip.duration.toFixed(3),
-      "-vf", videoFilter + ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, clip.duration - 0.18).toFixed(3) + ":d=0.18",
+      "-vf", clipFilter + ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, clip.duration - 0.18).toFixed(3) + ":d=0.18",
       "-map", "0:v:0"
     ];
     if (withAudio) {

@@ -618,10 +618,25 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   const allMatching = availableCategories.flatMap((category) =>
     matchingByCategory[category].map((scene) => ({ ...scene, selectedCategory: category }))
   );
-  const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, allMatching.length)));
+
+  // Give each editing style its own shot rhythm instead of using long,
+  // identical 6–16 second cuts for every genre. Fight edits need quicker
+  // pacing; emotional/romantic edits need more time for a moment to land.
+  const shotLengthFor = (category) => {
+    const suggested = {
+      fight: 3.8,
+      comedy: 4.8,
+      sad: 7.2,
+      romantic: 7.8
+    }[category] || 6;
+    const footageBudget = targetDuration / Math.max(4, allMatching.length);
+    return Math.max(2.8, Math.min(suggested, footageBudget, 10));
+  };
+
   const candidatesByCategory = Object.fromEntries(availableCategories.map((category) => [
     category,
     matchingByCategory[category].map((scene) => {
+      const clipLength = shotLengthFor(category);
       const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
       const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
       const available = Math.max(0, segmentEnd - segmentStart);

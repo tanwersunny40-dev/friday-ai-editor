@@ -337,7 +337,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .build();
             final boolean hasOptionalMusic = musicUriText != null && !musicUriText.isEmpty();
-            final boolean[] retriedWithoutMusic = { false };
+            // Retry ladder: first remove optional music (most common muxer conflict),
+            // then remove visual effects while retaining the selected clips and source audio.
+            final int[] fallbackAttempt = { 0 };
             if (exportCancelled) {
                 exportStarting = false;
                 exportCancelled = false;
@@ -372,8 +374,8 @@ public class FridayNativeEditorPlugin extends Plugin {
 
                 @Override
                 public void onError(Composition failedComposition, ExportResult exportResult, ExportException error) {
-                    if (hasOptionalMusic && !retriedWithoutMusic[0] && !exportCancelled) {
-                        retriedWithoutMusic[0] = true;
+                    if (hasOptionalMusic && fallbackAttempt[0] == 0 && !exportCancelled) {
+                        fallbackAttempt[0] = 1;
                         try {
                             output.delete();
                             Transformer fallback = new Transformer.Builder(getContext())
@@ -383,6 +385,38 @@ public class FridayNativeEditorPlugin extends Plugin {
                             activeTransformer = fallback;
                             fallback.addListener(this);
                             fallback.start(new Composition.Builder(videoSequence).build(), output.getAbsolutePath());
+                            return;
+                        } catch (Exception retryError) {
+                            error.addSuppressed(retryError);
+                        }
+                    }
+                    if (fallbackAttempt[0] <= 1 && !exportCancelled) {
+                        fallbackAttempt[0] = 2;
+                        try {
+                            output.delete();
+                            List<EditedMediaItem> plainItems = new ArrayList<>();
+                            for (int clipIndex = 0; clipIndex < clipArray.length(); clipIndex++) {
+                                org.json.JSONObject clip = clipArray.getJSONObject(clipIndex);
+                                long startMs = Math.max(0, Math.round(clip.getDouble("start") * 1000.0));
+                                long durationMs = Math.max(1000, Math.round(clip.getDouble("duration") * 1000.0));
+                                MediaItem plainMedia = new MediaItem.Builder()
+                                    .setUri(source)
+                                    .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
+                                        .setStartPositionMs(startMs)
+                                        .setEndPositionMs(startMs + durationMs)
+                                        .build())
+                                    .build();
+                                plainItems.add(new EditedMediaItem.Builder(plainMedia).build());
+                            }
+                            EditedMediaItemSequence plainSequence =
+                                new EditedMediaItemSequence.Builder(plainItems).build();
+                            Transformer fallback = new Transformer.Builder(getContext())
+                                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                .build();
+                            activeTransformer = fallback;
+                            fallback.addListener(this);
+                            fallback.start(new Composition.Builder(plainSequence).build(), output.getAbsolutePath());
                             return;
                         } catch (Exception retryError) {
                             error.addSuppressed(retryError);

@@ -209,6 +209,8 @@ public class FridayNativeEditorPlugin extends Plugin {
         String aspect = call.getString("aspect", "16:9");
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
+        String filterPreset = call.getString("filterPreset", "none");
+        float filterIntensity = Math.max(0f, Math.min(1f, call.getInt("filterIntensity", 70) / 100f));
         if (uriText == null || clipArray == null || clipArray.length() == 0) {
             call.reject("A source video and at least one selected clip are required.");
             return;
@@ -270,6 +272,44 @@ public class FridayNativeEditorPlugin extends Plugin {
                         videoEffects.add(new RgbAdjustment.Builder()
                             .setRedScale(1.04f).setGreenScale(1.0f).setBlueScale(1.06f).build());
                         break;
+                }
+                if (filterIntensity > 0f) {
+                    switch (filterPreset) {
+                        case "cinematic":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1f - 0.035f * filterIntensity)
+                                .setGreenScale(1f)
+                                .setBlueScale(1f + 0.045f * filterIntensity).build());
+                            videoEffects.add(new Contrast(0.22f * filterIntensity));
+                            break;
+                        case "warm":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1f + 0.10f * filterIntensity)
+                                .setGreenScale(1f + 0.025f * filterIntensity)
+                                .setBlueScale(1f - 0.09f * filterIntensity).build());
+                            break;
+                        case "cool":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1f - 0.08f * filterIntensity)
+                                .setGreenScale(1f)
+                                .setBlueScale(1f + 0.11f * filterIntensity).build());
+                            break;
+                        case "vintage":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1f + 0.08f * filterIntensity)
+                                .setGreenScale(1f + 0.025f * filterIntensity)
+                                .setBlueScale(1f - 0.08f * filterIntensity).build());
+                            videoEffects.add(new Contrast(-0.06f * filterIntensity));
+                            break;
+                        case "vivid":
+                            videoEffects.add(new Contrast(0.16f * filterIntensity));
+                            break;
+                        case "dreamy":
+                            videoEffects.add(new Contrast(-0.09f * filterIntensity));
+                            break;
+                        default:
+                            break;
+                    }
                 }
                 items.add(new EditedMediaItem.Builder(media)
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))

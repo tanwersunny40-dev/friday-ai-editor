@@ -22,6 +22,7 @@ const state = {
   aspect: "16:9",
   duration: "auto",
   quality: "720",
+  speed: "1",
   ffmpeg: null,
   busy: false,
   analysisResult: null,
@@ -77,6 +78,14 @@ app.innerHTML = `
         <option value="60">1 Minute</option>
         <option value="120">2 Minutes</option>
         <option value="180">3 Minutes</option>
+      </select>
+
+      <h2>Playback Speed</h2>
+      <select id="speed">
+        <option value="0.75">Slow Motion (0.75x)</option>
+        <option value="1" selected>Normal (1x)</option>
+        <option value="1.25">Fast (1.25x)</option>
+        <option value="1.5">Fast (1.5x)</option>
       </select>
 
       <h2>Export Quality</h2>
@@ -339,6 +348,9 @@ $("duration").addEventListener("change", (event) => {
 
 $("quality").addEventListener("change", (event) => {
   state.quality = event.target.value;
+});
+$("speed").addEventListener("change", (event) => {
+  state.speed = event.target.value;
 });
 $("filterPreset").addEventListener("change", (event) => {
   state.filterPreset = event.target.value;
@@ -745,16 +757,17 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       // Keep picture cuts clean. Fading every shot to/from black creates
       // repeated flashes and looks less professional than intentional cuts.
       // Audio receives short fades below to avoid clicks between segments.
-      "-vf", clipFilter,
+      "-vf", [clipFilter, Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : ""].filter(Boolean).join(","),
       "-map", "0:v:0"
     ];
     if (withAudio) {
       args.push("-map", "0:a:0");
       // Short audio fades prevent clicks and harsh cuts at montage boundaries.
       const fadeOutStart = Math.max(0, clip.duration - 0.22).toFixed(3);
+      const tempo = Number(state.speed) || 1;
       args.push(
         "-af",
-        `afade=t=in:st=0:d=0.18,afade=t=out:st=${fadeOutStart}:d=0.18`
+        `atempo=${tempo},afade=t=in:st=0:d=0.18,afade=t=out:st=${Math.max(0, clip.duration / tempo - 0.22).toFixed(3)}:d=0.18`
       );
     }
     args.push(
@@ -862,6 +875,7 @@ async function exportVideo() {
         style: state.style,
         filterPreset: state.filterPreset,
         filterIntensity: state.filterIntensity,
+        speed: Number(state.speed),
         musicUri: state.nativeMusicUri || undefined
       }); } finally { clearInterval(pollTimer); $("cancelExportBtn").hidden = true; $("cancelExportBtn").disabled = false; }
       setProgress(100);

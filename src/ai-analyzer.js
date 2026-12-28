@@ -215,8 +215,13 @@ export async function analyzeScenes(file, options = {}) {
     // Adaptive sampling: classify one frame at a time and cap the work
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
-    const memory = Number(navigator.deviceMemory) || 4;
+    const reportedMemory = Number(navigator.deviceMemory);
     const isAndroid = /Android/i.test(navigator.userAgent);
+    // Android WebView may not expose deviceMemory. Avoid silently using
+    // the low sampling tier when the value is absent on a capable phone.
+    const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
+      ? reportedMemory
+      : (isAndroid ? 8 : 4);
     const frameLimit = memory <= 2 ? 16 : memory <= 4 ? (isAndroid ? 48 : 32) : memory <= 6 ? 72 : 120;
     const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 40 : memory <= 6 ? 25 : 15;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
@@ -260,8 +265,10 @@ export async function analyzeScenes(file, options = {}) {
       // Require a useful share of the combined visual score and a clear
       // lead over neutral footage; ambiguous frames remain unclassified.
       // These are similarity-score aggregates, not calibrated probabilities.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.24 &&
-        bestStyle[1] > otherScore + 0.04 ? bestStyle[0] : "other";
+      // A fixed 0.24 floor rejected many valid frames. Use a lower
+      // floor plus a relative lead over neutral descriptions instead.
+      const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
+        bestStyle[1] > otherScore + 0.015 ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
       const topPredictions = [...categoryScores.entries()]
         .sort((a, b) => b[1] - a[1])

@@ -22,7 +22,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import androidx.media3.common.MediaItem;
-import androidx.media3.common.audio.ConstantSpeedProvider;
+import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
@@ -281,7 +281,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .build())
                     .build();
                 plainItemsForFallback.add(new EditedMediaItem.Builder(media)
-                    .setSpeed(new ConstantSpeedProvider(outputSpeed))
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
                     .build());
                 // Last-resort compatibility path: some source audio decoders stall
                 // Media3's muxer even when video frames are available. Keep the

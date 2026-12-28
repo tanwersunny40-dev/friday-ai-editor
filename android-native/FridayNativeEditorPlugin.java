@@ -236,7 +236,8 @@ public class FridayNativeEditorPlugin extends Plugin {
             // Media3 may request random access repeatedly when rendering many
             // clipped segments; some document providers cannot reliably seek.
             cachedSource = copySourceToCache(Uri.parse(uriText));
-            final Uri source = Uri.fromFile(cachedSource);
+            final File sourceCache = cachedSource;
+            final Uri source = Uri.fromFile(sourceCache);
             // Read the source duration once and clamp every requested clip to
             // the actual media bounds. Invalid end timestamps can otherwise make
             // Media3 fail later with a generic muxer/decoder error.
@@ -389,6 +390,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 exportStarting = false;
                 exportCancelled = false;
                 output.delete();
+                sourceCache.delete();
                 call.reject("Android export was cancelled before rendering started.");
                 return;
             }
@@ -412,6 +414,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                             call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);
                         } finally {
                             output.delete();
+                            sourceCache.delete();
                             activeTransformer = null;
                             exportStarting = false;
                             exportCancelled = false;
@@ -475,6 +478,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         }
                     }
                     output.delete();
+                    sourceCache.delete();
                     activeTransformer = null;
                     exportStarting = false;
                     exportCancelled = false;

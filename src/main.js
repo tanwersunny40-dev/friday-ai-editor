@@ -645,19 +645,21 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
         category,
         start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
-        // Prefer moments supported by nearby samples of the same style.
-        // This reduces one-frame false positives; fight scenes additionally
-        // benefit from visible motion/change between sampled frames.
+        // Score local category continuity, visual confidence and motion.
+        // Strong shot boundaries are penalized so a chosen clip is less likely
+        // to straddle a cut; fight clips still receive a modest motion bonus.
         score: (() => {
           const index = matchingByCategory[category].indexOf(scene);
           const nearby = matchingByCategory[category].filter((other) =>
-            other !== scene && Math.abs(other.time - scene.time) <= Math.max(12, videoDuration / 18)
+            other !== scene && Math.abs(other.time - scene.time) <= Math.max(10, videoDuration / 24)
           ).length;
-          const continuity = Math.min(0.10, nearby * 0.025);
-          const motionWeight = category === "fight" ? 0.20 : 0.08;
+          const continuity = Math.min(0.12, nearby * 0.03);
+          const motionWeight = category === "fight" ? 0.18 : 0.05;
+          const cutPenalty = scene.sceneChange ? 0.08 : 0;
           return Math.max(0, Math.min(1, scene.score || 0)) +
             continuity +
-            Math.min(0.08, Math.max(0, scene.frameDifference || 0) * motionWeight);
+            Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight) -
+            cutPenalty;
         })()
       };
     }).filter((candidate) => candidate.duration >= 2.5).sort((a, b) => b.score - a.score)

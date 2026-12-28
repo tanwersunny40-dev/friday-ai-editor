@@ -295,6 +295,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .build();
+            final boolean hasOptionalMusic = musicUriText != null && !musicUriText.isEmpty();
+            final boolean[] retriedWithoutMusic = { false };
             if (exportCancelled) {
                 exportStarting = false;
                 exportCancelled = false;
@@ -328,7 +330,23 @@ public class FridayNativeEditorPlugin extends Plugin {
                 }
 
                 @Override
-                public void onError(Composition ignored, ExportResult exportResult, ExportException error) {
+                public void onError(Composition failedComposition, ExportResult exportResult, ExportException error) {
+                    if (hasOptionalMusic && !retriedWithoutMusic[0] && !exportCancelled) {
+                        retriedWithoutMusic[0] = true;
+                        try {
+                            output.delete();
+                            Transformer fallback = new Transformer.Builder(getContext())
+                                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                .build();
+                            activeTransformer = fallback;
+                            fallback.addListener(this);
+                            fallback.start(new Composition.Builder(videoSequence).build(), output.getAbsolutePath());
+                            return;
+                        } catch (Exception retryError) {
+                            error.addSuppressed(retryError);
+                        }
+                    }
                     output.delete();
                     activeTransformer = null;
                     exportStarting = false;

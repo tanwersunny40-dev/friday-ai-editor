@@ -435,6 +435,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                             Transformer fallback = new Transformer.Builder(getContext())
                                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                // Keep the same muxer-stall tolerance on every retry.
+                                .setMaxDelayBetweenMuxerSamplesMs(30_000)
                                 .build();
                             activeTransformer = fallback;
                             fallback.addListener(this);
@@ -471,6 +473,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 new EditedMediaItemSequence.Builder(videoOnlyItemsForFallback).build();
                             Transformer videoOnlyFallback = new Transformer.Builder(getContext())
                                 .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                // Keep the same muxer-stall tolerance on the silent fallback.
+                                .setMaxDelayBetweenMuxerSamplesMs(30_000)
                                 .build();
                             activeTransformer = videoOnlyFallback;
                             videoOnlyFallback.addListener(this);

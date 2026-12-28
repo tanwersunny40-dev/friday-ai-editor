@@ -848,7 +848,9 @@ async function exportVideo() {
           }
         });
       }
-      const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
+      const playbackSpeed = Number(state.speed) || 1;
+      const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
+      const clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
       setStatus("Android Media3 is starting export...");
       $("cancelExportBtn").hidden = false;
       $("cancelExportBtn").disabled = false;

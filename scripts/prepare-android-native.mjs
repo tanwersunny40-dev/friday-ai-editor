@@ -7,7 +7,7 @@ let gradle = readFileSync(gradlePath, "utf8");
 if (!gradle.includes("androidx.media3:media3-transformer")) {
   const marker = /dependencies\s*\{/;
   if (!marker.test(gradle)) throw new Error("Could not find app dependencies block in android/app/build.gradle");
-  gradle = gradle.replace(marker, (match) => match + '\n    implementation "androidx.media3:media3-transformer:1.5.1"\n    implementation "androidx.media3:media3-effect:1.5.1"');
+  gradle = gradle.replace(marker, (match) => match + '\n    implementation "androidx.media3:media3-transformer:1.9.0"\n    implementation "androidx.media3:media3-effect:1.9.0"');
   writeFileSync(gradlePath, gradle);
 }
 

@@ -615,10 +615,30 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   const categories = state.style === "mixed"
     ? ["romantic", "sad", "comedy"]
     : [state.style];
+  // Prefer the analyzer's final label, but retain a narrowly gated
+  // prediction fallback for borderline frames. This prevents a style from
+  // failing merely because its top score narrowly missed the global label
+  // threshold, while still requiring that the requested style is the
+  // strongest non-neutral visual match for that frame.
   const matchingByCategory = Object.fromEntries(
     categories.map((category) => [
       category,
-      allScenes.filter((scene) => scene.category === category)
+      allScenes.filter((scene) => {
+        if (scene.category === category) return true;
+        const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
+        const requested = predictions.find((item) => item.category === category);
+        if (!requested || Number(requested.score) < 0.12) return false;
+        const strongestStyle = predictions
+          .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item.category))
+          .sort((a, b) => Number(b.score) - Number(a.score))[0];
+        return strongestStyle?.category === category &&
+          Number(requested.score) >= Number(scene.score || 0) - 0.015;
+      }).map((scene) => scene.category === category ? scene : {
+        ...scene,
+        category,
+        score: Number(scene.predictions.find((item) => item.category === category).score),
+        recoveredFromPrediction: true
+      })
     ])
   );
   const availableCategories = categories.filter((category) => matchingByCategory[category].length);

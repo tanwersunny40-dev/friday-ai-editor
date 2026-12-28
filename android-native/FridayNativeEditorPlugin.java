@@ -290,7 +290,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 // Media3's muxer even when video frames are available. Keep the
                 // selected picture clips and explicitly omit audio for this retry.
                 videoOnlyItemsForFallback.add(new EditedMediaItem.Builder(media)
-                    .setSpeed(new ConstantSpeedProvider(outputSpeed))
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
                     .setRemoveAudio(true)
                     .build());
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
@@ -365,7 +368,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                     }
                 }
                 items.add(new EditedMediaItem.Builder(media)
-                    .setSpeed(new ConstantSpeedProvider(outputSpeed))
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
             }

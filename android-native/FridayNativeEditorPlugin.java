@@ -351,7 +351,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     activeTransformer = null;
                     exportStarting = false;
                     exportCancelled = false;
-                    call.reject("Native Android export failed (" + error.errorCodeName + "): " + describeExportError(error), error);
+                    call.reject("Native Android export failed: " + describeExportError(error), error);
                 }
             });
             transformer.start(composition, output.getAbsolutePath());

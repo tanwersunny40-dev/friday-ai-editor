@@ -456,6 +456,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                             Transformer fallback = new Transformer.Builder(getContext())
                                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                // Preserve the muxer-stall timeout when retrying without effects.
+                                .setMaxDelayBetweenMuxerSamplesMs(30_000)
                                 .build();
                             activeTransformer = fallback;
                             fallback.addListener(this);

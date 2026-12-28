@@ -624,12 +624,19 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   const clipLength = Math.min(16, Math.max(6, targetDuration / Math.max(5, allMatching.length)));
   const candidatesByCategory = Object.fromEntries(availableCategories.map((category) => [
     category,
-    matchingByCategory[category].map((scene) => ({
-      category,
-      start: Math.max(0, Math.min(Math.max(0, videoDuration - clipLength), scene.time - clipLength / 2)),
-      score: Math.max(0, Math.min(1, scene.score || 0)) +
-        Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18)
-    })).sort((a, b) => b.score - a.score)
+    matchingByCategory[category].map((scene) => {
+      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
+      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const available = Math.max(0, segmentEnd - segmentStart);
+      const duration = Math.min(clipLength, available);
+      return {
+        category,
+        start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
+        duration,
+        score: Math.max(0, Math.min(1, scene.score || 0)) +
+          Math.min(0.06, Math.max(0, scene.frameDifference || 0) * 0.18)
+      };
+    }).filter((candidate) => candidate.duration >= 2.5).sort((a, b) => b.score - a.score)
   ]));
 
   const chosen = [];
@@ -646,7 +653,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
       let candidate = null;
       while (cursor[category] < candidates.length) {
         const next = candidates[cursor[category]++];
-        const length = Math.min(clipLength, targetDuration - total, videoDuration - next.start);
+        const length = Math.min(next.duration, targetDuration - total, videoDuration - next.start);
         const end = next.start + length;
         const overlaps = chosen.some((clip) =>
           next.start < clip.start + clip.duration + 0.25 &&

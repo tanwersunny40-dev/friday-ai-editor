@@ -786,6 +786,9 @@ async function exportVideo() {
   try {
     if (state.nativeVideoUri) {
       const metadata = state.nativeMetadata;
+      if (state.subtitleMode !== "off") {
+        throw new Error("Android native video selection currently cannot export subtitles. Set Subtitles to No Subtitles, or select the video with the browser file picker to use subtitle export.");
+      }
       const duration = getTargetDuration(metadata.duration);
       state.subtitleChunks = null;
       if (!state.analysisResult) {
@@ -804,7 +807,6 @@ async function exportVideo() {
         });
       }
       const clips = chooseStyleClips(state.analysisResult, duration, metadata.duration);
-      if (state.subtitleMode !== "off") throw new Error("Subtitles are not yet supported for Android native video selection. Use the browser file picker for subtitle export.");
       setStatus("Android Media3 is starting export...");
       $("cancelExportBtn").hidden = false;
       $("cancelExportBtn").disabled = false;

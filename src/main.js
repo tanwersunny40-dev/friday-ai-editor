@@ -862,6 +862,24 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     throw new Error("Could not join rendered clips after three compatibility methods. FFmpeg: " + (details || "No diagnostic log was returned."));
   }
 }
+async function cleanupFfmpegWorkspace(ffmpeg) {
+  // FFmpeg's in-memory filesystem survives between exports in the same app
+  // session. Remove only Friday-owned temporary names so failed/previous
+  // exports do not keep large MP4/WAV buffers alive and exhaust phone RAM.
+  const files = [
+    "input-video.mp4", "friday-output.mp4", "friday-concat.txt",
+    "friday-subtitles.srt", "friday-subtitled.mp4",
+    "background-music", "friday-with-music.mp4"
+  ];
+  for (let index = 0; index < 256; index++) files.push(`friday-part-${index}.mp4`);
+  for (let index = 0; index < 128; index++) {
+    files.push("friday-audio-" + String(index).padStart(3, "0") + ".wav");
+  }
+  for (const name of files) {
+    try { await ffmpeg.deleteFile(name); } catch {}
+  }
+}
+
 async function exportVideo() {
   if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
@@ -946,6 +964,8 @@ async function exportVideo() {
 
     const metadata = await getVideoMetadata(state.video);
     const ffmpeg = await loadFFmpeg();
+    setStatus("Clearing temporary files from previous exports...");
+    await cleanupFfmpegWorkspace(ffmpeg);
 
     const inputName = "input-video.mp4";
     const outputName = "friday-output.mp4";

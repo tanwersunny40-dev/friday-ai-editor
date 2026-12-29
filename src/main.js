@@ -924,7 +924,10 @@ async function exportVideo() {
     if (state.nativeVideoUri) {
       const metadata = state.nativeMetadata;
       if (state.subtitleMode !== "off") {
-        throw new Error("Android native video selection currently cannot export subtitles. Set Subtitles to No Subtitles, or select the video with the browser file picker to use subtitle export.");
+        throw new Error("Hindi/English subtitle export is not yet supported for Android-native selected videos. To create subtitles, select the same video using the browser file picker; Friday will then generate and translate subtitles before export.");
+      }
+      if (state.music && !state.nativeMusicUri) {
+        throw new Error("A browser-selected music file cannot be passed to Android's native exporter. Select the music again with the Android native music picker, or clear the browser music selection.");
       }
       const duration = getTargetDuration(metadata.duration);
       state.subtitleChunks = null;

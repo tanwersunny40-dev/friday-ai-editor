@@ -663,7 +663,7 @@ async function writeInput(ffmpeg, file, name) {
 function chooseStyleClips(result, targetDuration, videoDuration) {
   const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
   const categories = state.style === "mixed"
-    ? ["romantic", "sad", "comedy"]
+    ? ["romantic", "sad", "fight", "comedy"]
     : [state.style];
   // Prefer the analyzer's final label, but retain a narrowly gated
   // prediction fallback for borderline frames. This prevents a style from
@@ -694,7 +694,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   const availableCategories = categories.filter((category) => matchingByCategory[category].length);
   if (!availableCategories.length) {
     const best = (result.ranking || []).slice(0, 3).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${state.style === "mixed" ? "romantic, sad or comedy" : state.style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
+    throw new Error(`No clear ${state.style === "mixed" ? "romantic, sad, fight or comedy" : state.style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
   }
 
   const allMatching = availableCategories.flatMap((category) =>
@@ -751,7 +751,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   let total = 0;
   const selectedCounts = Object.fromEntries(categories.map((category) => [category, 0]));
   const cursor = Object.fromEntries(categories.map((category) => [category, 0]));
-  // Mixed mode cycles through romantic, sad and comedy candidates so one
+  // Mixed mode cycles through romantic, sad, fight and comedy candidates so one
   // high-scoring category cannot consume the entire requested duration.
   let madeProgress = true;
   while (total < targetDuration && madeProgress) {
@@ -782,7 +782,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   }
 
   if (!chosen.length || total < 5) {
-    const label = state.style === "mixed" ? "mixed romantic/sad/comedy" : state.style;
+    const label = state.style === "mixed" ? "mixed romantic/sad/fight/comedy" : state.style;
     throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${label} footage. Try another video or a shorter duration.`);
   }
   const missing = categories.filter((category) => !selectedCounts[category]);
@@ -790,7 +790,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
     const found = categories.filter((category) => selectedCounts[category]).join(", ");
     state.outputNotice = missing.length
       ? `Mixed edit used: ${found}. No reliable ${missing.join(", ")} moments were detected, so Friday did not invent or add unrelated clips.`
-      : `Mixed edit: ${selectedCounts.romantic} romantic + ${selectedCounts.sad} sad + ${selectedCounts.comedy} comedy clips.`;
+      : `Mixed edit: ${selectedCounts.romantic} romantic + ${selectedCounts.sad} sad + ${selectedCounts.fight} fight + ${selectedCounts.comedy} comedy clips.`;
   } else {
     state.outputNotice = total < targetDuration * 0.85
       ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`

@@ -338,27 +338,20 @@ export async function analyzeScenes(file, options = {}) {
       }
     }
 
-    // Convert temporally checked samples into rough shot intervals. A strong visual
-    // difference marks a cut; clip candidates stay inside these intervals.
-    const halfStep = videoDuration / frameCount / 2;
+    // Sparse samples cannot reliably locate exact shot cuts: a large visual
+    // difference may simply be character motion or a camera pan. Keep each
+    // candidate inside the time window represented by its own sample instead
+    // of extending it across several unobserved scenes.
     for (let index = 0; index < results.length; index++) {
       const item = results[index];
-      let segmentStart = Math.max(0, item.time - halfStep);
-      let segmentEnd = Math.min(videoDuration, item.time + halfStep);
-      for (let previous = index; previous > 0; previous--) {
-        if (results[previous].sceneChange) {
-          segmentStart = (results[previous - 1].time + results[previous].time) / 2;
-          break;
-        }
-        if (previous === 1) segmentStart = 0;
-      }
-      for (let next = index + 1; next < results.length; next++) {
-        if (results[next].sceneChange) {
-          segmentEnd = (results[next - 1].time + results[next].time) / 2;
-          break;
-        }
-        if (next === results.length - 1) segmentEnd = videoDuration;
-      }
+      const previous = results[index - 1];
+      const next = results[index + 1];
+      const segmentStart = previous
+        ? (previous.time + item.time) / 2
+        : 0;
+      const segmentEnd = next
+        ? (item.time + next.time) / 2
+        : videoDuration;
       item.segmentStart = Math.max(0, segmentStart);
       item.segmentEnd = Math.min(videoDuration, Math.max(segmentStart, segmentEnd));
     }

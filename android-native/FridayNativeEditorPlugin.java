@@ -71,7 +71,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                     analysisUri = null;
                 }
             });
-            worker.shutdown();
         } catch (Exception ignored) {
             if (analysisRetriever != null) {
                 try { analysisRetriever.release(); } catch (Exception ignoredAgain) {}

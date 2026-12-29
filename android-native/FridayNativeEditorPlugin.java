@@ -63,7 +63,7 @@ public class FridayNativeEditorPlugin extends Plugin {
     private volatile Transformer activeTransformer;
     private volatile boolean exportStarting = false;
     private volatile boolean exportCancelled = false;
-    private volatile boolean subtitleAudioCancelled = false;
+    private volatile int subtitleAudioGeneration = 0;
     private volatile int exportProgress = 0;
 
     @Override
@@ -241,7 +241,9 @@ public class FridayNativeEditorPlugin extends Plugin {
 
     @PluginMethod
     public void cancelSubtitleAudio(PluginCall call) {
-        subtitleAudioCancelled = true;
+        // A generation token prevents queued work from clearing a cancellation
+        // request immediately before its worker starts.
+        subtitleAudioGeneration++;
         call.resolve();
     }
 
@@ -253,7 +255,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             call.reject("A video URI and selected highlight clips are required for subtitles.");
             return;
         }
-        subtitleAudioCancelled = false;
+        final int taskGeneration = ++subtitleAudioGeneration;
         worker.execute(() -> {
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
@@ -291,7 +293,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 long outputOffsetUs = 0L;
                 int writtenSamples = 0;
                 for (int clipIndex = 0; clipIndex < clips.length(); clipIndex++) {
-                    if (subtitleAudioCancelled) throw new IllegalStateException("Subtitle audio extraction was cancelled.");
+                    if (taskGeneration != subtitleAudioGeneration) throw new IllegalStateException("Subtitle audio extraction was cancelled.");
                     JSONObject clip = clips.getJSONObject(clipIndex);
                     double startSeconds = clip == null ? -1 : clip.optDouble("start", -1.0);
                     double durationSeconds = clip == null ? 0 : clip.optDouble("duration", 0.0);
@@ -340,7 +342,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                 try { if (muxer != null) { if (muxerStarted) muxer.stop(); muxer.release(); } } catch (Exception ignored) {}
                 try { extractor.release(); } catch (Exception ignored) {}
                 if (!audioReady && audioFile.exists()) audioFile.delete();
-                subtitleAudioCancelled = false;
             }
         });
     }
@@ -386,7 +387,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                     transformer.cancel();
                     call.resolve();
                 } catch (Exception error) {
-                    call.reject("Could not cancel Android export: " + error.getMessage(), error);
+                    // The Transformer may already have completed and entered
+                    // the MediaStore copy phase. The worker also checks this flag.
+                    if (exportCancelled) call.resolve();
+                    else call.reject("Could not cancel Android export: " + error.getMessage(), error);
                 }
             } else if (exportStarting) {
                 call.resolve();
@@ -640,6 +644,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     public void onCompleted(Composition ignored, ExportResult exportResult) {
                         worker.execute(() -> {
                             try {
+                                if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
                                 Uri saved = saveToMovies(output, outputHeight);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
@@ -875,6 +880,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 int count;
                 long copiedBytes = 0;
                 while ((count = input.read(buffer)) != -1) {
+                    if (exportCancelled) throw new IllegalStateException("Android export was cancelled while saving the video to Movies.");
                     output.write(buffer, 0, count);
                     copiedBytes += count;
                 }

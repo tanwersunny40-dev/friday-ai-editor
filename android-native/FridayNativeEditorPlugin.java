@@ -86,9 +86,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                 analysisUri = null;
             }
         }
-        // Release the dedicated worker after the queued retriever cleanup.
-        // shutdown() lets that final task finish instead of leaking the thread.
-        worker.shutdown();
+        // Keep the executor available for an in-flight export completion callback.
+        // Its single worker thread is idle when no tasks are queued.
         super.handleOnDestroy();
     }
 

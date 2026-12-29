@@ -778,7 +778,10 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       // Keep picture cuts clean. Fading every shot to/from black creates
       // repeated flashes and looks less professional than intentional cuts.
       // Audio receives short fades below to avoid clicks between segments.
-      "-vf", [clipFilter, Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : ""].filter(Boolean).join(","),
+      // Normalize every part to the same frame rate and pixel format so
+      // concat demuxer stream-copy sees matching video stream parameters.
+      "-vf", [clipFilter, "fps=30", Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : ""].filter(Boolean).join(","),
+      "-r", "30",
       "-map", "0:v:0"
     ];
     if (withAudio) {
@@ -794,7 +797,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
       "-pix_fmt", "yuv420p"
     );
-    if (withAudio) args.push("-c:a", "aac", "-b:a", "96k");
+    if (withAudio) args.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
     args.push("-avoid_negative_ts", "make_zero", "-movflags", "+faststart", partName);
 
     setStatus(`Rendering selected clip ${index + 1} of ${clips.length}...`);
@@ -818,7 +821,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
       "-pix_fmt", "yuv420p"
     ];
-    if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", "96k");
+    if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
     else retryArgs.push("-an");
     retryArgs.push("-movflags", "+faststart", outputName);
     joinCode = await ffmpeg.exec(retryArgs);

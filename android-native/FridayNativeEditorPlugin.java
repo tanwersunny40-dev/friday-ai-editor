@@ -440,8 +440,12 @@ public class FridayNativeEditorPlugin extends Plugin {
                             result.put("uri", saved.toString());
                             result.put("durationMs", exportResult.durationMs);
                             result.put("fileName", "Friday-Edited-" + System.currentTimeMillis() + ".mp4");
-                            if (fallbackAttempt[0] >= 3) {
-                                result.put("warning", "The source audio track stalled Android encoding. Friday exported the selected video clips without audio.");
+                            if (fallbackAttempt[0] == 1) {
+                                result.put("warning", "Android could not export the optional background music. The selected video clips and original source audio were exported without the added music.");
+                            } else if (fallbackAttempt[0] == 2) {
+                                result.put("warning", "Android needed compatibility mode. The selected video clips and original source audio were exported, but some visual effects were removed.");
+                            } else if (fallbackAttempt[0] >= 3) {
+                                result.put("warning", "Android could not encode the source audio. The selected video clips were exported without audio; add music in another editor if needed.");
                             }
                             call.resolve(result);
                         } catch (Exception error) {

@@ -228,13 +228,17 @@ export async function analyzeScenes(file, options = {}) {
     const isAndroid = /Android/i.test(navigator.userAgent);
     // Android WebView may not expose deviceMemory. Avoid silently using
     // the low sampling tier when the value is absent on a capable phone.
+    // Android WebView often omits deviceMemory. Use a conservative default
+    // rather than assuming the phone has 8 GB free; reported RAM is not free RAM.
     const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
       ? reportedMemory
-      : (isAndroid ? 8 : 4);
-    // A slightly denser sample helps catch short anime action/emotion
-    // moments in long episodes. Keep conservative limits on low-memory phones.
-    const frameLimit = memory <= 2 ? 16 : memory <= 4 ? (isAndroid ? 48 : 32) : memory <= 6 ? 72 : 160;
-    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 40 : memory <= 6 ? 25 : 12;
+      : (isAndroid ? 4 : 4);
+    // CLIP inference runs on the phone CPU. A hard cap avoids hundreds of
+    // expensive model calls on 20–30 minute videos and reduces WebView OOM risk.
+    const frameLimit = isAndroid
+      ? (memory <= 2 ? 16 : memory <= 4 ? 32 : memory <= 6 ? 48 : 72)
+      : (memory <= 2 ? 16 : memory <= 4 ? 32 : memory <= 6 ? 72 : 120);
+    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 60 : memory <= 6 ? 40 : 25;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;

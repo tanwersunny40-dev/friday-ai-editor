@@ -158,6 +158,7 @@ const $ = (id) => document.getElementById(id);
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
 $("cancelExportBtn").hidden = true;
+syncSourceControls();
 $("subtitleMode").addEventListener("change", (event) => {
   state.subtitleMode = event.target.value;
   state.subtitleChunks = null;
@@ -203,6 +204,19 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       width: picked.width,
       height: picked.height
     };
+    if (state.subtitleMode !== "off") {
+      state.subtitleMode = "off";
+      $("subtitleMode").value = "off";
+    }
+    $("subtitleInfo").textContent = "Subtitles currently require selecting the video with the browser file picker. Android-native video selection does not yet support subtitle generation.";
+    if (state.music) {
+      state.music = null;
+      if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
+      state.musicUrl = null;
+      $("musicInput").value = "";
+      $("musicInfo").textContent = "For Android-native video, choose music with the Android native music button.";
+    }
+    syncSourceControls();
     state.video = null;
     $("preview").removeAttribute("src");
     $("preview").load();
@@ -228,6 +242,13 @@ function setProgress(value) {
   $("progressBar").value = Math.max(0, Math.min(100, value));
 }
 
+function syncSourceControls() {
+  const nativeSource = Boolean(state.nativeVideoUri);
+  $("subtitleMode").disabled = nativeSource || state.busy;
+  $("musicInput").disabled = nativeSource || state.busy;
+  $("nativeMusicBtn").disabled = !nativeSource || state.busy;
+}
+
 function setProcessingControls(disabled) {
   for (const id of [
     "videoInput", "musicInput", "style", "aspect", "duration", "speed",
@@ -237,6 +258,7 @@ function setProcessingControls(disabled) {
     const control = $(id);
     if (control) control.disabled = disabled;
   }
+  if (!disabled) syncSourceControls();
 }
 
 function formatSize(bytes) {
@@ -319,6 +341,11 @@ $("videoInput").addEventListener("change", (event) => {
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
+  if (state.nativeMusicUri) {
+    state.nativeMusicUri = null;
+    $("musicInfo").textContent = "Optional music: select a file if desired.";
+  }
+  syncSourceControls();
   state.video = file;
   state.videoUrl = URL.createObjectURL(file);
 

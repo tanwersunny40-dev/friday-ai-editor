@@ -31,6 +31,7 @@ const state = {
   subtitleMode: "off",
   subtitleChunks: null,
   subtitleUrl: null,
+  outputUrl: null,
   filterPreset: "none",
   filterIntensity: 70
 };
@@ -194,6 +195,8 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     $("download").hidden = true;
     $("subtitleDownload").hidden = true;
     state.analysisResult = null;
+    if (state.outputUrl) URL.revokeObjectURL(state.outputUrl);
+    state.outputUrl = null;
     state.nativeVideoUri = picked.uri;
     state.nativeMetadata = {
       duration: picked.durationMs / 1000,
@@ -223,6 +226,17 @@ const setStatus = (message) => {
 
 function setProgress(value) {
   $("progressBar").value = Math.max(0, Math.min(100, value));
+}
+
+function setProcessingControls(disabled) {
+  for (const id of [
+    "videoInput", "musicInput", "style", "aspect", "duration", "speed",
+    "quality", "filterPreset", "filterIntensity", "subtitleMode",
+    "nativeVideoBtn", "nativeMusicBtn"
+  ]) {
+    const control = $(id);
+    if (control) control.disabled = disabled;
+  }
 }
 
 function formatSize(bytes) {
@@ -297,6 +311,8 @@ $("videoInput").addEventListener("change", (event) => {
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
   if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
   state.subtitleUrl = null;
+  if (state.outputUrl) URL.revokeObjectURL(state.outputUrl);
+  state.outputUrl = null;
   $("subtitleDownload").hidden = true;
   $("download").hidden = true;
   state.analysisResult = null;
@@ -542,6 +558,7 @@ async function analyzeVideo() {
   state.busy = true;
   $("analyzeBtn").disabled = true;
   $("editBtn").disabled = true;
+  setProcessingControls(true);
   setProgress(0);
   $("analysis").textContent = "Loading visual AI model. First download needs internet; later runs may use the browser cache.";
 
@@ -594,6 +611,7 @@ async function analyzeVideo() {
     setStatus("AI analysis failed.");
   } finally {
     state.busy = false;
+    setProcessingControls(false);
     $("analyzeBtn").disabled = false;
     $("editBtn").disabled = false;
   }
@@ -891,7 +909,13 @@ async function exportVideo() {
   state.busy = true;
   $("editBtn").disabled = true;
   $("analyzeBtn").disabled = true;
+  setProcessingControls(true);
+  if (state.outputUrl) {
+    URL.revokeObjectURL(state.outputUrl);
+    state.outputUrl = null;
+  }
   $("download").hidden = true;
+  $("subtitleDownload").hidden = true;
   setProgress(0);
 
   let outputUrl = null;
@@ -1113,6 +1137,7 @@ async function exportVideo() {
     const blob = new Blob([data], { type: "video/mp4" });
 
     outputUrl = URL.createObjectURL(blob);
+    state.outputUrl = outputUrl;
 
     const download = $("download");
     download.href = outputUrl;
@@ -1144,6 +1169,7 @@ async function exportVideo() {
       }
     }
     state.busy = false;
+    setProcessingControls(false);
     $("cancelExportBtn").hidden = true;
     $("cancelExportBtn").disabled = false;
     $("editBtn").disabled = false;
@@ -1157,6 +1183,7 @@ window.addEventListener("beforeunload", () => {
   if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
   if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
   if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
+  if (state.outputUrl) URL.revokeObjectURL(state.outputUrl);
   if (state.ffmpeg) state.ffmpeg.terminate();
 });
 

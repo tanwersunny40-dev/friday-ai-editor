@@ -245,10 +245,18 @@ public class FridayNativeEditorPlugin extends Plugin {
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
             boolean muxerStarted = false;
+            boolean audioReady = false;
             File audioFile = new File(getContext().getCacheDir(),
                 "friday-subtitle-audio-" + System.currentTimeMillis() + ".m4a");
             try {
                 extractor.setDataSource(getContext(), Uri.parse(uriText), null);
+                long sourceDurationUs = Long.MAX_VALUE;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    MediaFormat trackFormat = extractor.getTrackFormat(i);
+                    if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                        sourceDurationUs = Math.min(sourceDurationUs, trackFormat.getLong(MediaFormat.KEY_DURATION));
+                    }
+                }
                 int audioTrack = -1;
                 MediaFormat audioFormat = null;
                 for (int i = 0; i < extractor.getTrackCount(); i++) {
@@ -276,9 +284,13 @@ public class FridayNativeEditorPlugin extends Plugin {
                     JSONObject clip = clips.getJSONObject(clipIndex);
                     double startSeconds = clip == null ? -1 : clip.optDouble("start", -1.0);
                     double durationSeconds = clip == null ? 0 : clip.optDouble("duration", 0.0);
-                    if (startSeconds < 0 || durationSeconds <= 0) continue;
+                    if (!Double.isFinite(startSeconds) || !Double.isFinite(durationSeconds) ||
+                        startSeconds < 0 || durationSeconds <= 0) continue;
                     long startUs = (long) (startSeconds * 1_000_000L);
+                    if (startUs >= sourceDurationUs) continue;
                     long endUs = startUs + (long) (durationSeconds * 1_000_000L);
+                    if (sourceDurationUs != Long.MAX_VALUE) endUs = Math.min(endUs, sourceDurationUs);
+                    if (endUs <= startUs) continue;
                     extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                     while (true) {
                         buffer.clear();
@@ -293,7 +305,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         }
                         if (!extractor.advance()) break;
                     }
-                    outputOffsetUs += (long) (durationSeconds * 1_000_000L);
+                    outputOffsetUs += endUs - startUs;
                 }
                 if (writtenSamples == 0) {
                     throw new IllegalStateException("No audio samples could be extracted from the selected highlight clips.");
@@ -303,17 +315,19 @@ public class FridayNativeEditorPlugin extends Plugin {
                 muxer.release();
                 muxer = null;
                 extractor.release();
+                audioReady = audioFile.isFile() && audioFile.length() > 1024;
+                if (!audioReady) throw new IllegalStateException("The extracted subtitle audio file is empty or incomplete.");
                 JSObject result = new JSObject();
                 result.put("path", audioFile.getAbsolutePath());
                 result.put("durationSeconds", outputOffsetUs / 1_000_000.0);
                 result.put("size", audioFile.length());
                 call.resolve(result);
             } catch (Exception error) {
-                if (audioFile.exists()) audioFile.delete();
                 call.reject("Could not extract highlight audio for subtitles: " + error.getMessage(), error);
             } finally {
                 try { if (muxer != null) { if (muxerStarted) muxer.stop(); muxer.release(); } } catch (Exception ignored) {}
                 try { extractor.release(); } catch (Exception ignored) {}
+                if (!audioReady && audioFile.exists()) audioFile.delete();
             }
         });
     }

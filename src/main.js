@@ -197,6 +197,10 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     $("download").hidden = true;
     $("subtitleDownload").hidden = true;
     state.analysisResult = null;
+    state.subtitleChunks = null;
+    state.outputNotice = "";
+    if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
+    state.subtitleUrl = null;
     if (state.outputUrl) URL.revokeObjectURL(state.outputUrl);
     state.outputUrl = null;
     state.nativeVideoUri = picked.uri;
@@ -226,6 +230,8 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       state.nativeMetadata.width + "x" + state.nativeMetadata.height +
       " | Android native source";
     $("analysis").textContent = "Native Android video selected. Run Analyze Video.";
+    $("subtitleDownload").hidden = true;
+    $("subtitleInfo").textContent = "Subtitles are off for Android-native video selection.";
     $("download").hidden = true;
     state.analysisResult = null;
   } catch (error) {
@@ -344,6 +350,8 @@ $("videoInput").addEventListener("change", (event) => {
   $("subtitleDownload").hidden = true;
   $("download").hidden = true;
   state.analysisResult = null;
+  state.subtitleChunks = null;
+  state.outputNotice = "";
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;

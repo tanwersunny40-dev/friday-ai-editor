@@ -642,6 +642,10 @@ public class FridayNativeEditorPlugin extends Plugin {
     }
 
     private Uri saveToMovies(File source, int height) throws Exception {
+        if (source == null || !source.isFile() || source.length() < 1024) {
+            throw new IllegalStateException("Android export output is missing or too small to be a valid video.");
+        }
+        long expectedBytes = source.length();
         String name = "Friday-Edited-" + System.currentTimeMillis() + ".mp4";
         ContentValues values = new ContentValues();
         values.put(MediaStore.Video.Media.DISPLAY_NAME, name);
@@ -662,8 +666,15 @@ public class FridayNativeEditorPlugin extends Plugin {
                 if (output == null) throw new IllegalStateException("Could not open the Movies output file.");
                 byte[] buffer = new byte[1024 * 1024];
                 int count;
-                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                long copiedBytes = 0;
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                    copiedBytes += count;
+                }
                 output.flush();
+                if (copiedBytes != expectedBytes) {
+                    throw new IllegalStateException("The saved video copy is incomplete (" + copiedBytes + "/" + expectedBytes + " bytes).");
+                }
             }
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues ready = new ContentValues();

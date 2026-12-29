@@ -63,6 +63,7 @@ public class FridayNativeEditorPlugin extends Plugin {
     private volatile Transformer activeTransformer;
     private volatile boolean exportStarting = false;
     private volatile boolean exportCancelled = false;
+    private volatile boolean subtitleAudioCancelled = false;
     private volatile int exportProgress = 0;
 
     @Override
@@ -240,6 +241,12 @@ public class FridayNativeEditorPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void cancelSubtitleAudio(PluginCall call) {
+        subtitleAudioCancelled = true;
+        call.resolve();
+    }
+
+    @PluginMethod
     public void extractAudioForSubtitles(PluginCall call) {
         String uriText = call.getString("uri");
         JSArray clips = call.getArray("clips");
@@ -247,6 +254,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             call.reject("A video URI and selected highlight clips are required for subtitles.");
             return;
         }
+        subtitleAudioCancelled = false;
         worker.execute(() -> {
             MediaExtractor extractor = new MediaExtractor();
             MediaMuxer muxer = null;
@@ -284,6 +292,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 long outputOffsetUs = 0L;
                 int writtenSamples = 0;
                 for (int clipIndex = 0; clipIndex < clips.length(); clipIndex++) {
+                    if (subtitleAudioCancelled) throw new IllegalStateException("Subtitle audio extraction was cancelled.");
                     JSONObject clip = clips.getJSONObject(clipIndex);
                     double startSeconds = clip == null ? -1 : clip.optDouble("start", -1.0);
                     double durationSeconds = clip == null ? 0 : clip.optDouble("duration", 0.0);
@@ -296,6 +305,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     if (endUs <= startUs) continue;
                     extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                     while (true) {
+                        if (subtitleAudioCancelled) throw new IllegalStateException("Subtitle audio extraction was cancelled.");
                         buffer.clear();
                         int size = extractor.readSampleData(buffer, 0);
                         if (size < 0) break;
@@ -331,6 +341,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 try { if (muxer != null) { if (muxerStarted) muxer.stop(); muxer.release(); } } catch (Exception ignored) {}
                 try { extractor.release(); } catch (Exception ignored) {}
                 if (!audioReady && audioFile.exists()) audioFile.delete();
+                subtitleAudioCancelled = false;
             }
         });
     }
@@ -457,6 +468,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
             List<EditedMediaItem> videoOnlyItemsForFallback = new ArrayList<>();
             for (int i = 0; i < clipArray.length(); i++) {
+                if (exportCancelled) throw new IllegalStateException("Android export was cancelled while preparing clips.");
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
                 double requestedStart = clip.optDouble("start", -1);
                 double requestedDuration = clip.optDouble("duration", 0);

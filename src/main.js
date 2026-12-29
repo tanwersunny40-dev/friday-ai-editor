@@ -838,11 +838,14 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       if (!match) throw new Error("Invalid temporary clip list entry.");
       filterArgs.push("-i", match[1]);
     }
-    const videoInputs = clips.map((_, index) => `[${index}:v:0]`).join("");
-    const audioInputs = clips.map((_, index) => `[${index}:a:0]`).join("");
+    // FFmpeg concat filter requires each input's video/audio pads
+    // interleaved by segment: [0:v][0:a][1:v][1:a]...
+    const concatInputs = clips.map((_, index) =>
+      withAudio ? `[${index}:v:0][${index}:a:0]` : `[${index}:v:0]`
+    ).join("");
     const filter = withAudio
-      ? `${videoInputs}${audioInputs}concat=n=${clips.length}:v=1:a=1[outv][outa]`
-      : `${videoInputs}concat=n=${clips.length}:v=1:a=0[outv]`;
+      ? `${concatInputs}concat=n=${clips.length}:v=1:a=1[outv][outa]`
+      : `${concatInputs}concat=n=${clips.length}:v=1:a=0[outv]`;
     const finalArgs = [
       "-y", ...filterArgs, "-filter_complex", filter,
       "-map", "[outv]"

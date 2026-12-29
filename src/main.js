@@ -903,20 +903,7 @@ async function exportVideo() {
       }
       const playbackSpeed = Number(state.speed) || 1;
       const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
-      let clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
-      // Beat snapping is optional and only used when a local music file is
-      // selected. Keep it conservative so clip boundaries do not jump into
-      // unrelated footage or overlap a neighboring chosen scene.
-      if (state.nativeMusicUri) {
-        setStatus("Checking selected music for beat alignment...");
-        try {
-          const beatResult = await NativeEditor.detectAudioBeats({ uri: state.nativeMusicUri });
-          const beats = Array.isArray(beatResult?.beats) ? beatResult.beats : [];
-          if (beats.length) clips = snapClipsToBeats(clips, beats, metadata.duration);
-        } catch (error) {
-          console.warn("Native beat alignment skipped:", error);
-        }
-      }
+      const clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
       setStatus("Android Media3 is starting export...");
       $("cancelExportBtn").hidden = false;
       $("cancelExportBtn").disabled = false;

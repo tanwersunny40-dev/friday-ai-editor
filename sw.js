@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "friday-editor-3-3-1";
+const CACHE_NAME = "friday-editor-3-5-1";
 
 const APP_FILES = [
   "./",
@@ -52,10 +52,18 @@ self.addEventListener("fetch", (event) => {
       })
       .catch(async () => {
         const cached = await caches.match(event.request);
-
         if (cached) return cached;
 
-        return caches.match("./index.html");
+        // Only use the app shell for page navigations. Returning index.html
+        // for a missing JS/WASM/CSS file causes misleading MIME/worker errors.
+        if (event.request.mode === "navigate") {
+          const shell = await caches.match("./index.html");
+          if (shell) return shell;
+        }
+        return new Response("Friday resource is unavailable offline.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" }
+        });
       })
   );
 });

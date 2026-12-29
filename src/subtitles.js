@@ -56,7 +56,11 @@ function normalizeChunks(result, duration) {
   return text ? [{ start: 0, end: duration, text }] : [];
 }
 
-export async function createSubtitles(wavBytes, duration, target, onProgress = () => {}) {
+export async function createSubtitles(wavBytes, duration, target, onProgress = () => {}, shouldCancel = () => false) {
+  const checkCancelled = () => {
+    if (shouldCancel()) throw new Error("Subtitle generation cancelled by user.");
+  };
+  checkCancelled();
   const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AudioContextClass) throw new Error("This browser does not support audio decoding for subtitles.");
   const audioContext = new AudioContextClass();
@@ -85,19 +89,24 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       audioData[i] = sourceAudio[left] * (1 - fraction) + sourceAudio[right] * fraction;
     }
   }
+  checkCancelled();
   const asr = await getASR(onProgress);
+  checkCancelled();
   onProgress({ stage: "transcribe" });
   const result = await asr(audioData, {
     chunk_length_s: 30,
     stride_length_s: 5,
     return_timestamps: true
   });
+  checkCancelled();
   const chunks = normalizeChunks(result, duration);
   if (!chunks.length) throw new Error("No speech was detected in this video.");
   const translated = [];
   for (let i = 0; i < chunks.length; i++) {
+    checkCancelled();
     onProgress({ stage: "translate", current: i + 1, total: chunks.length });
     const text = await translateText(chunks[i].text, target, onProgress);
+    checkCancelled();
     translated.push({ ...chunks[i], text });
   }
   return translated;

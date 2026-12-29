@@ -325,8 +325,13 @@ $("videoInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  if (!file.type.startsWith("video/")) {
-    alert("Please select a valid video.");
+  // Android download providers sometimes report a blank or generic MIME
+  // type (application/octet-stream) for valid anime MP4 files. Trust a known
+  // video extension as a fallback instead of rejecting those downloads.
+  const videoExtension = /\.(mp4|m4v|mov|webm|mkv|3gp|avi|mpeg|mpg)$/i.test(file.name || "");
+  const videoMime = /^video\//i.test(file.type || "");
+  if (!videoMime && !videoExtension) {
+    alert("Friday could not identify this file as a video. Choose an MP4, MOV, WebM, MKV, 3GP or AVI file.");
     return;
   }
 

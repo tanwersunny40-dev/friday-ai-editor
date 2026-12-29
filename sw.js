@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "friday-editor-3-6-3";
+const CACHE_NAME = "friday-editor-3-6-4";
 
 const APP_FILES = [
   "./",

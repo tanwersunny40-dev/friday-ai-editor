@@ -501,70 +501,80 @@ public class FridayNativeEditorPlugin extends Plugin {
     
                     @Override
                     public void onError(Composition failedComposition, ExportResult exportResult, ExportException error) {
-                        if (hasOptionalMusic && fallbackAttempt[0] == 0 && !exportCancelled) {
-                            fallbackAttempt[0] = 1;
-                            try {
+                        // Media3 Transformer is application-thread confined. Do not
+                        // construct or start a retry from a listener callback unless
+                        // it is explicitly marshalled onto the Android main thread.
+                        getActivity().runOnUiThread(() -> {
+                            if (exportCancelled) {
                                 output.delete();
-                                Transformer fallback = new Transformer.Builder(getContext())
-                                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                                    // Keep the same muxer-stall tolerance on every retry.
-                                    .setMaxDelayBetweenMuxerSamplesMs(30_000)
-                                    .build();
-                                activeTransformer = fallback;
-                                fallback.addListener(this);
-                                fallback.start(new Composition.Builder(videoSequence).build(), output.getAbsolutePath());
+                                sourceCache.delete();
+                                activeTransformer = null;
+                                exportStarting = false;
+                                exportCancelled = false;
+                                call.reject("Android export was cancelled.");
                                 return;
-                            } catch (Exception retryError) {
-                                error.addSuppressed(retryError);
                             }
-                        }
-                        if (fallbackAttempt[0] <= 1 && !exportCancelled) {
-                            fallbackAttempt[0] = 2;
-                            try {
-                                output.delete();
-                                // Reuse validated clip ranges and remove visual effects.
-                                EditedMediaItemSequence plainSequence =
-                                    new EditedMediaItemSequence.Builder(plainItemsForFallback).build();
-                                Transformer fallback = new Transformer.Builder(getContext())
-                                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                                    // Preserve the muxer-stall timeout when retrying without effects.
-                                    .setMaxDelayBetweenMuxerSamplesMs(30_000)
-                                    .build();
-                                activeTransformer = fallback;
-                                fallback.addListener(this);
-                                fallback.start(new Composition.Builder(plainSequence).build(), output.getAbsolutePath());
-                                return;
-                            } catch (Exception retryError) {
-                                error.addSuppressed(retryError);
+                            if (hasOptionalMusic && fallbackAttempt[0] == 0) {
+                                fallbackAttempt[0] = 1;
+                                try {
+                                    output.delete();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(videoSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
                             }
-                        }
-                        if (fallbackAttempt[0] <= 2 && !exportCancelled) {
-                            fallbackAttempt[0] = 3;
-                            try {
-                                output.delete();
-                                EditedMediaItemSequence videoOnlySequence =
-                                    new EditedMediaItemSequence.Builder(videoOnlyItemsForFallback).build();
-                                Transformer videoOnlyFallback = new Transformer.Builder(getContext())
-                                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                                    // Keep the same muxer-stall tolerance on the silent fallback.
-                                    .setMaxDelayBetweenMuxerSamplesMs(30_000)
-                                    .build();
-                                activeTransformer = videoOnlyFallback;
-                                videoOnlyFallback.addListener(this);
-                                videoOnlyFallback.start(new Composition.Builder(videoOnlySequence).build(), output.getAbsolutePath());
-                                return;
-                            } catch (Exception retryError) {
-                                error.addSuppressed(retryError);
+                            if (fallbackAttempt[0] <= 1) {
+                                fallbackAttempt[0] = 2;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence plainSequence =
+                                        new EditedMediaItemSequence.Builder(plainItemsForFallback).build();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(plainSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
                             }
-                        }
-                        output.delete();
-                        sourceCache.delete();
-                        activeTransformer = null;
-                        exportStarting = false;
-                        exportCancelled = false;
-                        call.reject("Native Android export failed: " + describeExportError(error), error);
+                            if (fallbackAttempt[0] <= 2) {
+                                fallbackAttempt[0] = 3;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence videoOnlySequence =
+                                        new EditedMediaItemSequence.Builder(videoOnlyItemsForFallback).build();
+                                    Transformer videoOnlyFallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                                        .build();
+                                    activeTransformer = videoOnlyFallback;
+                                    videoOnlyFallback.addListener(this);
+                                    videoOnlyFallback.start(new Composition.Builder(videoOnlySequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
+                            }
+                            output.delete();
+                            sourceCache.delete();
+                            activeTransformer = null;
+                            exportStarting = false;
+                            exportCancelled = false;
+                            call.reject("Native Android export failed: " + describeExportError(error), error);
+                        });
                     }
                 });
                 transformer.start(composition, output.getAbsolutePath());

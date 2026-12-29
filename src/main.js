@@ -40,7 +40,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.0</div>
+      <div class="version">AI VIDEO EDITOR 3.5.3</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -134,6 +134,7 @@ app.innerHTML = `
         <span>Select background music</span>
       </label>
       <p id="musicInfo">Original video audio will be preserved if no music is selected.</p>
+      <button id="clearMusicBtn" type="button">Clear selected music</button>
     </section>
 
     <section class="panel">
@@ -158,6 +159,7 @@ const $ = (id) => document.getElementById(id);
 
 $("nativeVideoBtn").hidden = !Capacitor.isNativePlatform();
 $("nativeMusicBtn").hidden = !Capacitor.isNativePlatform();
+$("clearMusicBtn").disabled = true;
 $("cancelExportBtn").hidden = true;
 syncSourceControls();
 $("subtitleMode").addEventListener("change", (event) => {
@@ -182,6 +184,7 @@ $("nativeMusicBtn").addEventListener("click", async () => {
     if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
     state.musicUrl = null;
     $("musicInfo").textContent = picked.name + " | Android native audio track";
+    $("clearMusicBtn").disabled = false;
   } catch (error) {
     if (!/cancel/i.test(error?.message || "")) setStatus("Music selection failed: " + (error?.message || error));
   }
@@ -260,7 +263,7 @@ function setProcessingControls(disabled) {
   for (const id of [
     "videoInput", "musicInput", "style", "aspect", "duration", "speed",
     "quality", "filterPreset", "filterIntensity", "subtitleMode",
-    "nativeVideoBtn", "nativeMusicBtn"
+    "nativeVideoBtn", "nativeMusicBtn", "clearMusicBtn"
   ]) {
     const control = $(id);
     if (control) control.disabled = disabled;
@@ -389,6 +392,18 @@ $("musicInput").addEventListener("change", (event) => {
 
   $("musicInfo").textContent =
     `${file.name} | ${formatSize(file.size)}`;
+  $("clearMusicBtn").disabled = false;
+});
+
+$("clearMusicBtn").addEventListener("click", () => {
+  if (state.busy) return;
+  state.music = null;
+  state.nativeMusicUri = null;
+  if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
+  state.musicUrl = null;
+  $("musicInput").value = "";
+  $("musicInfo").textContent = "Original video audio will be preserved. No background music selected.";
+  $("clearMusicBtn").disabled = true;
 });
 
 $("style").addEventListener("change", (event) => {

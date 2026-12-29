@@ -6,6 +6,11 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaExtractor;
+import android.media.MediaMuxer;
+import android.media.MediaFormat;
+import android.media.MediaCodec;
+import java.nio.ByteBuffer;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
@@ -196,6 +201,92 @@ public class FridayNativeEditorPlugin extends Plugin {
                 call.reject("Native frame extraction failed: " + error.getMessage(), error);
             } finally {
                 if (frame != null && !frame.isRecycled()) frame.recycle();
+            }
+        });
+    }
+
+
+    @PluginMethod
+    public void extractAudioForSubtitles(PluginCall call) {
+        String uriText = call.getString("uri");
+        JSArray clips = call.getArray("clips");
+        if (uriText == null || clips == null || clips.length() == 0) {
+            call.reject("A video URI and selected highlight clips are required for subtitles.");
+            return;
+        }
+        worker.execute(() -> {
+            MediaExtractor extractor = new MediaExtractor();
+            MediaMuxer muxer = null;
+            boolean muxerStarted = false;
+            File audioFile = new File(getContext().getCacheDir(),
+                "friday-subtitle-audio-" + System.currentTimeMillis() + ".m4a");
+            try {
+                extractor.setDataSource(getContext(), Uri.parse(uriText), null);
+                int audioTrack = -1;
+                MediaFormat audioFormat = null;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    MediaFormat format = extractor.getTrackFormat(i);
+                    String mime = format.getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        audioTrack = i;
+                        audioFormat = format;
+                        break;
+                    }
+                }
+                if (audioTrack < 0 || audioFormat == null) {
+                    throw new IllegalStateException("The selected video has no readable audio track for subtitles.");
+                }
+                extractor.selectTrack(audioTrack);
+                muxer = new MediaMuxer(audioFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                int outputTrack = muxer.addTrack(audioFormat);
+                muxer.start();
+                muxerStarted = true;
+                ByteBuffer buffer = ByteBuffer.allocate(1024 * 1024);
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                long outputOffsetUs = 0L;
+                int writtenSamples = 0;
+                for (int clipIndex = 0; clipIndex < clips.length(); clipIndex++) {
+                    JSObject clip = clips.getJSONObject(clipIndex);
+                    double startSeconds = clip == null ? -1 : clip.getDouble("start", -1.0);
+                    double durationSeconds = clip == null ? 0 : clip.getDouble("duration", 0.0);
+                    if (startSeconds < 0 || durationSeconds <= 0) continue;
+                    long startUs = (long) (startSeconds * 1_000_000L);
+                    long endUs = startUs + (long) (durationSeconds * 1_000_000L);
+                    extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                    while (true) {
+                        buffer.clear();
+                        int size = extractor.readSampleData(buffer, 0);
+                        if (size < 0) break;
+                        long sampleTimeUs = extractor.getSampleTime();
+                        if (sampleTimeUs < 0 || sampleTimeUs > endUs) break;
+                        if (sampleTimeUs >= startUs) {
+                            info.set(0, size, outputOffsetUs + (sampleTimeUs - startUs), extractor.getSampleFlags());
+                            muxer.writeSampleData(outputTrack, buffer, info);
+                            writtenSamples++;
+                        }
+                        if (!extractor.advance()) break;
+                    }
+                    outputOffsetUs += (long) (durationSeconds * 1_000_000L);
+                }
+                if (writtenSamples == 0) {
+                    throw new IllegalStateException("No audio samples could be extracted from the selected highlight clips.");
+                }
+                muxer.stop();
+                muxerStarted = false;
+                muxer.release();
+                muxer = null;
+                extractor.release();
+                JSObject result = new JSObject();
+                result.put("path", audioFile.getAbsolutePath());
+                result.put("durationSeconds", outputOffsetUs / 1_000_000.0);
+                result.put("size", audioFile.length());
+                call.resolve(result);
+            } catch (Exception error) {
+                if (audioFile.exists()) audioFile.delete();
+                call.reject("Could not extract highlight audio for subtitles: " + error.getMessage(), error);
+            } finally {
+                try { if (muxer != null) { if (muxerStarted) muxer.stop(); muxer.release(); } } catch (Exception ignored) {}
+                try { extractor.release(); } catch (Exception ignored) {}
             }
         });
     }

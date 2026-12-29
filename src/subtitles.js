@@ -68,7 +68,23 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   } finally {
     try { await audioContext.close(); } catch {}
   }
-  const audioData = audioBuffer.getChannelData(0);
+  const sourceAudio = audioBuffer.getChannelData(0);
+  // Whisper models expect mono 16 kHz PCM. AudioContext decodes at the
+  // device's native rate (commonly 44.1 or 48 kHz), so resample explicitly.
+  const targetRate = 16000;
+  let audioData = sourceAudio;
+  if (audioBuffer.sampleRate !== targetRate) {
+    const outputLength = Math.max(1, Math.floor(sourceAudio.length * targetRate / audioBuffer.sampleRate));
+    audioData = new Float32Array(outputLength);
+    const ratio = audioBuffer.sampleRate / targetRate;
+    for (let i = 0; i < outputLength; i++) {
+      const position = i * ratio;
+      const left = Math.floor(position);
+      const right = Math.min(sourceAudio.length - 1, left + 1);
+      const fraction = position - left;
+      audioData[i] = sourceAudio[left] * (1 - fraction) + sourceAudio[right] * fraction;
+    }
+  }
   const asr = await getASR(onProgress);
   onProgress({ stage: "transcribe" });
   const result = await asr(audioData, {

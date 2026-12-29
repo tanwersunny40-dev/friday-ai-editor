@@ -253,13 +253,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                 "friday-subtitle-audio-" + System.currentTimeMillis() + ".m4a");
             try {
                 extractor.setDataSource(getContext(), Uri.parse(uriText), null);
-                long sourceDurationUs = Long.MAX_VALUE;
-                for (int i = 0; i < extractor.getTrackCount(); i++) {
-                    MediaFormat trackFormat = extractor.getTrackFormat(i);
-                    if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
-                        sourceDurationUs = Math.min(sourceDurationUs, trackFormat.getLong(MediaFormat.KEY_DURATION));
-                    }
-                }
                 int audioTrack = -1;
                 MediaFormat audioFormat = null;
                 for (int i = 0; i < extractor.getTrackCount(); i++) {
@@ -274,6 +267,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 if (audioTrack < 0 || audioFormat == null) {
                     throw new IllegalStateException("The selected video has no readable audio track for subtitles.");
                 }
+                // Clamp against the selected audio track, not the shortest track
+                // in the container: video and audio durations can differ slightly.
+                long sourceDurationUs = audioFormat.containsKey(MediaFormat.KEY_DURATION)
+                    ? audioFormat.getLong(MediaFormat.KEY_DURATION) : Long.MAX_VALUE;
                 extractor.selectTrack(audioTrack);
                 muxer = new MediaMuxer(audioFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
                 int outputTrack = muxer.addTrack(audioFormat);

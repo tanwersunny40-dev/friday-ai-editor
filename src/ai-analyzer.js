@@ -299,7 +299,9 @@ export async function analyzeScenes(file, options = {}) {
         label: matchedCategory,
         score: Number(selectedScore || 0),
         frameDifference: Number(frameDifference.toFixed(4)),
-        sceneChange: frameDifference >= 0.18,
+        // Motion, flashes and camera pans can raise frame difference without a cut.
+        // A higher threshold avoids shrinking valid action-shot intervals.
+        sceneChange: frameDifference >= 0.30,
         predictions: topPredictions
       });
     }

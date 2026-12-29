@@ -41,7 +41,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.5</div>
+      <div class="version">AI VIDEO EDITOR 3.5.6</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -167,7 +167,16 @@ $("subtitleMode").addEventListener("change", (event) => {
   state.subtitleMode = event.target.value;
   state.subtitleChunks = null;
   $("subtitleDownload").hidden = true;
-  $("subtitleInfo").textContent = state.subtitleMode === "off" ? "Subtitles are off." : "Friday will transcribe the video audio and create " + (state.subtitleMode === "hi" ? "Hindi" : state.subtitleMode === "en" ? "English" : state.subtitleMode === "ja-en" ? "Japanese-to-English" : "Japanese-to-Hindi") + " subtitles.";
+  if (state.subtitleMode === "off") {
+    $("subtitleInfo").textContent = "Subtitles are off.";
+    return;
+  }
+  if (state.nativeVideoUri) {
+    $("subtitleInfo").textContent = "Subtitles need a browser-selected video file. Tap “Select your video” below the Android native button and choose this same video again. Native Android selection cannot provide audio to the subtitle speech model yet.";
+    setStatus("To use subtitles, reselect the video with “Select your video”.");
+    return;
+  }
+  $("subtitleInfo").textContent = "Friday will transcribe the selected highlight clips and create " + (state.subtitleMode === "hi" ? "Hindi" : state.subtitleMode === "en" ? "English" : state.subtitleMode === "ja-en" ? "Japanese-to-English" : "Japanese-to-Hindi") + " subtitles.";
 });
 $("cancelExportBtn").addEventListener("click", async () => {
   if (!state.busy) return;
@@ -266,7 +275,7 @@ function setProgress(value) {
 
 function syncSourceControls() {
   const nativeSource = Boolean(state.nativeVideoUri);
-  $("subtitleMode").disabled = nativeSource || state.busy;
+  $("subtitleMode").disabled = state.busy;
   $("musicInput").disabled = nativeSource || state.busy;
   $("nativeMusicBtn").disabled = !nativeSource || state.busy;
 }
@@ -1009,7 +1018,7 @@ async function exportVideo() {
     if (state.nativeVideoUri) {
       const metadata = state.nativeMetadata;
       if (state.subtitleMode !== "off") {
-        throw new Error("Hindi/English subtitle export is not yet supported for Android-native selected videos. To create subtitles, select the same video using the browser file picker; Friday will then generate and translate subtitles before export.");
+        throw new Error("Subtitles cannot read audio from an Android-native video selection yet. Tap “Select your video” (browser file picker), choose the same video again, then start editing.");
       }
       if (state.music && !state.nativeMusicUri) {
         throw new Error("A browser-selected music file cannot be passed to Android's native exporter. Select the music again with the Android native music picker, or clear the browser music selection.");

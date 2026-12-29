@@ -207,6 +207,31 @@ public class FridayNativeEditorPlugin extends Plugin {
 
 
     @PluginMethod
+    public void deleteSubtitleAudio(PluginCall call) {
+        String path = call.getString("path");
+        if (path == null) {
+            call.reject("Temporary subtitle audio path is required.");
+            return;
+        }
+        File file = new File(path);
+        File cache = getContext().getCacheDir();
+        try {
+            if (!file.getCanonicalPath().startsWith(cache.getCanonicalPath() + File.separator) ||
+                !file.getName().startsWith("friday-subtitle-audio-")) {
+                call.reject("Refusing to delete a file outside Friday's temporary subtitle cache.");
+                return;
+            }
+            if (file.exists() && !file.delete()) {
+                call.reject("Could not remove temporary subtitle audio.");
+                return;
+            }
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not clean temporary subtitle audio: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
     public void extractAudioForSubtitles(PluginCall call) {
         String uriText = call.getString("uri");
         JSArray clips = call.getArray("clips");

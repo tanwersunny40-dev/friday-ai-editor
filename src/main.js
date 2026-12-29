@@ -41,7 +41,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.6</div>
+      <div class="version">AI VIDEO EDITOR 3.5.7</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -234,10 +234,10 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       height: picked.height
     };
     if (state.subtitleMode !== "off") {
-      state.subtitleMode = "off";
-      $("subtitleMode").value = "off";
+      $("subtitleInfo").textContent = "Subtitle mode is still selected, but this Android-native video source cannot yet provide audio to the speech model. To generate subtitles, select the same video with the “Select your video” browser file picker.";
+    } else {
+      $("subtitleInfo").textContent = "Subtitles are off. Choose a language if you want subtitles; Android-native selection currently needs the browser file picker for subtitle audio.";
     }
-    $("subtitleInfo").textContent = "Subtitles currently require selecting the video with the browser file picker. Android-native video selection does not yet support subtitle generation.";
     if (state.music) {
       state.music = null;
       if (state.musicUrl) URL.revokeObjectURL(state.musicUrl);
@@ -255,7 +255,11 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       " | Android native source";
     $("analysis").textContent = "Native Android video selected. Run Analyze Video.";
     $("subtitleDownload").hidden = true;
-    $("subtitleInfo").textContent = "Subtitles are off for Android-native video selection.";
+    if (state.subtitleMode === "off") {
+      $("subtitleInfo").textContent = "Subtitles are off for this video.";
+    } else {
+      $("subtitleInfo").textContent = "Your subtitle language remains selected. To generate subtitles, choose this same video using the browser file picker; Android-native audio transcription is not supported yet.";
+    }
     $("download").hidden = true;
     state.analysisResult = null;
   } catch (error) {

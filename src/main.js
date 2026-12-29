@@ -737,11 +737,11 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
           ).length;
           const continuity = Math.min(0.12, nearby * 0.03);
           const motionWeight = category === "fight" ? 0.18 : 0.05;
-          const cutPenalty = scene.sceneChange ? 0.08 : 0;
+          // Sparse-frame difference is motion evidence, not a reliable cut detector.
+          // Do not penalize fast action as if it were an unsafe scene boundary.
           return Math.max(0, Math.min(1, scene.score || 0)) +
             continuity +
-            Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight) -
-            cutPenalty;
+            Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight);
         })()
       };
     }).filter((candidate) => candidate.duration >= 2.5).sort((a, b) => b.score - a.score)

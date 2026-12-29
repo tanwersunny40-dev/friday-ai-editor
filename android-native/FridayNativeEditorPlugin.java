@@ -621,23 +621,32 @@ public class FridayNativeEditorPlugin extends Plugin {
             : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
         Uri destination = getContext().getContentResolver().insert(collection, values);
         if (destination == null) throw new IllegalStateException("Android did not create a Movies entry.");
-        try (FileInputStream input = new FileInputStream(source);
-             OutputStream output = getContext().getContentResolver().openOutputStream(destination)) {
-            if (output == null) throw new IllegalStateException("Could not open the Movies output file.");
-            byte[] buffer = new byte[1024 * 1024];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            output.flush();
-        } catch (Exception error) {
-            getContext().getContentResolver().delete(destination, null, null);
-            throw error;
+        boolean published = false;
+        try {
+            try (FileInputStream input = new FileInputStream(source);
+                 OutputStream output = getContext().getContentResolver().openOutputStream(destination)) {
+                if (output == null) throw new IllegalStateException("Could not open the Movies output file.");
+                byte[] buffer = new byte[1024 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.flush();
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.Video.Media.IS_PENDING, 0);
+                int changed = getContext().getContentResolver().update(destination, ready, null, null);
+                if (changed < 1) throw new IllegalStateException("Android could not publish the completed video in Movies/Friday.");
+            }
+            published = true;
+            return destination;
+        } finally {
+            // Do not leave an invisible/pending or partial video behind if
+            // copying or publishing fails.
+            if (!published) {
+                try { getContext().getContentResolver().delete(destination, null, null); }
+                catch (Exception ignored) {}
+            }
         }
-        if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues ready = new ContentValues();
-            ready.put(MediaStore.Video.Media.IS_PENDING, 0);
-            getContext().getContentResolver().update(destination, ready, null, null);
-        }
-        return destination;
     }
 
     private String displayName(Uri uri) {

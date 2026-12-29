@@ -828,8 +828,35 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
   }
 
   if (joinCode !== 0) {
-    const details = state.ffmpegLogs.slice(-12).join(" | ");
-    throw new Error("Could not join rendered clips. FFmpeg: " + (details || "No diagnostic log was returned."));
+    // Last compatibility path: feed each already-rendered segment as a
+    // separate input to the concat filter. This avoids relying on MP4
+    // concat-demuxer timestamps from Android-generated segment files.
+    setStatus("Trying final compatibility join...");
+    const filterArgs = [];
+    for (const part of list) {
+      const match = part.match(/^file '(.+)'$/);
+      if (!match) throw new Error("Invalid temporary clip list entry.");
+      filterArgs.push("-i", match[1]);
+    }
+    const videoInputs = clips.map((_, index) => `[${index}:v:0]`).join("");
+    const audioInputs = clips.map((_, index) => `[${index}:a:0]`).join("");
+    const filter = withAudio
+      ? `${videoInputs}${audioInputs}concat=n=${clips.length}:v=1:a=1[outv][outa]`
+      : `${videoInputs}concat=n=${clips.length}:v=1:a=0[outv]`;
+    const finalArgs = [
+      "-y", ...filterArgs, "-filter_complex", filter,
+      "-map", "[outv]"
+    ];
+    if (withAudio) finalArgs.push("-map", "[outa]", "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
+    else finalArgs.push("-an");
+    finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
+      "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
+    joinCode = await ffmpeg.exec(finalArgs);
+  }
+
+  if (joinCode !== 0) {
+    const details = state.ffmpegLogs.slice(-16).join(" | ");
+    throw new Error("Could not join rendered clips after three compatibility methods. FFmpeg: " + (details || "No diagnostic log was returned."));
   }
 }
 async function exportVideo() {

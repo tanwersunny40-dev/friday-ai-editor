@@ -7,21 +7,30 @@ env.useBrowserCache = true;
 // Multiple visual descriptions per style reduce dependence on one wording.
 // This is still image classification, not full story or motion understanding.
 const LABELS = [
+  // Romantic: include subtle affection as well as obvious couple moments.
   { key: "romantic", text: "anime romance scene with two characters showing love, affection or a tender intimate moment" },
   { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
-  { key: "romantic", text: "beautiful anime romantic moment with a couple embracing, confessing love or looking at each other affectionately" },
+  { key: "romantic", text: "anime romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
+  { key: "romantic", text: "anime scene with a couple protecting each other, sharing a meaningful gaze or a heartfelt reunion" },
+  // Sad: detect visual grief cues, not only visible tears.
   { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
   { key: "sad", text: "anime character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
   { key: "sad", text: "heartbreaking anime scene showing loss, despair, emotional pain or a character crying" },
+  { key: "sad", text: "melancholy anime scene with a lonely character, rain, a farewell, regret or a painful memory" },
+  // Fight: distinguish active combat poses and impacts from ordinary dramatic close-ups.
   { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
   { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
   { key: "fight", text: "dynamic anime fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
+  { key: "fight", text: "anime action battle with speed lines, energy blasts, sword clashes, martial arts or a visible attack impact" },
+  // Comedy: include chibi reactions and slapstick visual gags.
   { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
   { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
   { key: "comedy", text: "humorous anime scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
+  { key: "comedy", text: "anime gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
-  { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" }
+  { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
+  { key: "other", text: "anime scene with neutral conversation, routine activity or a character posing without a clear emotional action" }
 ];
 
 let classifierPromise;

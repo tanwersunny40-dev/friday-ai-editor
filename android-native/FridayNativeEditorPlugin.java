@@ -759,10 +759,45 @@ public class FridayNativeEditorPlugin extends Plugin {
         return details.toString();
     }
 
+    private void validateVideoFile(File file) throws Exception {
+        if (file == null || !file.isFile() || file.length() < 1024) {
+            throw new IllegalStateException("The rendered MP4 is missing or too small.");
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            long duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+            long width = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+            long height = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+            if (duration <= 0 || width <= 0 || height <= 0) {
+                throw new IllegalStateException("The rendered file does not contain a readable video track and duration.");
+            }
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void validateVideoUri(Uri uri) throws Exception {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(getContext(), uri);
+            long duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+            long width = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+            long height = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+            if (duration <= 0 || width <= 0 || height <= 0) {
+                throw new IllegalStateException("The copied Movies file could not be verified as a playable video.");
+            }
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) {}
+        }
+    }
+
     private Uri saveToMovies(File source, int height) throws Exception {
         if (source == null || !source.isFile() || source.length() < 1024) {
             throw new IllegalStateException("Android export output is missing or too small to be a valid video.");
         }
+        // Reject a broken/empty MP4 before creating a visible Movies entry.
+        validateVideoFile(source);
         long expectedBytes = source.length();
         String name = "Friday-Edited-" + System.currentTimeMillis() + ".mp4";
         ContentValues values = new ContentValues();
@@ -794,6 +829,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                     throw new IllegalStateException("The saved video copy is incomplete (" + copiedBytes + "/" + expectedBytes + " bytes).");
                 }
             }
+            // Verify the copied MediaStore item before making it visible to the gallery.
+            validateVideoUri(destination);
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues ready = new ContentValues();
                 ready.put(MediaStore.Video.Media.IS_PENDING, 0);

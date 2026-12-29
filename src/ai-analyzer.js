@@ -358,31 +358,48 @@ export async function analyzeScenes(file, options = {}) {
       item.segmentEnd = Math.min(videoDuration, Math.max(segmentStart, segmentEnd));
     }
 
-    // Group adjacent matching samples into visual sequences. These broad
-    // intervals help ranking and continuity-aware clip selection; they are
-    // estimates from sparse frames, not exact shot or story boundaries.
+    // Group only truly adjacent samples. Skipping "other" samples here
+    // would incorrectly join two separate scenes of the same style across a
+    // long neutral interval and overstate continuity.
     const visualBeats = [];
-    for (const item of results) {
-      if (item.category === "other") continue;
-      const previous = visualBeats[visualBeats.length - 1];
-      if (previous && previous.category === item.category) {
-        previous.end = item.segmentEnd;
-        previous.samples += 1;
-        previous.scoreTotal += item.score;
+    let activeBeat = null;
+    const finishBeat = () => {
+      if (!activeBeat) return;
+      activeBeat.score = activeBeat.scoreTotal / activeBeat.samples;
+      for (let index = activeBeat.firstIndex; index <= activeBeat.lastIndex; index++) {
+        results[index].sequenceSupport = activeBeat.samples;
+      }
+      delete activeBeat.scoreTotal;
+      delete activeBeat.firstIndex;
+      delete activeBeat.lastIndex;
+      visualBeats.push(activeBeat);
+      activeBeat = null;
+    };
+    for (let index = 0; index < results.length; index++) {
+      const item = results[index];
+      if (item.category === "other") {
+        finishBeat();
+        continue;
+      }
+      if (activeBeat && activeBeat.category === item.category) {
+        activeBeat.end = item.segmentEnd;
+        activeBeat.samples += 1;
+        activeBeat.scoreTotal += item.score;
+        activeBeat.lastIndex = index;
       } else {
-        visualBeats.push({
+        finishBeat();
+        activeBeat = {
           start: item.segmentStart,
           end: item.segmentEnd,
           category: item.category,
           samples: 1,
-          scoreTotal: item.score
-        });
+          scoreTotal: item.score,
+          firstIndex: index,
+          lastIndex: index
+        };
       }
     }
-    for (const beat of visualBeats) {
-      beat.score = beat.scoreTotal / beat.samples;
-      delete beat.scoreTotal;
-    }
+    finishBeat();
 
     const totals = { romantic: 0, sad: 0, fight: 0, comedy: 0, other: 0 };
     for (const item of results) totals[item.category] += item.score;

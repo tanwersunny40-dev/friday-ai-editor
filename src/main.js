@@ -41,7 +41,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.8</div>
+      <div class="version">AI VIDEO EDITOR 3.5.9</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -172,7 +172,7 @@ $("subtitleMode").addEventListener("change", (event) => {
     return;
   }
   if (state.nativeVideoUri) {
-    $("subtitleInfo").textContent = "Subtitles need a browser-selected video file. Tap “Select your video” below the Android native button and choose this same video again. Native Android selection cannot provide audio to the subtitle speech model yet.";
+    $("subtitleInfo").textContent = "Friday will extract audio from the selected Android highlight scenes and generate subtitles on this phone.";
     setStatus("To use subtitles, reselect the video with “Select your video”.");
     return;
   }
@@ -236,7 +236,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     if (state.subtitleMode !== "off") {
       $("subtitleInfo").textContent = "Subtitle mode is still selected, but Friday will extract audio from the selected highlight scenes on Android for subtitle generation.";
     } else {
-      $("subtitleInfo").textContent = "Subtitles are off. Choose a language if you want subtitles; Android-native selection currently needs the browser file picker for subtitle audio.";
+      $("subtitleInfo").textContent = "Subtitles are off. Choose a language if you want Friday to generate subtitles from the selected highlight scenes.";
     }
     if (state.music) {
       state.music = null;

@@ -407,6 +407,13 @@ public class FridayNativeEditorPlugin extends Plugin {
             // clipped segments; some document providers cannot reliably seek.
             cachedSource = copySourceToCache(Uri.parse(uriText));
             final File sourceCache = cachedSource;
+            if (exportCancelled) {
+                sourceCache.delete();
+                exportStarting = false;
+                exportCancelled = false;
+                call.reject("Android export was cancelled before rendering started.");
+                return;
+            }
             final Uri source = Uri.fromFile(sourceCache);
             // Read the source duration once and clamp every requested clip to
             // the actual media bounds. Invalid end timestamps can otherwise make
@@ -421,6 +428,13 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             if (sourceDurationMs <= 0) {
                 throw new IllegalStateException("Android could not read the source video duration.");
+            }
+            if (exportCancelled) {
+                sourceCache.delete();
+                exportStarting = false;
+                exportCancelled = false;
+                call.reject("Android export was cancelled before rendering started.");
+                return;
             }
             List<EditedMediaItem> items = new ArrayList<>();
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
@@ -540,6 +554,13 @@ public class FridayNativeEditorPlugin extends Plugin {
                     })
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
+            }
+            if (exportCancelled) {
+                sourceCache.delete();
+                exportStarting = false;
+                exportCancelled = false;
+                call.reject("Android export was cancelled before rendering started.");
+                return;
             }
             if (items.isEmpty()) {
                 throw new IllegalArgumentException("No valid clips remain after checking the source video's duration.");

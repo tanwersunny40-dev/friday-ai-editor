@@ -33,14 +33,15 @@ const state = {
   subtitleUrl: null,
   outputUrl: null,
   filterPreset: "none",
-  filterIntensity: 70
+  filterIntensity: 70,
+  cancelRequested: false
 };
 
 app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.3</div>
+      <div class="version">AI VIDEO EDITOR 3.5.4</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -169,11 +170,22 @@ $("subtitleMode").addEventListener("change", (event) => {
   $("subtitleInfo").textContent = state.subtitleMode === "off" ? "Subtitles are off." : "Friday will transcribe the video audio and create " + (state.subtitleMode === "hi" ? "Hindi" : state.subtitleMode === "en" ? "English" : state.subtitleMode === "ja-en" ? "Japanese-to-English" : "Japanese-to-Hindi") + " subtitles.";
 });
 $("cancelExportBtn").addEventListener("click", async () => {
-  if (!state.busy || !Capacitor.isNativePlatform()) return;
+  if (!state.busy) return;
   $("cancelExportBtn").disabled = true;
-  setStatus("Requesting export cancellation...");
-  try { await NativeEditor.cancelExport(); setStatus("Cancellation requested. Waiting for Android to stop..."); }
-  catch (error) { setStatus("Could not cancel export: " + (error?.message || error)); }
+  state.cancelRequested = true;
+  if (state.nativeVideoUri) {
+    setStatus("Requesting Android export cancellation...");
+    try { await NativeEditor.cancelExport(); setStatus("Cancellation requested. Waiting for Android to stop..."); }
+    catch (error) { setStatus("Could not cancel export: " + (error?.message || error)); }
+    return;
+  }
+  setStatus("Stopping browser video engine...");
+  const activeEngine = state.ffmpeg;
+  state.ffmpeg = null;
+  if (activeEngine) {
+    try { activeEngine.terminate(); } catch (error) { console.warn("FFmpeg stop:", error); }
+  }
+  setStatus("Export cancelled. Friday is cleaning up.");
 });
 $("nativeMusicBtn").addEventListener("click", async () => {
   if (state.busy) return;
@@ -850,6 +862,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
   // can stall or exhaust memory on Android browsers.
   const list = [];
   for (let index = 0; index < clips.length; index++) {
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
     const clip = clips[index];
     const partName = `friday-part-${index}.mp4`;
     const clipFilter = state.style === "mixed"
@@ -892,6 +905,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     list.push(`file '${partName}'`);
   }
 
+  if (state.cancelRequested) throw new Error("Export cancelled by user.");
   await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\n") + "\n"));
   setStatus("Joining finished clips (fast mode)...");
   const joinArgs = ["-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
@@ -974,8 +988,12 @@ async function exportVideo() {
   if (state.busy) return;
 
   state.busy = true;
+  state.cancelRequested = false;
   $("editBtn").disabled = true;
   $("analyzeBtn").disabled = true;
+  $("cancelExportBtn").hidden = false;
+  $("cancelExportBtn").disabled = false;
+  $("cancelExportBtn").textContent = "Cancel Export";
   setProcessingControls(true);
   if (state.outputUrl) {
     URL.revokeObjectURL(state.outputUrl);
@@ -1089,13 +1107,29 @@ async function exportVideo() {
     const videoFilter = getVideoFilter();
     setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
 
-    const audioAvailable = await hasAudioStream(ffmpeg, inputName);
+    let audioAvailable = await hasAudioStream(ffmpeg, inputName);
     try {
       await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);
     } catch (joinError) {
-      const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
-      throw new Error((joinError?.message || "Clip rendering/join failed") +
-        (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
+      if (state.cancelRequested) throw new Error("Export cancelled by user.");
+      if (!audioAvailable) {
+        const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
+        throw new Error((joinError?.message || "Clip rendering/join failed") +
+          (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
+      }
+      // Some Android codecs fail while decoding or muxing source audio. Retry
+      // the same selected video clips without audio rather than losing the edit.
+      setStatus("Audio compatibility retry: exporting selected clips without sound...");
+      state.outputNotice = (state.outputNotice ? state.outputNotice + " " : "") +
+        "The source audio could not be processed on this device; the video was recovered without audio.";
+      audioAvailable = false;
+      try {
+        await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, false);
+      } catch (videoOnlyError) {
+        const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
+        throw new Error((videoOnlyError?.message || joinError?.message || "Clip rendering/join failed") +
+          (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
+      }
     }
 
     if (state.subtitleMode !== "off") {
@@ -1214,6 +1248,7 @@ async function exportVideo() {
       try { await ffmpeg.deleteFile("friday-with-music.mp4"); } catch {}
     }
 
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
     const data = await ffmpeg.readFile(outputName);
     if (!data || data.length < 1024) throw new Error("Final MP4 is empty or incomplete. Try 480p or a shorter output.");
     const blob = new Blob([data], { type: "video/mp4" });
@@ -1232,6 +1267,11 @@ async function exportVideo() {
 
   } catch (error) {
     console.error("Friday export error:", error);
+    if (state.cancelRequested) {
+      setStatus("Export cancelled. Temporary files are being cleared.");
+      $("analysis").textContent = "Export cancelled. Select Start AI Editing when you are ready to try again.";
+      return;
+    }
     const detail =
       error?.message ||
       (typeof error === "string" ? error : "") ||
@@ -1260,6 +1300,7 @@ async function exportVideo() {
       }
     }
     state.busy = false;
+    state.cancelRequested = false;
     setProcessingControls(false);
     $("cancelExportBtn").hidden = true;
     $("cancelExportBtn").disabled = false;

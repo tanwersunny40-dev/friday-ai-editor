@@ -334,6 +334,9 @@ function snapClipsToBeats(clips, beats, videoDuration) {
 $("videoInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
+  // Clearing the picker value keeps the File object alive while allowing the
+  // user to choose the same file again after a failed analysis/export.
+  event.target.value = "";
 
   // Android download providers sometimes report a blank or generic MIME
   // type (application/octet-stream) for valid anime MP4 files. Trust a known
@@ -378,9 +381,12 @@ $("videoInput").addEventListener("change", (event) => {
 $("musicInput").addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
-
-  if (!file.type.startsWith("audio/")) {
-    alert("Please select a valid audio file.");
+  // Keep the File reference in state, but permit reselecting this same track.
+  event.target.value = "";
+  const audioExtension = /\.(mp3|m4a|aac|wav|ogg|opus|flac|wma)$/i.test(file.name || "");
+  const audioMime = /^audio\//i.test(file.type || "");
+  if (!audioMime && !audioExtension) {
+    alert("Please select a valid audio file (MP3, M4A, AAC, WAV, OGG or FLAC).");
     return;
   }
 

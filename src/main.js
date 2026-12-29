@@ -41,7 +41,7 @@ app.innerHTML = `
     <header class="header">
       <div class="logo">FRIDAY</div>
       <div class="version">AI VIDEO EDITOR 3.5.0</div>
-      <p>Offline-first intelligent video editing</p>
+      <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
     <section class="panel">
@@ -52,6 +52,7 @@ app.innerHTML = `
         <span>Select your video</span>
       </label>
       <p id="videoInfo">No video selected</p>
+      <p class="hint">AI Mode: Hybrid · Quality priority: Balance. Friday downloads its visual model online, analyzes on this phone, and can reuse the cached model offline.</p>
       <video id="preview" controls playsinline></video>
     </section>
 
@@ -62,7 +63,7 @@ app.innerHTML = `
         <option value="sad">Sad Emotional</option>
         <option value="fight">Anime Fight</option>
         <option value="comedy">Comedy</option>
-        <option value="mixed">Mixed Emotions (Romantic + Sad + Comedy)</option>
+        <option value="mixed">Mixed Emotions (Romantic + Sad + Fight + Comedy)</option>
       </select>
     </section>
 
@@ -622,8 +623,10 @@ async function analyzeVideo() {
       .join("");
 
     $("analysis").innerHTML = `
+      <p><strong>AI mode:</strong> Hybrid (online model download, on-device inference)</p>
       <p><strong>AI model:</strong> ${result.model}</p>
       <p><strong>Frames analyzed:</strong> ${result.framesAnalyzed}</p>
+      <p><strong>Continuous visual sequences:</strong> ${(result.visualBeats || []).length}</p>
       <h3>Style ranking</h3>
       ${rows}
       <h3>Frame results</h3>
@@ -735,7 +738,8 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
           const nearby = matchingByCategory[category].filter((other) =>
             other !== scene && Math.abs(other.time - scene.time) <= Math.max(10, videoDuration / 24)
           ).length;
-          const continuity = Math.min(0.12, nearby * 0.03);
+          const continuity = Math.min(0.12, nearby * 0.03) +
+        Math.min(0.10, Math.max(0, Number(scene.sequenceSupport || 1) - 1) * 0.025);
           const motionWeight = category === "fight" ? 0.18 : 0.05;
           // Sparse-frame difference is motion evidence, not a reliable cut detector.
           // Do not penalize fast action as if it were an unsafe scene boundary.

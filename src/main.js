@@ -1117,14 +1117,14 @@ async function exportVideo() {
         ? [
             "-i", outputName, "-stream_loop", "-1", "-i", "background-music",
             "-filter_complex", "[0:a]volume=1[original];[1:a]volume=0.18[music];[original][music]amix=inputs=2:duration=first:dropout_transition=2[audio]",
-            "-map", "0:v:0", "-map", "[audio]"
+            "-map", "0:v:0", "-map", "[audio]", "-map", "0:s?"
           ]
         : [
             "-i", outputName, "-stream_loop", "-1", "-i", "background-music",
-            "-map", "0:v:0", "-map", "1:a:0"
+            "-map", "0:v:0", "-map", "1:a:0", "-map", "0:s?"
           ];
       musicArgs.push(
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-c:s", "copy",
         "-shortest", "friday-with-music.mp4"
       );
       const musicExit = await ffmpeg.exec(musicArgs);

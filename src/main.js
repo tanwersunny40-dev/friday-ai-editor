@@ -1204,8 +1204,17 @@ async function exportVideo() {
         : ". If this mentions SharedArrayBuffer, the browser needs cross-origin isolation. If it mentions worker/core, check the bundled FFmpeg engine.");
   } finally {
     if (state.ffmpeg?.loaded) {
-      const temporaryFiles = ["input-video.mp4", "friday-concat.txt", "background-music", "friday-with-music.mp4", "friday-output.mp4", "friday-audio.wav", "friday-subtitles.srt", "friday-subtitled.mp4"];
-      for (let i = 0; i < 100; i++) temporaryFiles.push("friday-part-" + i + ".mp4");
+      const temporaryFiles = [
+        "input-video.mp4", "friday-concat.txt", "background-music",
+        "friday-with-music.mp4", "friday-output.mp4",
+        "friday-subtitles.srt", "friday-subtitled.mp4"
+      ];
+      // Subtitle extraction can create up to 60 thirty-second WAV chunks for
+      // a 30-minute source. Remove every generated chunk even after a failure.
+      for (let i = 0; i < 128; i++) {
+        temporaryFiles.push("friday-audio-" + String(i).padStart(3, "0") + ".wav");
+      }
+      for (let i = 0; i < 256; i++) temporaryFiles.push("friday-part-" + i + ".mp4");
       for (const name of temporaryFiles) {
         try { await state.ffmpeg.deleteFile(name); } catch {}
       }

@@ -19,9 +19,12 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
+      // Keep caches owned by Transformers.js and other app features. Older
+      // Friday shell caches are safe to remove; deleting every origin cache
+      // here also erased downloaded AI model files and broke offline reuse.
       return Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith("friday-editor-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       );
     })

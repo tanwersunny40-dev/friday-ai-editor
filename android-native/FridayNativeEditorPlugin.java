@@ -18,6 +18,8 @@ import android.provider.OpenableColumns;
 
 import androidx.activity.result.ActivityResult;
 
+import org.json.JSONObject;
+
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -271,7 +273,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 long outputOffsetUs = 0L;
                 int writtenSamples = 0;
                 for (int clipIndex = 0; clipIndex < clips.length(); clipIndex++) {
-                    JSObject clip = clips.getJSONObject(clipIndex);
+                    JSONObject clip = clips.getJSONObject(clipIndex);
                     double startSeconds = clip == null ? -1 : clip.optDouble("start", -1.0);
                     double durationSeconds = clip == null ? 0 : clip.optDouble("duration", 0.0);
                     if (startSeconds < 0 || durationSeconds <= 0) continue;

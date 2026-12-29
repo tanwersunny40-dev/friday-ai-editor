@@ -85,6 +85,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 analysisUri = null;
             }
         }
+        // Release the dedicated worker after the queued retriever cleanup.
+        // shutdown() lets that final task finish instead of leaking the thread.
+        worker.shutdown();
         super.handleOnDestroy();
     }
 
@@ -767,7 +770,12 @@ public class FridayNativeEditorPlugin extends Plugin {
             if (input == null) throw new IllegalStateException("Android could not open the selected video.");
             byte[] buffer = new byte[1024 * 1024];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = input.read(buffer)) != -1) {
+                if (exportCancelled) {
+                    throw new IllegalStateException("Android export was cancelled while copying the source video.");
+                }
+                output.write(buffer, 0, count);
+            }
             output.getFD().sync();
         } catch (Exception error) {
             target.delete();

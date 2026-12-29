@@ -922,7 +922,7 @@ async function cleanupFfmpegWorkspace(ffmpeg) {
     "background-music", "friday-with-music.mp4"
   ];
   for (let index = 0; index < 256; index++) files.push(`friday-part-${index}.mp4`);
-  for (let index = 0; index < 128; index++) {
+  for (let index = 0; index < 256; index++) {
     files.push("friday-audio-" + String(index).padStart(3, "0") + ".wav");
   }
   for (const name of files) {
@@ -1065,42 +1065,47 @@ async function exportVideo() {
 
     if (state.subtitleMode !== "off") {
       try {
-      // Decode and transcribe short audio windows instead of decoding a full
-      // 20–30 minute WAV into one AudioBuffer (which can consume >1 GB RAM).
-      setStatus("Extracting audio in 30-second subtitle chunks...");
-      const chunkSeconds = 30;
-      const audioExit = await ffmpeg.exec([
-        "-i", inputName, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
-        "-f", "segment", "-segment_time", String(chunkSeconds), "-reset_timestamps", "1",
-        "friday-audio-%03d.wav"
-      ]);
-      if (audioExit !== 0) throw new Error("Could not extract audio for subtitles. Check that the video contains an audio track.");
-      setStatus("Friday is transcribing speech and translating subtitles in short chunks.");
+      // Only transcribe audio belonging to the selected highlight clips.
+      // A 30-minute source may yield a 1-minute edit; processing the full
+      // soundtrack wastes CPU, model time and memory on dialogue never used.
+      setStatus("Extracting speech only from selected highlight scenes...");
       const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
       const sourceSubtitleChunks = [];
-      const expectedChunks = Math.ceil(metadata.duration / chunkSeconds);
+      const expectedChunks = clips.length;
       let foundAudioChunk = false;
-      for (let chunkIndex = 0; chunkIndex < expectedChunks; chunkIndex++) {
+      for (let chunkIndex = 0; chunkIndex < clips.length; chunkIndex++) {
+        const clip = clips[chunkIndex];
         const audioName = "friday-audio-" + String(chunkIndex).padStart(3, "0") + ".wav";
+        setStatus("Preparing subtitle audio " + (chunkIndex + 1) + "/" + expectedChunks + "...");
+        const audioExit = await ffmpeg.exec([
+          "-ss", String(clip.start), "-i", inputName, "-t", String(clip.duration),
+          "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", audioName
+        ]);
+        if (audioExit !== 0) {
+          console.warn("Could not extract subtitle audio for selected clip", chunkIndex);
+          continue;
+        }
         let wav;
-        try { wav = await ffmpeg.readFile(audioName); } catch { break; }
-        if (!wav || wav.length < 128) continue;
+        try { wav = await ffmpeg.readFile(audioName); } catch { wav = null; }
+        if (!wav || wav.length < 128) {
+          try { await ffmpeg.deleteFile(audioName); } catch {}
+          continue;
+        }
         foundAudioChunk = true;
-        const chunkDuration = Math.min(chunkSeconds, metadata.duration - chunkIndex * chunkSeconds);
-        const captions = await createSubtitles(wav, chunkDuration, target, (event) => {
-          if (event.stage === "translate") setStatus("Subtitle chunk " + (chunkIndex + 1) + "/" + expectedChunks + " · translating line " + event.current + "/" + event.total);
-          else setStatus("Subtitle chunk " + (chunkIndex + 1) + "/" + expectedChunks + " · loading speech model");
+        const captions = await createSubtitles(wav, clip.duration, target, (event) => {
+          if (event.stage === "translate") setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · translating line " + event.current + "/" + event.total);
+          else setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · loading speech model");
         });
         for (const caption of captions) {
           sourceSubtitleChunks.push({
             ...caption,
-            start: caption.start + chunkIndex * chunkSeconds,
-            end: caption.end + chunkIndex * chunkSeconds
+            start: caption.start + clip.start,
+            end: caption.end + clip.start
           });
         }
         try { await ffmpeg.deleteFile(audioName); } catch {}
       }
-      if (!foundAudioChunk) throw new Error("No readable audio chunks were created. Check that the video contains an audio track.");
+      if (!foundAudioChunk) throw new Error("No readable speech audio was extracted from the selected highlight clips. Check that the chosen scenes contain audio.");
       state.subtitleChunks = sourceSubtitleChunks;
       // Remap original-video caption times into the concatenated montage timeline.
       let montageOffset = 0;
@@ -1211,7 +1216,7 @@ async function exportVideo() {
       ];
       // Subtitle extraction can create up to 60 thirty-second WAV chunks for
       // a 30-minute source. Remove every generated chunk even after a failure.
-      for (let i = 0; i < 128; i++) {
+      for (let i = 0; i < 256; i++) {
         temporaryFiles.push("friday-audio-" + String(i).padStart(3, "0") + ".wav");
       }
       for (let i = 0; i < 256; i++) temporaryFiles.push("friday-part-" + i + ".mp4");

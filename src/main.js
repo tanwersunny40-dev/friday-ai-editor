@@ -1059,6 +1059,7 @@ async function exportVideo() {
     }
 
     if (state.subtitleMode !== "off") {
+      try {
       // Decode and transcribe short audio windows instead of decoding a full
       // 20–30 minute WAV into one AudioBuffer (which can consume >1 GB RAM).
       setStatus("Extracting audio in 30-second subtitle chunks...");
@@ -1134,6 +1135,12 @@ async function exportVideo() {
         $("subtitleInfo").textContent = "Subtitles created as a separate SRT file. This MP4 could not accept an embedded subtitle track on this device.";
       }
       if ($("subtitleInfo").textContent.startsWith("Friday will")) $("subtitleInfo").textContent = "Subtitles created. If the player supports subtitle tracks, turn them on; the separate SRT file is also available.";
+      } catch (subtitleError) {
+        const reason = subtitleError?.message || String(subtitleError);
+        $("subtitleInfo").textContent = "Subtitle generation could not finish: " + reason + ". The edited video will still be exported without subtitles.";
+        setStatus("Subtitle generation skipped; continuing video export...");
+        console.warn("Friday subtitle generation error:", subtitleError);
+      }
     }
 
     if (state.music) {

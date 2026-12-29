@@ -35,7 +35,8 @@ const state = {
   filterPreset: "none",
   filterIntensity: 70,
   cancelRequested: false,
-  nativeExportStarted: false
+  nativeExportStarted: false,
+  nativeSubtitleAudioStarted: false
 };
 
 app.innerHTML = `
@@ -184,7 +185,13 @@ $("cancelExportBtn").addEventListener("click", async () => {
   state.cancelRequested = true;
   if (state.nativeVideoUri) {
     if (!state.nativeExportStarted) {
-      setStatus("Cancellation requested. Friday will stop before Android rendering starts.");
+      if (state.nativeSubtitleAudioStarted) {
+        setStatus("Cancelling Android subtitle audio extraction...");
+        try { await NativeEditor.cancelSubtitleAudio(); }
+        catch (error) { console.warn("Subtitle audio cancellation:", error); }
+      } else {
+        setStatus("Cancellation requested. Friday will stop before Android rendering starts.");
+      }
       return;
     }
     setStatus("Requesting Android export cancellation...");
@@ -1057,10 +1064,16 @@ async function exportVideo() {
           state.subtitleUrl = null;
           state.subtitleChunks = null;
           $("subtitleDownload").hidden = true;
-          const audio = await NativeEditor.extractAudioForSubtitles({
-            uri: state.nativeVideoUri,
-            clips
-          });
+          state.nativeSubtitleAudioStarted = true;
+          let audio;
+          try {
+            audio = await NativeEditor.extractAudioForSubtitles({
+              uri: state.nativeVideoUri,
+              clips
+            });
+          } finally {
+            state.nativeSubtitleAudioStarted = false;
+          }
           try {
             const audioUrl = Capacitor.convertFileSrc(audio.path);
             const audioResponse = await fetch(audioUrl);

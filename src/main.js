@@ -1159,7 +1159,9 @@ async function exportVideo() {
     }
 
     const metadata = await getVideoMetadata(state.video);
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
     const ffmpeg = await loadFFmpeg();
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
     setStatus("Clearing temporary files from previous exports...");
     await cleanupFfmpegWorkspace(ffmpeg);
 
@@ -1168,6 +1170,7 @@ async function exportVideo() {
 
     setStatus("Preparing video...");
     await writeInput(ffmpeg, state.video, inputName);
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
 
     const duration = getTargetDuration(metadata.duration);
     if (!state.analysisResult) {
@@ -1175,11 +1178,13 @@ async function exportVideo() {
       state.analysisResult = await analyzeScenes(state.video, {
         videoElement: $("preview"),
         onProgress: (event) => {
+          if (state.cancelRequested) throw new Error("Export cancelled by user.");
           if (event.stage === "frames") setStatus(`AI finding matching moments: ${event.current}/${event.total}`);
           else if (typeof event.progress === "number") setStatus("Loading visual AI model...");
         }
       });
     }
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
 
     const playbackSpeed = Number(state.speed) || 1;
     // Select enough source footage to produce the requested final duration
@@ -1190,8 +1195,10 @@ async function exportVideo() {
     // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
     const videoFilter = getVideoFilter();
     setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
 
     let audioAvailable = await hasAudioStream(ffmpeg, inputName);
+    if (state.cancelRequested) throw new Error("Export cancelled by user.");
     try {
       await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);
     } catch (joinError) {

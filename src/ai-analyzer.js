@@ -236,9 +236,11 @@ export async function analyzeScenes(file, options = {}) {
     // CLIP inference runs on the phone CPU. A hard cap avoids hundreds of
     // expensive model calls on 20–30 minute videos and reduces WebView OOM risk.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 16 : memory <= 4 ? 48 : memory <= 6 ? 64 : 80)
+      ? (memory <= 2 ? 16 : memory <= 4 ? 56 : memory <= 6 ? 64 : 80)
       : (memory <= 2 ? 16 : memory <= 4 ? 40 : memory <= 6 ? 80 : 120);
-    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 40 : memory <= 6 ? 30 : 24;
+    // Balance quality and phone heat/RAM: add some coverage on mid-tier
+    // Android devices without turning a 30-minute video into hundreds of calls.
+    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 32 : memory <= 6 ? 30 : 24;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -356,6 +358,32 @@ export async function analyzeScenes(file, options = {}) {
       item.segmentEnd = Math.min(videoDuration, Math.max(segmentStart, segmentEnd));
     }
 
+    // Group adjacent matching samples into visual sequences. These broad
+    // intervals help ranking and continuity-aware clip selection; they are
+    // estimates from sparse frames, not exact shot or story boundaries.
+    const visualBeats = [];
+    for (const item of results) {
+      if (item.category === "other") continue;
+      const previous = visualBeats[visualBeats.length - 1];
+      if (previous && previous.category === item.category) {
+        previous.end = item.segmentEnd;
+        previous.samples += 1;
+        previous.scoreTotal += item.score;
+      } else {
+        visualBeats.push({
+          start: item.segmentStart,
+          end: item.segmentEnd,
+          category: item.category,
+          samples: 1,
+          scoreTotal: item.score
+        });
+      }
+    }
+    for (const beat of visualBeats) {
+      beat.score = beat.scoreTotal / beat.samples;
+      delete beat.scoreTotal;
+    }
+
     const totals = { romantic: 0, sad: 0, fight: 0, comedy: 0, other: 0 };
     for (const item of results) totals[item.category] += item.score;
 
@@ -371,8 +399,9 @@ export async function analyzeScenes(file, options = {}) {
       model: "CLIP zero-shot image classification with temporal consistency filtering",
       framesAnalyzed: frameCount,
       scenes: results,
+      visualBeats,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style and temporal consistency filtering. On Android, sampling is capped at 48–80 frames on higher memory tiers and reduced on lower-memory devices. Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. Sparse sampling can still miss very short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 56–80 frames on higher memory tiers and reduced on lower-memory devices. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -36,7 +36,8 @@ const state = {
   filterIntensity: 70,
   cancelRequested: false,
   nativeExportStarted: false,
-  nativeSubtitleAudioStarted: false
+  nativeSubtitleAudioStarted: false,
+  nativeSubtitleProcessing: false
 };
 
 app.innerHTML = `
@@ -189,6 +190,8 @@ $("cancelExportBtn").addEventListener("click", async () => {
         setStatus("Cancelling Android subtitle audio extraction...");
         try { await NativeEditor.cancelSubtitleAudio(); }
         catch (error) { console.warn("Subtitle audio cancellation:", error); }
+      } else if (state.nativeSubtitleProcessing) {
+        setStatus("Stopping subtitle generation...");
       } else {
         setStatus("Cancellation requested. Friday will stop before Android rendering starts.");
       }
@@ -1080,11 +1083,16 @@ async function exportVideo() {
             if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
             const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
             const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
-            state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
-              if (event.stage === "transcribe") setStatus("Friday is transcribing highlight dialogue on this phone...");
-              else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
-              else setStatus("Loading offline subtitle model...");
-            });
+            state.nativeSubtitleProcessing = true;
+            try {
+              state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
+                if (event.stage === "transcribe") setStatus("Friday is transcribing highlight dialogue on this phone...");
+                else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
+                else setStatus("Loading offline subtitle model...");
+              }, () => state.cancelRequested);
+            } finally {
+              state.nativeSubtitleProcessing = false;
+            }
           } finally {
             try { await NativeEditor.deleteSubtitleAudio({ path: audio.path }); }
             catch (cleanupError) { console.warn("Temporary subtitle audio cleanup failed:", cleanupError); }
@@ -1256,7 +1264,7 @@ async function exportVideo() {
         const captions = await createSubtitles(wav, clip.duration, target, (event) => {
           if (event.stage === "translate") setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · translating line " + event.current + "/" + event.total);
           else setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · loading speech model");
-        });
+        }, () => state.cancelRequested);
         if (state.cancelRequested) throw new Error("Export cancelled by user.");
         for (const caption of captions) {
           sourceSubtitleChunks.push({

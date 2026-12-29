@@ -641,7 +641,9 @@ async function analyzeVideo() {
     const isDecode = /decode|frame|seek|media error|codec|video format/i.test(message);
     $("analysis").textContent = "AI analysis failed: " + message +
       (isDecode
-        ? " Gallery playback works, so Friday's browser frame decoder may be failing. Re-select the video, wait for its preview, then retry."
+        ? (Capacitor.isNativePlatform()
+          ? " The browser decoder could not read this file. Use Select video (Android native) and choose the same video; Friday can analyze it with Android's native decoder."
+          : " The browser frame decoder may not support this codec. Try an H.264 MP4, or open Friday in the installed Android app and use Select video (Android native).")
         : " If this is the first run, check internet access for the AI model download.");
     setStatus("AI analysis failed.");
   } finally {
@@ -848,7 +850,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       );
     }
     args.push(
-      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
       "-pix_fmt", "yuv420p"
     );
     if (withAudio) args.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
@@ -872,7 +874,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     setStatus("Retrying video join with compatibility mode...");
     const retryArgs = [
       "-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt",
-      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
       "-pix_fmt", "yuv420p"
     ];
     if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
@@ -906,7 +908,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     ];
     if (withAudio) finalArgs.push("-map", "[outa]", "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
     else finalArgs.push("-an");
-    finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
+    finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
     joinCode = await ffmpeg.exec(finalArgs);
   }

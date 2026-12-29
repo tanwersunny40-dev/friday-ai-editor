@@ -58,6 +58,30 @@ public class FridayNativeEditorPlugin extends Plugin {
     private volatile boolean exportCancelled = false;
     private volatile int exportProgress = 0;
 
+    @Override
+    protected void handleOnDestroy() {
+        // Release the native decoder when Friday's WebView/plugin is destroyed.
+        // Queue cleanup behind any in-flight frame request to avoid racing the
+        // MediaMetadataRetriever while it is decoding a frame.
+        try {
+            worker.execute(() -> {
+                if (analysisRetriever != null) {
+                    try { analysisRetriever.release(); } catch (Exception ignored) {}
+                    analysisRetriever = null;
+                    analysisUri = null;
+                }
+            });
+            worker.shutdown();
+        } catch (Exception ignored) {
+            if (analysisRetriever != null) {
+                try { analysisRetriever.release(); } catch (Exception ignoredAgain) {}
+                analysisRetriever = null;
+                analysisUri = null;
+            }
+        }
+        super.handleOnDestroy();
+    }
+
     @PluginMethod
     public void pickMusic(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);

@@ -234,7 +234,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
       height: picked.height
     };
     if (state.subtitleMode !== "off") {
-      $("subtitleInfo").textContent = "Subtitle mode is still selected, but this Android-native video source cannot yet provide audio to the speech model. To generate subtitles, select the same video with the “Select your video” browser file picker.";
+      $("subtitleInfo").textContent = "Subtitle mode is still selected, but Friday will extract audio from the selected highlight scenes on Android for subtitle generation.";
     } else {
       $("subtitleInfo").textContent = "Subtitles are off. Choose a language if you want subtitles; Android-native selection currently needs the browser file picker for subtitle audio.";
     }
@@ -258,7 +258,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     if (state.subtitleMode === "off") {
       $("subtitleInfo").textContent = "Subtitles are off for this video.";
     } else {
-      $("subtitleInfo").textContent = "Your subtitle language remains selected. To generate subtitles, choose this same video using the browser file picker; Android-native audio transcription is not supported yet.";
+      $("subtitleInfo").textContent = "Your subtitle language remains selected. Friday will extract the selected highlight audio on Android.";
     }
     $("download").hidden = true;
     state.analysisResult = null;
@@ -1054,16 +1054,21 @@ async function exportVideo() {
           uri: state.nativeVideoUri,
           clips
         });
-        const audioUrl = Capacitor.convertFileSrc(audio.path);
-        const audioResponse = await fetch(audioUrl);
-        if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
-        const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
-        const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
-        state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
-          if (event.stage === "transcribe") setStatus("Friday is transcribing highlight dialogue on this phone...");
-          else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
-          else setStatus("Loading offline subtitle model...");
-        });
+        try {
+          const audioUrl = Capacitor.convertFileSrc(audio.path);
+          const audioResponse = await fetch(audioUrl);
+          if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
+          const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+          const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+          state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
+            if (event.stage === "transcribe") setStatus("Friday is transcribing highlight dialogue on this phone...");
+            else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
+            else setStatus("Loading offline subtitle model...");
+          });
+        } finally {
+          try { await NativeEditor.deleteSubtitleAudio({ path: audio.path }); }
+          catch (cleanupError) { console.warn("Temporary subtitle audio cleanup failed:", cleanupError); }
+        }
         const srt = toSRT(state.subtitleChunks);
         state.subtitleUrl = URL.createObjectURL(new Blob([srt], { type: "text/plain;charset=utf-8" }));
         $("subtitleDownload").href = state.subtitleUrl;

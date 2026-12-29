@@ -41,7 +41,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.4</div>
+      <div class="version">AI VIDEO EDITOR 3.5.5</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 

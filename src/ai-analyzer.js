@@ -236,9 +236,9 @@ export async function analyzeScenes(file, options = {}) {
     // CLIP inference runs on the phone CPU. A hard cap avoids hundreds of
     // expensive model calls on 20–30 minute videos and reduces WebView OOM risk.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 16 : memory <= 4 ? 32 : memory <= 6 ? 48 : 72)
-      : (memory <= 2 ? 16 : memory <= 4 ? 32 : memory <= 6 ? 72 : 120);
-    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 60 : memory <= 6 ? 40 : 25;
+      ? (memory <= 2 ? 16 : memory <= 4 ? 48 : memory <= 6 ? 64 : 80)
+      : (memory <= 2 ? 16 : memory <= 4 ? 40 : memory <= 6 ? 80 : 120);
+    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 40 : memory <= 6 ? 30 : 24;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -377,7 +377,7 @@ export async function analyzeScenes(file, options = {}) {
       framesAnalyzed: frameCount,
       scenes: results,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style and temporal consistency filtering (up to 160 on devices reporting more than 6 GB memory). Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. The higher sample cap can still miss very short moments and may take longer on Android. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style and temporal consistency filtering. On Android, sampling is capped at 48–80 frames on higher memory tiers and reduced on lower-memory devices. Browser-reported deviceMemory is only an estimate; analysis speed and available RAM vary. Sparse sampling can still miss very short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -139,6 +139,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 long duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                 int width = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                 int height = (int) parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                if (duration <= 0 || width <= 0 || height <= 0) {
+                    throw new IllegalStateException("The selected file does not contain a readable video track, duration, or frame size. Choose a playable video file.");
+                }
                 JSObject out = new JSObject();
                 out.put("uri", uri.toString());
                 out.put("durationMs", duration);

@@ -1214,6 +1214,7 @@ async function exportVideo() {
       const expectedChunks = clips.length;
       let foundAudioChunk = false;
       for (let chunkIndex = 0; chunkIndex < clips.length; chunkIndex++) {
+        if (state.cancelRequested) throw new Error("Export cancelled by user.");
         const clip = clips[chunkIndex];
         const audioName = "friday-audio-" + String(chunkIndex).padStart(3, "0") + ".wav";
         setStatus("Preparing subtitle audio " + (chunkIndex + 1) + "/" + expectedChunks + "...");
@@ -1236,6 +1237,7 @@ async function exportVideo() {
           if (event.stage === "translate") setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · translating line " + event.current + "/" + event.total);
           else setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · loading speech model");
         });
+        if (state.cancelRequested) throw new Error("Export cancelled by user.");
         for (const caption of captions) {
           sourceSubtitleChunks.push({
             ...caption,
@@ -1286,6 +1288,7 @@ async function exportVideo() {
       }
       if ($("subtitleInfo").textContent.startsWith("Friday will")) $("subtitleInfo").textContent = "Subtitles created. If the player supports subtitle tracks, turn them on; the separate SRT file is also available.";
       } catch (subtitleError) {
+        if (state.cancelRequested) throw subtitleError;
         const reason = subtitleError?.message || String(subtitleError);
         $("subtitleInfo").textContent = "Subtitle generation could not finish: " + reason + ". The edited video will still be exported without subtitles.";
         setStatus("Subtitle generation skipped; continuing video export...");

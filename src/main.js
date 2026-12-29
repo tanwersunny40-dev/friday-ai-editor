@@ -41,7 +41,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.5.7</div>
+      <div class="version">AI VIDEO EDITOR 3.5.8</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -1021,9 +1021,6 @@ async function exportVideo() {
   try {
     if (state.nativeVideoUri) {
       const metadata = state.nativeMetadata;
-      if (state.subtitleMode !== "off") {
-        throw new Error("Subtitles cannot read audio from an Android-native video selection yet. Tap “Select your video” (browser file picker), choose the same video again, then start editing.");
-      }
       if (state.music && !state.nativeMusicUri) {
         throw new Error("A browser-selected music file cannot be passed to Android's native exporter. Select the music again with the Android native music picker, or clear the browser music selection.");
       }
@@ -1047,6 +1044,33 @@ async function exportVideo() {
       const playbackSpeed = Number(state.speed) || 1;
       const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
       const clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
+      if (state.subtitleMode !== "off") {
+        setStatus("Android is extracting audio from the selected highlight scenes for subtitles...");
+        if (state.subtitleUrl) URL.revokeObjectURL(state.subtitleUrl);
+        state.subtitleUrl = null;
+        state.subtitleChunks = null;
+        $("subtitleDownload").hidden = true;
+        const audio = await NativeEditor.extractAudioForSubtitles({
+          uri: state.nativeVideoUri,
+          clips
+        });
+        const audioUrl = Capacitor.convertFileSrc(audio.path);
+        const audioResponse = await fetch(audioUrl);
+        if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
+        const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+        const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+        state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
+          if (event.stage === "transcribe") setStatus("Friday is transcribing highlight dialogue on this phone...");
+          else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
+          else setStatus("Loading offline subtitle model...");
+        });
+        const srt = toSRT(state.subtitleChunks);
+        state.subtitleUrl = URL.createObjectURL(new Blob([srt], { type: "text/plain;charset=utf-8" }));
+        $("subtitleDownload").href = state.subtitleUrl;
+        $("subtitleDownload").download = "Friday-" + state.subtitleMode + "-subtitles.srt";
+        $("subtitleDownload").hidden = false;
+        $("subtitleInfo").textContent = "Subtitles generated for the selected highlight clips. Download the SRT file separately; Android native export does not burn captions into the MP4 yet.";
+      }
       setStatus("Android Media3 is starting export...");
       $("cancelExportBtn").hidden = false;
       $("cancelExportBtn").disabled = false;
@@ -1079,7 +1103,8 @@ async function exportVideo() {
       setProgress(100);
       const nativeWarning = saved.warning ? " " + saved.warning : "";
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
-        "Native export complete. Saved in Movies/Friday on your phone." + nativeWarning);
+        "Native export complete. Saved in Movies/Friday on your phone." +
+        (state.subtitleMode !== "off" ? " Separate subtitle file is ready to download." : "") + nativeWarning);
       $("analysis").textContent = "Saved video: " + saved.fileName +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
         " | Location: Movies/Friday." +

@@ -771,6 +771,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       ? getVideoFilter(clip.category || "romantic")
       : videoFilter;
     const args = [
+      "-y",
       "-ss", clip.start.toFixed(3),
       "-i", inputName,
       "-t", clip.duration.toFixed(3),
@@ -805,7 +806,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
 
   await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\n") + "\n"));
   setStatus("Joining finished clips (fast mode)...");
-  const joinArgs = ["-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
+  const joinArgs = ["-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
   let joinCode = await ffmpeg.exec(joinArgs);
 
   // Some Android decoders produce segment timestamps that cannot be stream-copied.
@@ -813,7 +814,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
   if (joinCode !== 0) {
     setStatus("Retrying video join with compatibility mode...");
     const retryArgs = [
-      "-f", "concat", "-safe", "0", "-i", "friday-concat.txt",
+      "-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt",
       "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
       "-pix_fmt", "yuv420p"
     ];

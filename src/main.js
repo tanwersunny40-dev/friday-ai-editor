@@ -498,9 +498,9 @@ $("filterIntensity").addEventListener("input", (event) => {
   updateFilterPreview();
 });
 $("resetFiltersBtn").addEventListener("click", () => {
-  state.filterPreset = "none";
+  state.filterPreset = "auto";
   state.filterIntensity = 70;
-  $("filterPreset").value = "none";
+  $("filterPreset").value = "auto";
   $("filterIntensity").value = "70";
   updateFilterPreview();
 });

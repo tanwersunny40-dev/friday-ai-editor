@@ -807,10 +807,10 @@ async function analyzeVideo() {
 
     state.analysisResult = result;
     const rows = result.ranking
-      .map((item) => `<p><strong>${item.category}:</strong> ${item.score}% visual similarity score</p>`)
+      .map((item) => `<p><strong>${item.category}:</strong> ${item.score} visual similarity points (not probability)</p>`)
       .join("");
     const sceneRows = result.scenes
-      .map((item) => `<li>${formatTime(item.time)} — <strong>${item.category}</strong> (${Math.round(item.score * 100)}%)</li>`)
+      .map((item) => `<li>${formatTime(item.time)} — <strong>${item.category}</strong> (${Math.round(item.score * 100)} similarity points)</li>`)
       .join("");
 
     $("analysis").innerHTML = `

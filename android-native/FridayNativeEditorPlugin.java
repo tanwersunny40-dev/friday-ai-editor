@@ -666,7 +666,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     // Android may pause between muxer samples while seeking/decoding
                     // long source clips. Allow 30s before declaring a stalled export.
-                    .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                    .setMaxDelayBetweenMuxerSamplesMs(120_000)
                     .build();
                 final boolean hasOptionalMusic = musicUriText != null && !musicUriText.isEmpty();
                 // Retry ladder: remove optional music, then visual effects, then
@@ -737,7 +737,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     Transformer fallback = new Transformer.Builder(getContext())
                                         .setVideoMimeType(MimeTypes.VIDEO_H264)
                                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                                        .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
                                         .build();
                                     activeTransformer = fallback;
                                     fallback.addListener(this);
@@ -756,7 +756,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     Transformer fallback = new Transformer.Builder(getContext())
                                         .setVideoMimeType(MimeTypes.VIDEO_H264)
                                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                                        .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
                                         .build();
                                     activeTransformer = fallback;
                                     fallback.addListener(this);
@@ -774,7 +774,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                         new EditedMediaItemSequence.Builder(videoOnlyItemsForFallback).build();
                                     Transformer videoOnlyFallback = new Transformer.Builder(getContext())
                                         .setVideoMimeType(MimeTypes.VIDEO_H264)
-                                        .setMaxDelayBetweenMuxerSamplesMs(30_000)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
                                         .build();
                                     activeTransformer = videoOnlyFallback;
                                     videoOnlyFallback.addListener(this);

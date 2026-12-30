@@ -501,20 +501,6 @@ $("resetFiltersBtn").addEventListener("click", () => {
 });
 
 async function loadFFmpeg() {
-});
-$("filterIntensity").addEventListener("input", (event) => {
-  state.filterIntensity = Number(event.target.value);
-  updateFilterPreview();
-});
-$("resetFiltersBtn").addEventListener("click", () => {
-  state.filterPreset = "none";
-  state.filterIntensity = 70;
-  $("filterPreset").value = "none";
-  $("filterIntensity").value = "70";
-  updateFilterPreview();
-});
-
-async function loadFFmpeg() {
   if (state.ffmpeg?.loaded) return state.ffmpeg;
 
   setStatus("Loading video engine...");

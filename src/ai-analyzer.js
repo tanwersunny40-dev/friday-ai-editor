@@ -257,6 +257,7 @@ export async function analyzeScenes(file, options = {}) {
     let classifier;
     try {
       classifier = await withTimeout(modelTask, 180000, "AI model loading");
+      onProgress({ stage: "model-ready" });
     } catch (error) {
       if (classifierPromise === modelTask) classifierPromise = null;
       throw error;

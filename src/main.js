@@ -1406,9 +1406,9 @@ async function exportVideo() {
       } catch (subtitleError) {
         if (state.cancelRequested) throw subtitleError;
         const reason = subtitleError?.message || String(subtitleError);
-        $("subtitleInfo").textContent = "Subtitle generation could not finish: " + reason + ". The edited video will still be exported without subtitles.";
-        setStatus("Subtitle generation skipped; continuing video export...");
-        console.warn("Friday subtitle generation error:", subtitleError);
+        $("subtitleInfo").textContent = "Subtitle generation failed: " + reason + ". Friday stopped this export so it does not silently produce a video without the requested subtitles.";
+        console.error("Friday browser subtitle generation error:", subtitleError);
+        throw new Error("Requested subtitles could not be generated; export stopped to avoid a misleading subtitle-free result. " + reason);
       }
     }
 

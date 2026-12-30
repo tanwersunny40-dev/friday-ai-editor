@@ -26,7 +26,10 @@ async function getTranslator(model, onProgress) {
 }
 
 function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
-function hasJapanese(text) { return /[\u3040-\u30ff\u3400-\u9fff]/.test(text); }
+// Hiragana and katakana are reliable Japanese-script signals. The old
+// range also classified Chinese-only text as Japanese and sent it through
+// the Japanese-to-English translation model.
+function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 
 async function translateText(text, target, onProgress) {
   if (target === "en" && !hasHindi(text) && !hasJapanese(text)) return text;

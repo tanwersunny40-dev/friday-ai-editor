@@ -561,6 +561,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             } finally {
                 try { sourceProbe.release(); } catch (Exception ignored) {}
             }
+            final boolean sourceHasAudio = audioTrackCount > 0;
             if (videoTrackCount == 0) {
                 throw new IllegalStateException("No readable video track was found in the selected file. Try an MP4 encoded with H.264.");
             }
@@ -810,7 +811,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
-                                Uri saved = saveToMovies(output, outputHeight, audioTrackCount > 0);
+                                Uri saved = saveToMovies(output, outputHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
                                 result.put("durationMs", exportResult.durationMs);

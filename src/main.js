@@ -782,7 +782,7 @@ async function analyzeVideo() {
   $("editBtn").disabled = true;
   setProcessingControls(true);
   setProgress(0);
-  $("analysis").textContent = "Loading visual AI model. First download needs internet; later runs may use the browser cache.";
+  $("analysis").textContent = "Preparing video for AI analysis...";
 
   try {
     const result = await analyzeScenes(state.video, {
@@ -795,12 +795,26 @@ async function analyzeVideo() {
       shouldCancel: () => state.cancelRequested,
       onProgress: (event) => {
         if (state.cancelRequested) throw new Error("Analysis cancelled by user.");
-        if (event.stage === "frames") {
-          const percent = Math.round((event.current / event.total) * 100);
+        if (event.stage === "model") {
+          $("analysis").textContent = "Loading Friday visual AI model. Keep the app open and internet connected during the first download.";
+          setProgress(0);
+          setStatus("Loading visual AI model...");
+        } else if (event.stage === "frames") {
+          const percent = Math.round(((event.current - 1) / event.total) * 90);
+          $("analysis").textContent = `AI is reading video frame ${event.current} of ${event.total}. Please keep Friday open.`;
+          setProgress(percent);
+          setStatus(`Reading video frame ${event.current} of ${event.total}...`);
+        } else if (event.stage === "classify") {
+          const percent = Math.round(((event.current - 1 + 0.5) / event.total) * 90);
+          $("analysis").textContent = `AI is classifying frame ${event.current} of ${event.total} on this phone.`;
           setProgress(percent);
           setStatus(`AI analyzing frame ${event.current} of ${event.total}...`);
         } else if (typeof event.progress === "number") {
-          setStatus("Downloading/loading AI model...");
+          const percent = Math.max(0, Math.min(100, Math.round(event.progress)));
+          const file = event.file ? String(event.file).split("/").pop() : "model files";
+          $("analysis").textContent = `Downloading AI model: ${percent}% — ${file}. Keep Friday open and connected to the internet.`;
+          setProgress(Math.round(percent * 0.25));
+          setStatus(`Downloading AI model: ${percent}%...`);
         }
       }
     });

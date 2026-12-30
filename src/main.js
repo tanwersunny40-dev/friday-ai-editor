@@ -700,7 +700,17 @@ function getVideoFilter(style = state.style, visualStats = null) {
     ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
   if (state.filterPreset === "none") return crop;
-  return [crop, state.filterPreset === "auto" ? "null" : getStyleFilter(style), getProfessionalFilter(visualStats, style)].filter((item) => item && item !== "null").join(",");
+  // Auto mode applies the selected edit-style look plus per-frame correction.
+  // A manual preset replaces that look; it must not silently stack a second
+  // style filter or remain strong when the intensity slider is set to zero.
+  const creativeFilter = state.filterPreset === "auto"
+    ? getStyleFilter(style)
+    : getProfessionalFilter(visualStats, style);
+  const adaptiveFilter = state.filterPreset === "auto"
+    ? getProfessionalFilter(visualStats, style)
+    : "null";
+  return [crop, creativeFilter, adaptiveFilter]
+    .filter((item) => item && item !== "null").join(",");
 }
 
 function getPreviewVisualStats(video) {

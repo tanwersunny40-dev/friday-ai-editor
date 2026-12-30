@@ -31,6 +31,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.Presentation;
+import androidx.media3.effect.Brightness;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
 import androidx.media3.effect.HslAdjustment;
@@ -546,9 +547,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                     if ("romantic".equals(clipStyle)) saturationGain *= 1.02f;
                     if ("comedy".equals(clipStyle)) saturationGain *= 1.04f;
                     float saturationAdjustment = Math.max(-12f, Math.min(18f, (saturationGain - 1f) * 100f)) * correction;
+                    videoEffects.add(new Brightness(exposureAdjustment));
                     videoEffects.add(new RgbAdjustment.Builder()
                         .setRedScale(Math.max(0.90f, Math.min(1.12f, red)))
-                        .setGreenScale(1f + exposureAdjustment)
+                        .setGreenScale(1f)
                         .setBlueScale(Math.max(0.90f, Math.min(1.12f, blue))).build());
                     videoEffects.add(new HslAdjustment.Builder().adjustSaturation(saturationAdjustment).build());
                     videoEffects.add(new Contrast(contrastAdjustment * correction));

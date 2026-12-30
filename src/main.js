@@ -32,7 +32,7 @@ const state = {
   subtitleChunks: null,
   subtitleUrl: null,
   outputUrl: null,
-  filterPreset: "none",
+  filterPreset: "auto",
   filterIntensity: 70,
   cinematicFades: true,
   audioPolish: true,
@@ -108,6 +108,7 @@ app.innerHTML = `
       <h2>4. Professional Filters & Effects</h2>
       <label for="filterPreset">Color Filter</label>
       <select id="filterPreset">
+        <option value="auto" selected>Auto AI Frame Match (Recommended)</option>
         <option value="none">Original / No Filter</option>
         <option value="cinematic">Cinematic</option>
         <option value="warm">Warm Golden</option>
@@ -618,9 +619,32 @@ function getStyleFilter(style = state.style) {
   }
 }
 
-function getProfessionalFilter() {
+function getAdaptiveFrameFilter(stats = {}, style = state.style) {
+  const brightness = Math.max(0, Math.min(1, Number(stats.brightness ?? 0.5)));
+  const saturation = Math.max(0, Math.min(1, Number(stats.saturation ?? 0.3)));
+  const contrast = Math.max(0, Math.min(0.5, Number(stats.contrast ?? 0.18)));
+  const warmth = Math.max(-1, Math.min(1, Number(stats.warmth ?? 0)));
+  const amount = Math.max(0, Math.min(1, state.filterIntensity / 100));
+  const brightnessFix = Math.max(-0.09, Math.min(0.09, (0.48 - brightness) * 0.28)) * amount;
+  let saturationGain = Math.max(0.88, Math.min(1.24, 1.08 + (0.34 - saturation) * 0.42));
+  let contrastGain = Math.max(0.98, Math.min(1.16, 1.06 + (0.20 - contrast) * 0.28));
+  let red = 1, blue = 1;
+  if (warmth > 0.055) { red -= Math.min(0.045, warmth * 0.10); blue += Math.min(0.045, warmth * 0.10); }
+  else if (warmth < -0.055) { red += Math.min(0.045, -warmth * 0.10); blue -= Math.min(0.045, -warmth * 0.10); }
+  if (style === "sad") { saturationGain *= 0.94; blue += 0.025; }
+  if (style === "romantic") { red += 0.025; saturationGain *= 1.02; }
+  if (style === "fight") contrastGain += 0.035;
+  if (style === "comedy") saturationGain *= 1.04;
+  saturationGain = 1 + (saturationGain - 1) * amount;
+  contrastGain = 1 + (contrastGain - 1) * amount;
+  red = 1 + (red - 1) * amount; blue = 1 + (blue - 1) * amount;
+  return "eq=brightness=" + brightnessFix.toFixed(3) + ":saturation=" + saturationGain.toFixed(3) + ":contrast=" + contrastGain.toFixed(3) + ",colorbalance=rs=" + (red - 1).toFixed(3) + ":bs=" + (blue - 1).toFixed(3);
+}
+
+function getProfessionalFilter(visualStats, style = state.style) {
   const amount = Math.max(0, Math.min(1, state.filterIntensity / 100));
   const mix = (value) => (1 + (value - 1) * amount).toFixed(3);
+  if (state.filterPreset === "auto") return getAdaptiveFrameFilter(visualStats, style);
   switch (state.filterPreset) {
     case "cinematic": return `eq=saturation=${mix(0.82)}:contrast=${mix(1.22)}:brightness=${(0.012 * amount).toFixed(3)},colorbalance=rs=${(-0.035 * amount).toFixed(3)}:bs=${(0.045 * amount).toFixed(3)}`;
     case "warm": return `colorbalance=rs=${(0.10 * amount).toFixed(3)}:gs=${(0.025 * amount).toFixed(3)}:bs=${(-0.09 * amount).toFixed(3)},eq=saturation=${mix(1.16)}`;
@@ -633,7 +657,7 @@ function getProfessionalFilter() {
   }
 }
 
-function getVideoFilter(style = state.style) {
+function getVideoFilter(style = state.style, visualStats = null) {
   const height = Number(state.quality);
   const aspect = state.aspect;
   let crop = aspect === "9:16"
@@ -642,7 +666,7 @@ function getVideoFilter(style = state.style) {
   if (height === 480) crop = aspect === "9:16"
     ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
-  return [crop, getStyleFilter(style), getProfessionalFilter()].filter((item) => item && item !== "null").join(",");
+  return [crop, getStyleFilter(style), getProfessionalFilter(visualStats, style)].filter((item) => item && item !== "null").join(",");
 }
 
 function updateFilterPreview() {
@@ -659,9 +683,11 @@ function updateFilterPreview() {
   };
   $("preview").style.filter = map[state.filterPreset] || "";
   $("filterIntensityValue").textContent = state.filterIntensity + "%";
-  $("filterInfo").textContent = state.filterPreset === "none"
-    ? "Original colors selected. No creative color filter will be applied."
-    : state.filterPreset + " filter preview at " + state.filterIntensity + "% intensity.";
+  $("filterInfo").textContent = state.filterPreset === "auto"
+    ? "AI measures brightness, contrast, saturation and color temperature in each analyzed frame, then adjusts each selected clip separately."
+    : state.filterPreset === "none"
+      ? "Original colors selected. No creative color filter will be applied."
+      : state.filterPreset + " filter preview at " + state.filterIntensity + "% intensity.";
 }
 
 async function analyzeVideo() {
@@ -830,6 +856,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
       const duration = Math.min(clipLength, available);
       return {
         category,
+        visualStats: scene.visualStats || null,
         start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.
@@ -924,9 +951,10 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
     const clip = clips[index];
     const partName = `friday-part-${index}.mp4`;
-    const clipFilter = state.style === "mixed"
-      ? getVideoFilter(clip.category || "romantic")
-      : videoFilter;
+    const clipFilter = getVideoFilter(
+      state.style === "mixed" ? (clip.category || "romantic") : state.style,
+      clip.visualStats
+    );
     const args = [
       "-y",
       "-ss", clip.start.toFixed(3),

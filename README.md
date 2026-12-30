@@ -53,5 +53,5 @@ Friday can transcribe speech and translate subtitle text to Hindi and/or English
 - If the app was already installed, install the newly built APK to replace the previous version. A website/PWA update does not automatically replace the native Android APK.
 
 
-### Soundtrack cut alignment
-Friday can optionally align selected cuts to nearby soundtrack energy peaks for source videos up to five minutes and 100 MB. This bounded feature is intentionally skipped on longer/larger videos to avoid decoding a full episode soundtrack into Android memory.
+### Audio and cut timing
+Friday currently selects cuts from the visual scene analysis. Automatic soundtrack-beat snapping is not enabled. Background music is optional; when no music is selected, the editor is designed to retain the source video's audio. Android native export and browser export use different media pipelines, so feature behavior and codec compatibility can differ.

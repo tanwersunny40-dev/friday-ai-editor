@@ -34,6 +34,8 @@ const state = {
   outputUrl: null,
   filterPreset: "none",
   filterIntensity: 70,
+  cinematicFades: true,
+  audioPolish: true,
   cancelRequested: false,
   nativeExportStarted: false,
   nativeSubtitleAudioStarted: false,
@@ -119,6 +121,11 @@ app.innerHTML = `
       <input id="filterIntensity" type="range" min="0" max="100" step="5" value="70">
       <p id="filterInfo">Choose a filter and adjust its strength. Preview updates immediately.</p>
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
+      <div class="pro-options">
+        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
+        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
+      </div>
+      <p class="hint">Professional finishing is applied during browser export. Android native export keeps its native color and audio pipeline.</p>
     </section>
 
     <section class="panel">
@@ -307,7 +314,7 @@ function syncSourceControls() {
 function setProcessingControls(disabled) {
   for (const id of [
     "videoInput", "musicInput", "style", "aspect", "duration", "speed",
-    "quality", "filterPreset", "filterIntensity", "subtitleMode",
+"quality", "filterPreset", "filterIntensity", "cinematicFades", "audioPolish", "subtitleMode",
     "nativeVideoBtn", "nativeMusicBtn", "clearMusicBtn"
   ]) {
     const control = $(id);
@@ -478,6 +485,11 @@ $("speed").addEventListener("change", (event) => {
 $("filterPreset").addEventListener("change", (event) => {
   state.filterPreset = event.target.value;
   updateFilterPreview();
+});
+$("cinematicFades").addEventListener("change", (event) => { state.cinematicFades = event.target.checked; });
+$("audioPolish").addEventListener("change", (event) => { state.audioPolish = event.target.checked; });
+
+async function loadFFmpeg() {
 });
 $("filterIntensity").addEventListener("input", (event) => {
   state.filterIntensity = Number(event.target.value);
@@ -928,7 +940,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       // Audio receives short fades below to avoid clicks between segments.
       // Normalize every part to the same frame rate and pixel format so
       // concat demuxer stream-copy sees matching video stream parameters.
-      "-vf", [clipFilter, "fps=30", Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : ""].filter(Boolean).join(","),
+      "-vf", [clipFilter, "fps=30", Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : "", ...(state.cinematicFades && index === 0 ? ["fade=t=in:st=0:d=0.35:color=black"] : []), ...(state.cinematicFades && index === clips.length - 1 ? ["fade=t=out:st=" + Math.max(0, clip.duration / (Number(state.speed) || 1) - 0.35).toFixed(3) + ":d=0.35:color=black"] : [])].filter(Boolean).join(","),
       "-r", "30",
       "-map", "0:v:0"
     ];
@@ -937,7 +949,10 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       // Short audio fades prevent clicks and harsh cuts at montage boundaries.
       const tempo = Number(state.speed) || 1;
       args.push(
-        "-af",
+      const audioFilters = [`atempo=${tempo}`];
+      if (state.audioPolish) audioFilters.push("acompressor=threshold=0.125:ratio=2.0:attack=20:release=250", "alimiter=limit=0.95");
+      audioFilters.push("afade=t=in:st=0:d=0.18", `afade=t=out:st=${Math.max(0, clip.duration / tempo - 0.22).toFixed(3)}:d=0.18`);
+      args.push("-af", audioFilters.join(","));
         `atempo=${tempo},afade=t=in:st=0:d=0.18,afade=t=out:st=${Math.max(0, clip.duration / tempo - 0.22).toFixed(3)}:d=0.18`
       );
     }
@@ -1226,7 +1241,7 @@ async function exportVideo() {
     // Avoid decoding an entire long video soundtrack into RAM on Android.
     // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
     const videoFilter = getVideoFilter();
-    setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Beat sync is currently disabled to protect Android memory.`);
+  setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Professional finishing: ${state.cinematicFades ? "cinematic fades" : "clean cuts"} + ${state.audioPolish ? "audio leveling" : "original dynamics"}.`);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
 
     let audioAvailable = await hasAudioStream(ffmpeg, inputName);

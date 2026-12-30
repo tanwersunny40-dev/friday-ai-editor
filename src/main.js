@@ -1329,7 +1329,7 @@ async function exportVideo() {
           $("subtitleDownload").href = state.subtitleUrl;
           $("subtitleDownload").download = "Friday-" + state.subtitleMode + "-subtitles.srt";
           $("subtitleDownload").hidden = false;
-          $("subtitleInfo").textContent = "Subtitles generated for the selected highlight clips. Captions will be embedded in the exported MP4, and the SRT is also available separately.";
+          $("subtitleInfo").textContent = "Subtitles generated for the selected highlight clips and queued for Android MP4 rendering. The SRT is also available separately; verify subtitle playback in the saved video.";
         } catch (subtitleError) {
           if (state.cancelRequested) throw subtitleError;
           const reason = subtitleError?.message || String(subtitleError);
@@ -1379,7 +1379,7 @@ async function exportVideo() {
       const nativeWarning = saved.warning ? " " + saved.warning : "";
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone." +
-        (state.subtitleMode !== "off" ? " Subtitles were rendered into the MP4; a separate SRT download is also available." : "") + nativeWarning);
+        (state.subtitleMode !== "off" ? " Subtitle cues were sent to the Android MP4 renderer; verify playback in the saved video. A separate SRT download is also available." : "") + nativeWarning);
       $("analysis").textContent = "Saved video: " + saved.fileName +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
         " | Location: Movies/Friday." +

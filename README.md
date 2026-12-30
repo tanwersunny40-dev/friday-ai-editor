@@ -51,3 +51,7 @@ Friday can transcribe speech and translate subtitle text to Hindi and/or English
 - Keep Friday open while analysis/export is running. Long videos and first-time AI model downloads can take time and memory.
 - If a workflow fails, open the failed GitHub Actions run and inspect the first failing step and its log. An APK artifact is available only after a successful build.
 - If the app was already installed, install the newly built APK to replace the previous version. A website/PWA update does not automatically replace the native Android APK.
+
+
+### Soundtrack cut alignment
+Friday can optionally align selected cuts to nearby soundtrack energy peaks for source videos up to five minutes and 100 MB. This bounded feature is intentionally skipped on longer/larger videos to avoid decoding a full episode soundtrack into Android memory.

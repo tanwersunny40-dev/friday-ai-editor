@@ -1266,6 +1266,9 @@ async function exportVideo() {
       const playbackSpeed = Number(state.speed) || 1;
       const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
       const clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
+      // Keep the native export payload in scope even when subtitles are off
+      // or subtitle generation fails; in those cases pass an empty cue list.
+      let outputTimelineChunks = [];
       if (state.subtitleMode !== "off") {
         try {
           setStatus("Android is extracting audio from the selected highlight scenes for subtitles...");
@@ -1305,7 +1308,7 @@ async function exportVideo() {
           }
           if (state.cancelRequested) throw new Error("Export cancelled by user.");
           const speed = Number(state.speed) || 1;
-          const outputTimelineChunks = state.subtitleChunks.map((caption) => ({
+          outputTimelineChunks = state.subtitleChunks.map((caption) => ({
             ...caption,
             start: caption.start / speed,
             end: caption.end / speed
@@ -1315,7 +1318,7 @@ async function exportVideo() {
           $("subtitleDownload").href = state.subtitleUrl;
           $("subtitleDownload").download = "Friday-" + state.subtitleMode + "-subtitles.srt";
           $("subtitleDownload").hidden = false;
-          $("subtitleInfo").textContent = "Subtitles generated for the selected highlight clips. Download the SRT file separately; Android native export does not burn captions into the MP4 yet.";
+          $("subtitleInfo").textContent = "Subtitles generated for the selected highlight clips. Captions will be embedded in the exported MP4, and the SRT is also available separately.";
         } catch (subtitleError) {
           if (state.cancelRequested) throw subtitleError;
           const reason = subtitleError?.message || String(subtitleError);

@@ -72,9 +72,19 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   } finally {
     try { await audioContext.close(); } catch {}
   }
-  const sourceAudio = audioBuffer.getChannelData(0);
-  // Whisper models expect mono 16 kHz PCM. AudioContext decodes at the
-  // device's native rate (commonly 44.1 or 48 kHz), so resample explicitly.
+  // Whisper expects mono 16 kHz PCM. Downmix every channel instead of
+  // taking only the left channel: dialogue or narration may exist primarily
+  // on the right channel in stereo anime/video sources.
+  const channelCount = Math.max(1, audioBuffer.numberOfChannels || 1);
+  const sourceLength = audioBuffer.length;
+  const sourceAudio = new Float32Array(sourceLength);
+  for (let channel = 0; channel < channelCount; channel++) {
+    const samples = audioBuffer.getChannelData(channel);
+    const gain = 1 / channelCount;
+    for (let i = 0; i < sourceLength; i++) sourceAudio[i] += samples[i] * gain;
+  }
+  // AudioContext decodes at the device's native rate (commonly 44.1 or
+  // 48 kHz), so resample explicitly with linear interpolation.
   const targetRate = 16000;
   let audioData = sourceAudio;
   if (audioBuffer.sampleRate !== targetRate) {

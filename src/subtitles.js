@@ -1,26 +1,40 @@
-import { pipeline } from "@huggingface/transformers";
+// Load Transformers.js only when subtitle generation is requested. This keeps
+// the pure SRT/timestamp helpers testable in Node without browser inference.
+let pipelinePromise;
+async function getPipeline() {
+  if (!pipelinePromise) {
+    pipelinePromise = import("@huggingface/transformers")
+      .then((module) => module.pipeline)
+      .catch((error) => { pipelinePromise = null; throw error; });
+  }
+  return pipelinePromise;
+}
 
 let asrPromise;
 const translationPromises = new Map();
 
 async function getASR(onProgress) {
   if (!asrPromise) {
-    asrPromise = pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {
-      device: "wasm",
-      dtype: "q8",
-      progress_callback: onProgress
-    }).catch((error) => { asrPromise = null; throw error; });
+    asrPromise = getPipeline().then((pipeline) =>
+      pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {
+        device: "wasm",
+        dtype: "q8",
+        progress_callback: onProgress
+      })
+    ).catch((error) => { asrPromise = null; throw error; });
   }
   return asrPromise;
 }
 
 async function getTranslator(model, onProgress) {
   if (!translationPromises.has(model)) {
-    translationPromises.set(model, pipeline("translation", model, {
-      device: "wasm",
-      dtype: "q8",
-      progress_callback: onProgress
-    }).catch((error) => { translationPromises.delete(model); throw error; }));
+    translationPromises.set(model, getPipeline().then((pipeline) =>
+      pipeline("translation", model, {
+        device: "wasm",
+        dtype: "q8",
+        progress_callback: onProgress
+      })
+    ).catch((error) => { translationPromises.delete(model); throw error; }));
   }
   return translationPromises.get(model);
 }

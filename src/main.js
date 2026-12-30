@@ -904,6 +904,9 @@ function chooseStyleClips(result, sourceTargetDuration, videoDuration) {
   const allMatching = availableCategories.flatMap((category) =>
     matchingByCategory[category].map((scene) => ({ ...scene, selectedCategory: category }))
   );
+  if (!allMatching.length) {
+    throw new Error("Friday could not find enough reliable scenes for the selected editing style. Try a shorter output duration or analyze another video.");
+  }
 
   // Give each editing style its own shot rhythm instead of using long,
   // identical 6–16 second cuts for every genre. Fight edits need quicker
@@ -950,8 +953,18 @@ function chooseStyleClips(result, sourceTargetDuration, videoDuration) {
           const motionWeight = category === "fight" ? 0.18 : 0.05;
           // Sparse-frame difference is motion evidence, not a reliable cut detector.
           // Do not penalize fast action as if it were an unsafe scene boundary.
+          const promptSupport = Math.max(0, Math.min(6,
+            Number(scene.promptSupport?.[category]) || 0));
+          const bestPromptScore = Math.max(0, Math.min(1,
+            Number(scene.bestPromptByCategory?.[category]) || 0));
+          // Reward a category supported by more than one visual description.
+          // A single high-scoring wording is weaker evidence than several
+          // independent prompts agreeing on the same frame.
+          const promptAgreement = Math.min(0.075, promptSupport * 0.0125) +
+            Math.min(0.035, bestPromptScore * 0.035);
           return Math.max(0, Math.min(1, scene.score || 0)) +
             continuity +
+            promptAgreement +
             Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight);
         })()
       };

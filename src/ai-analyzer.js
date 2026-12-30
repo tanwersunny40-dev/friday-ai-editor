@@ -251,13 +251,14 @@ export async function analyzeScenes(file, options = {}) {
       : (isAndroid ? 4 : 4);
     // CLIP inference runs on the phone CPU. A hard cap avoids hundreds of
     // expensive model calls on 20–30 minute videos and reduces WebView OOM risk.
+    // Keep Android analysis responsive: CLIP inference is CPU-heavy and
+    // each frame evaluates 20 text descriptions. A large 80-100 frame batch
+    // can make the app appear frozen on mid-range phones. Sample fewer,
+    // evenly spaced frames; users can still analyze the full video timeline.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 16 : memory <= 4 ? 80 : memory <= 6 ? 88 : 100)
-      : (memory <= 2 ? 16 : memory <= 4 ? 48 : memory <= 6 ? 88 : 120);
-    // Cover long videos more evenly: the previous 56-frame ceiling could
-    // leave roughly half a minute between observations, missing short scenes.
-    // Keep a hard ceiling on phones because each CLIP inference is CPU-heavy.
-    const targetInterval = memory <= 2 ? 100 : memory <= 4 ? 20 : memory <= 6 ? 20 : 18;
+      ? (memory <= 2 ? 12 : memory <= 4 ? 32 : memory <= 6 ? 40 : 48)
+      : (memory <= 2 ? 16 : memory <= 4 ? 32 : memory <= 6 ? 48 : 64);
+    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 60 : memory <= 6 ? 45 : 35;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;

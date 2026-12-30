@@ -519,8 +519,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 return;
             }
             List<EditedMediaItem> items = new ArrayList<>();
+            // Compatibility retry without visual effects, but always retaining
+            // the original source audio track.
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
-            List<EditedMediaItem> videoOnlyItemsForFallback = new ArrayList<>();
             for (int i = 0; i < clipArray.length(); i++) {
                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled while preparing clips.");
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
@@ -554,16 +555,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
                         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
                     })
-                    .build());
-                // Last-resort compatibility path: some source audio decoders stall
-                // Media3's muxer even when video frames are available. Keep the
-                // selected picture clips and explicitly omit audio for this retry.
-                videoOnlyItemsForFallback.add(new EditedMediaItem.Builder(media)
-                    .setSpeed(new SpeedProvider() {
-                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
-                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
-                    })
-                    .setRemoveAudio(true)
                     .build());
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
                 int outputFrameHeight = outputHeight;
@@ -736,8 +727,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     result.put("warning", "Android could not export the optional background music. The selected video clips and original source audio were exported without the added music.");
                                 } else if (fallbackAttempt[0] == 2) {
                                     result.put("warning", "Android needed compatibility mode. The selected video clips and original source audio were exported, but some visual effects were removed.");
-                                } else if (fallbackAttempt[0] >= 3) {
-                                    result.put("warning", "Android could not encode the source audio. The selected video clips were exported without audio; add music in another editor if needed.");
                                 }
                                 call.resolve(result);
                             } catch (Exception error) {

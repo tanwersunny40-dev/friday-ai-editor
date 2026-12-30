@@ -665,7 +665,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     // Android may pause between muxer samples while seeking/decoding
-                    // long source clips. Allow 30s before declaring a stalled export.
+                    // long source clips. Allow up to 120s before declaring a stalled export.
                     .setMaxDelayBetweenMuxerSamplesMs(120_000)
                     .build();
                 final boolean hasOptionalMusic = musicUriText != null && !musicUriText.isEmpty();

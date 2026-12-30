@@ -251,7 +251,16 @@ export async function analyzeScenes(file, options = {}) {
     if (video) await waitForEvent(video, "loadeddata");
 
     onProgress({ stage: "model" });
-    const classifier = await withTimeout(getClassifier(onProgress), 180000, "AI model loading");
+    // If a previous download stalled, do not keep reusing its permanently
+    // pending promise on every retry. Clear only the same timed-out task.
+    const modelTask = getClassifier(onProgress);
+    let classifier;
+    try {
+      classifier = await withTimeout(modelTask, 180000, "AI model loading");
+    } catch (error) {
+      if (classifierPromise === modelTask) classifierPromise = null;
+      throw error;
+    }
     // Adaptive sampling: classify one frame at a time and cap the work
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
@@ -270,10 +279,14 @@ export async function analyzeScenes(file, options = {}) {
     // each frame evaluates 20 text descriptions. A large 80-100 frame batch
     // can make the app appear frozen on mid-range phones. Sample fewer,
     // evenly spaced frames; users can still analyze the full video timeline.
+    // Android WebView CPU inference is the main bottleneck on mid-range
+    // phones. Keep a deliberately small, evenly spaced sample so analysis
+    // finishes predictably instead of appearing frozen for dozens of frames.
+    // The full video timeline is still covered from beginning to end.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 12 : memory <= 4 ? 32 : memory <= 6 ? 40 : 48)
-      : (memory <= 2 ? 16 : memory <= 4 ? 32 : memory <= 6 ? 48 : 64);
-    const targetInterval = memory <= 2 ? 150 : memory <= 4 ? 60 : memory <= 6 ? 45 : 35;
+      ? (memory <= 2 ? 8 : memory <= 4 ? 12 : 16)
+      : (memory <= 2 ? 12 : memory <= 4 ? 20 : 28);
+    const targetInterval = memory <= 2 ? 240 : memory <= 4 ? 150 : memory <= 6 ? 90 : 60;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -282,7 +295,7 @@ export async function analyzeScenes(file, options = {}) {
       checkCancelled(options);
       const time = Math.min(Math.max(0.05, videoDuration - 0.15),
         (videoDuration * (i + 0.5)) / frameCount);
-      onProgress({ stage: "frames", current: i + 1, total: frameCount });
+      onProgress({ stage: "frames", current: i + 1, total: frameCount, phase: "extract" });
 
       const frame = nativeFrameProvider
         ? await withTimeout(Promise.resolve(nativeFrameProvider(time)).then(captureNativeFrame), 45000, "Native frame extraction")
@@ -297,7 +310,8 @@ export async function analyzeScenes(file, options = {}) {
         frameDifference = totalDifference / frame.sample.length / 255;
       }
       previousSample = frame.sample;
-      const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 90000, "AI frame classification");
+      onProgress({ stage: "classify", current: i + 1, total: frameCount });
+      const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
       checkCancelled(options);
       const scored = predictions.map((prediction) => ({
         ...prediction,

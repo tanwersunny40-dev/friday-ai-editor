@@ -1108,8 +1108,8 @@ async function exportVideo() {
       const playbackSpeed = Number(state.speed) || 1;
       const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
       const selection = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration, state.style);
-    const clips = selection.clips;
-    state.outputNotice = selection.outputNotice;
+      const clips = selection.clips;
+      state.outputNotice = selection.outputNotice;
       // Keep the native export payload in scope even when subtitles are off
       // or subtitle generation fails; in those cases pass an empty cue list.
       let outputTimelineChunks = [];
@@ -1273,7 +1273,9 @@ async function exportVideo() {
     // Select enough source footage to produce the requested final duration
     // after the playback-speed transform (slow motion needs more source time).
     const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
-    let clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
+    const selection = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration, state.style);
+    let clips = selection.clips;
+    state.outputNotice = selection.outputNotice;
     // Beat snapping remains disabled until audio can be extracted reliably
     // from MP4 containers without decoding the full source into Android RAM.
     const videoFilter = getVideoFilter();

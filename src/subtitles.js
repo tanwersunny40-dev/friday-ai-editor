@@ -105,7 +105,14 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   for (let i = 0; i < chunks.length; i++) {
     checkCancelled();
     onProgress({ stage: "translate", current: i + 1, total: chunks.length });
-    const text = await translateText(chunks[i].text, target, onProgress);
+    let text;
+    if (target === "both") {
+      const sourceText = chunks[i].text;
+      const translatedText = await translateText(sourceText, hasHindi(sourceText) ? "en" : "hi", onProgress);
+      text = sourceText + "\n" + translatedText;
+    } else {
+      text = await translateText(chunks[i].text, target, onProgress);
+    }
     checkCancelled();
     translated.push({ ...chunks[i], text });
   }

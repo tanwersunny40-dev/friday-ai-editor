@@ -282,23 +282,19 @@ export async function analyzeScenes(file, options = {}) {
     const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
       ? reportedMemory
       : 4;
-    // CLIP inference runs on the phone CPU. A hard cap avoids hundreds of
-    // expensive model calls on 20–30 minute videos and reduces WebView OOM risk.
-    // Keep Android analysis responsive: CLIP inference is CPU-heavy and
-    // each frame evaluates 20 text descriptions. A large 80-100 frame batch
-    // can make the app appear frozen on mid-range phones. Sample fewer,
-    // evenly spaced frames; users can still analyze the full video timeline.
-    // Android WebView CPU inference is the main bottleneck on mid-range
-    // phones. Keep a deliberately small, evenly spaced sample so analysis
-    // finishes predictably instead of appearing frozen for dozens of frames.
-    // The full video timeline is still covered from beginning to end.
+    // CLIP inference runs on the phone CPU. Keep a bounded frame budget to
+    // avoid WebView out-of-memory failures, but sample more densely on Android
+    // devices with a reported 4 GB+ memory tier. deviceMemory is a browser
+    // estimate, not free RAM; therefore the increase is deliberately modest.
+    // Each frame evaluates multiple descriptions and is classified serially.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 24 : 36)
-      : (memory <= 2 ? 12 : memory <= 4 ? 20 : 28);
-    // Keep sampling dense enough on modern Android phones to find short
-    // highlight moments in long videos. The old 150-second interval meant a
-    // 30-minute source could be represented by only 12 frames.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 75 : memory <= 6 ? 55 : 45;
+      ? (memory <= 2 ? 10 : memory <= 4 ? 32 : 42)
+      : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
+    // Target spacing is a guide; frameLimit remains the hard memory/CPU cap.
+    // A 30-minute video on a typical Android WebView (memory tier 4) now gets
+    // up to 32 evenly spaced samples instead of 24, improving the chance of
+    // finding short highlights without attempting hundreds of CPU inferences.
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 55 : memory <= 6 ? 45 : 35;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -489,7 +485,7 @@ export async function analyzeScenes(file, options = {}) {
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–36 frames depending on the browser-reported memory tier; lower-memory devices use fewer frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–42 frames depending on the browser-reported memory tier; typical 4 GB and higher tiers can analyze up to 32–42 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

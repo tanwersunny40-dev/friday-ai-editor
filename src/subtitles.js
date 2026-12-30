@@ -46,7 +46,7 @@ async function translateText(text, target, onProgress) {
   return translated || text;
 }
 
-function normalizeChunks(result, duration) {
+export function normalizeChunks(result, duration) {
   const safeDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
     ? Number(duration) : 0;
   const chunks = Array.isArray(result?.chunks) ? result.chunks : [];

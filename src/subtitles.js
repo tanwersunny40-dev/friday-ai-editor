@@ -32,7 +32,7 @@ async function translateText(text, target, onProgress) {
   if (target === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
   if (target === "hi" && hasHindi(text)) return text;
   let model = "Xenova/opus-mt-en-hi";
-  if (hasJapanese(text)) model = target === "hi" ? "Xenova/opus-mt-ja-en" : "Xenova/opus-mt-ja-en";
+  if (hasJapanese(text)) model = "Xenova/opus-mt-ja-en";
   else if (target === "en" && hasHindi(text)) model = "Xenova/opus-mt-hi-en";
   const translator = await getTranslator(model, onProgress);
   const result = await translator(text, { max_new_tokens: 256 });

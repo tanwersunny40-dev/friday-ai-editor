@@ -939,8 +939,13 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
         // to straddle a cut; fight clips still receive a modest motion bonus.
         score: (() => {
           const index = matchingByCategory[category].indexOf(scene);
+          // Only count genuinely neighboring samples as continuity evidence.
+          // The old videoDuration/24 window could span 75 seconds in a 30-minute
+          // video and incorrectly reward unrelated scenes far apart in time.
+          const sampleSpacing = videoDuration / Math.max(1, Number(result.framesAnalyzed) || allScenes.length);
+          const continuityWindow = Math.max(1, sampleSpacing * 1.6);
           const nearby = matchingByCategory[category].filter((other) =>
-            other !== scene && Math.abs(other.time - scene.time) <= Math.max(10, videoDuration / 24)
+            other !== scene && Math.abs(other.time - scene.time) <= continuityWindow
           ).length;
           const continuity = Math.min(0.12, nearby * 0.03) +
         Math.min(0.10, Math.max(0, Number(scene.sequenceSupport || 1) - 1) * 0.025);

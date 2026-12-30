@@ -290,7 +290,13 @@ public class FridayNativeEditorPlugin extends Plugin {
                 int outputTrack = muxer.addTrack(audioFormat);
                 muxer.start();
                 muxerStarted = true;
-                ByteBuffer buffer = ByteBuffer.allocate(1024 * 1024);
+                // Some anime sources use high-bitrate or large-frame audio packets.
+                // A fixed 1 MiB buffer can be too small for a single compressed sample.
+                int suggestedInputSize = audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)
+                    ? audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 0;
+                int safeBufferSize = Math.max(1024 * 1024,
+                    Math.min(8 * 1024 * 1024, suggestedInputSize > 0 ? suggestedInputSize * 2 : 1024 * 1024));
+                ByteBuffer buffer = ByteBuffer.allocate(safeBufferSize);
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 long outputOffsetUs = 0L;
                 int writtenSamples = 0;
@@ -452,15 +458,45 @@ public class FridayNativeEditorPlugin extends Plugin {
             // the actual media bounds. Invalid end timestamps can otherwise make
             // Media3 fail later with a generic muxer/decoder error.
             long sourceDurationMs;
+            int sourceWidth;
+            int sourceHeight;
             MediaMetadataRetriever boundsRetriever = new MediaMetadataRetriever();
             try {
                 boundsRetriever.setDataSource(getContext(), source);
                 sourceDurationMs = parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                sourceWidth = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                sourceHeight = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
             } finally {
                 try { boundsRetriever.release(); } catch (Exception ignored) {}
             }
-            if (sourceDurationMs <= 0) {
-                throw new IllegalStateException("Android could not read the source video duration.");
+            if (sourceDurationMs <= 0 || sourceWidth <= 0 || sourceHeight <= 0) {
+                throw new IllegalStateException("Android could not read a valid video track, frame size, or duration from the selected source.");
+            }
+            // Check the copied file's actual track table before creating a Transformer.
+            MediaExtractor sourceProbe = new MediaExtractor();
+            int videoTrackCount = 0;
+            int audioTrackCount = 0;
+            String videoMime = "unknown";
+            String audioMime = "none";
+            try {
+                sourceProbe.setDataSource(sourceCache.getAbsolutePath());
+                for (int track = 0; track < sourceProbe.getTrackCount(); track++) {
+                    MediaFormat trackFormat = sourceProbe.getTrackFormat(track);
+                    String mime = trackFormat.containsKey(MediaFormat.KEY_MIME)
+                        ? trackFormat.getString(MediaFormat.KEY_MIME) : null;
+                    if (mime != null && mime.startsWith("video/")) {
+                        videoTrackCount++;
+                        if ("unknown".equals(videoMime)) videoMime = mime;
+                    } else if (mime != null && mime.startsWith("audio/")) {
+                        audioTrackCount++;
+                        if ("none".equals(audioMime)) audioMime = mime;
+                    }
+                }
+            } finally {
+                try { sourceProbe.release(); } catch (Exception ignored) {}
+            }
+            if (videoTrackCount == 0) {
+                throw new IllegalStateException("No readable video track was found in the selected file. Try an MP4 encoded with H.264.");
             }
             if (exportCancelled) {
                 sourceCache.delete();
@@ -789,7 +825,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                             activeTransformer = null;
                             exportStarting = false;
                             exportCancelled = false;
-                            call.reject("Native Android export failed: " + describeExportError(error), error);
+                            call.reject("Native Android export failed for " + videoMime +
+                                " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
+                                " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
+                                ", video tracks=" + videoTrackCount + ", clips=" + items.size() +
+                                "): " + describeExportError(error), error);
                         });
                     }
                 });

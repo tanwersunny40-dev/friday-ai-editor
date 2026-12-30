@@ -23,6 +23,7 @@ const state = {
   duration: "auto",
   quality: "720",
   speed: "1",
+  smoothSlowMotion: true,
   ffmpeg: null,
   busy: false,
   analysisResult: null,
@@ -99,6 +100,7 @@ app.innerHTML = `
         <option value="2">Fast (2x)</option>
       </select>
       <p id="speedInfo">Normal speed. Export keeps audio synchronized and preserves its pitch.</p>
+      <label class="pro-options"><span><input id="smoothSlowMotion" type="checkbox" checked> Smooth slow motion (browser export; tries motion interpolation and falls back automatically if unsupported)</span></label>
 
       <h2>Export Quality</h2>
       <select id="quality">
@@ -503,6 +505,9 @@ $("speed").addEventListener("change", (event) => {
   const selected = Number(event.target.value);
   state.speed = String(Number.isFinite(selected) && selected >= 0.5 && selected <= 2 ? selected : 1);
   applyPreviewSpeed();
+});
+$("smoothSlowMotion").addEventListener("change", (event) => {
+  state.smoothSlowMotion = Boolean(event.target.checked);
 });
 $("filterPreset").addEventListener("change", (event) => {
   state.filterPreset = event.target.value;

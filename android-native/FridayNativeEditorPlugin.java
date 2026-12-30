@@ -693,7 +693,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
                                 result.put("durationMs", exportResult.durationMs);
-                                result.put("fileName", "Friday-Edited-" + System.currentTimeMillis() + ".mp4");
+                                result.put("fileName", displayName(saved));
                                 if (fallbackAttempt[0] == 1) {
                                     result.put("warning", "Android could not export the optional background music. The selected video clips and original source audio were exported without the added music.");
                                 } else if (fallbackAttempt[0] == 2) {

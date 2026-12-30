@@ -305,9 +305,26 @@ export async function analyzeScenes(file, options = {}) {
         (videoDuration * (i + 0.5)) / frameCount);
       onProgress({ stage: "frames", current: i + 1, total: frameCount, phase: "extract" });
 
-      const frame = nativeFrameProvider
-        ? await withTimeout(Promise.resolve(nativeFrameProvider(time)).then(captureNativeFrame), 45000, "Native frame extraction")
-        : await captureFrame(video, time);
+      let frame;
+      try {
+        frame = nativeFrameProvider
+          ? await withTimeout(Promise.resolve(nativeFrameProvider(time)).then(captureNativeFrame), 45000, "Native frame extraction")
+          : await captureFrame(video, time);
+      } catch (error) {
+        checkCancelled(options);
+        // A single damaged GOP or temporary Android decoder stall must not
+        // discard an otherwise usable 20–30 minute analysis. Skip only the
+        // failed sample; the final minimum-sample check prevents weak results.
+        const failures = results.frameFailures || (results.frameFailures = []);
+        failures.push({ time, message: String(error?.message || error) });
+        onProgress({
+          stage: "frames",
+          current: i + 1,
+          total: frameCount,
+          warning: "Skipped an unreadable frame at " + time.toFixed(1) + " seconds."
+        });
+        continue;
+      }
       checkCancelled(options);
       let frameDifference = 0;
       if (previousSample && previousSample.length === frame.sample.length) {
@@ -365,6 +382,14 @@ export async function analyzeScenes(file, options = {}) {
         sceneChange: frameDifference >= 0.30,
         predictions: topPredictions
       });
+    }
+
+    const frameFailures = results.frameFailures || [];
+    delete results.frameFailures;
+    const minimumReadableFrames = Math.max(4, Math.ceil(frameCount * 0.5));
+    if (results.length < minimumReadableFrames) {
+      const firstFailure = frameFailures[0]?.message || "unknown decoder error";
+      throw new Error("Too many video frames could not be decoded (" + results.length + "/" + frameCount + " readable). " + firstFailure + " Try selecting the video with Friday's Android native picker or use an H.264 MP4.");
     }
 
     // Temporal consistency pass suppresses weak one-frame false positives
@@ -485,16 +510,17 @@ export async function analyzeScenes(file, options = {}) {
       .sort((a, b) => b[1] - a[1])
       .map(([category, score]) => ({
         category,
-        score: Math.round((score / frameCount) * 100)
+        score: Math.round((score / results.length) * 100)
       }));
 
     return {
       model: "CLIP zero-shot image classification with temporal consistency filtering",
-      framesAnalyzed: frameCount,
+      framesAnalyzed: results.length,
+      skippedFrames: frameFailures.length,
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–42 frames depending on the browser-reported memory tier; typical 4 GB and higher tiers can analyze up to 32–42 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–42 frames depending on the browser-reported memory tier; typical 4 GB and higher tiers can analyze up to 32–42 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

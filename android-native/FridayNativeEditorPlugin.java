@@ -810,7 +810,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
-                                Uri saved = saveToMovies(output, outputHeight);
+                                Uri saved = saveToMovies(output, outputHeight, audioTrackCount > 0);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
                                 result.put("durationMs", exportResult.durationMs);
@@ -969,7 +969,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         return details.toString();
     }
 
-    private void validateVideoFile(File file) throws Exception {
+    private void validateVideoFile(File file, boolean requireAudioTrack) throws Exception {
         if (file == null || !file.isFile() || file.length() < 1024) {
             throw new IllegalStateException("The rendered MP4 is missing or too small.");
         }
@@ -981,6 +981,9 @@ public class FridayNativeEditorPlugin extends Plugin {
             long height = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
             if (duration <= 0 || width <= 0 || height <= 0) {
                 throw new IllegalStateException("The rendered file does not contain a readable video track and duration.");
+            }
+            if (requireAudioTrack && !hasAudioTrack(file.getAbsolutePath())) {
+                throw new IllegalStateException("The rendered MP4 has no audio track even though the selected source contains audio. Friday refused to save a silent export.");
             }
             long[] checks = {0L, Math.max(0L, duration / 2L), Math.max(0L, duration - 250L)};
             for (long timeMs : checks) {
@@ -997,7 +1000,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         }
     }
 
-    private void validateVideoUri(Uri uri) throws Exception {
+    private void validateVideoUri(Uri uri, boolean requireAudioTrack) throws Exception {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(getContext(), uri);
@@ -1007,17 +1010,20 @@ public class FridayNativeEditorPlugin extends Plugin {
             if (duration <= 0 || width <= 0 || height <= 0) {
                 throw new IllegalStateException("The copied Movies file could not be verified as a playable video.");
             }
+            if (requireAudioTrack && !hasAudioTrack(uri)) {
+                throw new IllegalStateException("The saved Movies file is missing the original audio track. Friday removed the incomplete file instead of keeping a silent video.");
+            }
         } finally {
             try { retriever.release(); } catch (Exception ignored) {}
         }
     }
 
-    private Uri saveToMovies(File source, int height) throws Exception {
+    private Uri saveToMovies(File source, int height, boolean requireAudioTrack) throws Exception {
         if (source == null || !source.isFile() || source.length() < 1024) {
             throw new IllegalStateException("Android export output is missing or too small to be a valid video.");
         }
         // Reject a broken/empty MP4 before creating a visible Movies entry.
-        validateVideoFile(source);
+        validateVideoFile(source, requireAudioTrack);
         long expectedBytes = source.length();
         String name = "Friday-Edited-" + System.currentTimeMillis() + ".mp4";
         ContentValues values = new ContentValues();
@@ -1051,7 +1057,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 }
             }
             // Verify the copied MediaStore item before making it visible to the gallery.
-            validateVideoUri(destination);
+            validateVideoUri(destination, requireAudioTrack);
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues ready = new ContentValues();
                 ready.put(MediaStore.Video.Media.IS_PENDING, 0);
@@ -1067,6 +1073,38 @@ public class FridayNativeEditorPlugin extends Plugin {
                 try { getContext().getContentResolver().delete(destination, null, null); }
                 catch (Exception ignored) {}
             }
+        }
+    }
+
+    private boolean hasAudioTrack(String filePath) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(filePath);
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.containsKey(MediaFormat.KEY_MIME)
+                    ? format.getString(MediaFormat.KEY_MIME) : null;
+                if (mime != null && mime.startsWith("audio/")) return true;
+            }
+            return false;
+        } finally {
+            try { extractor.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private boolean hasAudioTrack(Uri uri) throws Exception {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(getContext(), uri, null);
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.containsKey(MediaFormat.KEY_MIME)
+                    ? format.getString(MediaFormat.KEY_MIME) : null;
+                if (mime != null && mime.startsWith("audio/")) return true;
+            }
+            return false;
+        } finally {
+            try { extractor.release(); } catch (Exception ignored) {}
         }
     }
 

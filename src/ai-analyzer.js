@@ -392,7 +392,7 @@ export async function analyzeScenes(file, options = {}) {
           key, Number((validStats.reduce((sum, stats) => sum + Number(stats[key] || 0), 0) / validStats.length).toFixed(4))
         ]));
         activeBeat.visualStats = averaged;
-        for (const frame of beatFrames) frame.beatVisualStats = averaged;
+        for (const frame of beatFrames) { frame.beatVisualStats = averaged; frame.visualStats = averaged; }
       }
       delete activeBeat.scoreTotal;
       delete activeBeat.firstIndex;

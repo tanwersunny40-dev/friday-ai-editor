@@ -695,6 +695,10 @@ public class FridayNativeEditorPlugin extends Plugin {
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             // Media3 Transformer is application-thread confined: construct, start,
             // query, cancel, and retry it only on the Android main thread.
+            final String sourceDiagnostic = "Native Android export failed for " + videoMime +
+                " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
+                " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
+                ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "): ";
             getActivity().runOnUiThread(() -> {
                 try {
                 Transformer transformer = new Transformer.Builder(getContext())
@@ -719,10 +723,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                 }
                 activeTransformer = transformer;
                 exportStarting = false;
-                final String sourceDiagnostic = "Native Android export failed for " + videoMime +
-                    " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
-                    " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
-                    ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "): ";
                 transformer.addListener(new Transformer.Listener() {
                     @Override
                     public void onCompleted(Composition ignored, ExportResult exportResult) {

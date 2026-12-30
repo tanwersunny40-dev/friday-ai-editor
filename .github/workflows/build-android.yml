@@ -71,6 +71,17 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Package complete source project
+        run: git archive --format=zip --output Friday-AI-Editor-Full-Project.zip HEAD
+
+      - name: Upload complete source project
+        uses: actions/upload-artifact@v4
+        with:
+          name: friday-ai-editor-full-project
+          path: Friday-AI-Editor-Full-Project.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Friday APK
         uses: actions/upload-artifact@v4
         with:

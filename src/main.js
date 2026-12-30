@@ -489,6 +489,8 @@ $("filterPreset").addEventListener("change", (event) => {
 });
 $("cinematicFades").addEventListener("change", (event) => { state.cinematicFades = event.target.checked; });
 $("audioPolish").addEventListener("change", (event) => { state.audioPolish = event.target.checked; });
+$("preview").addEventListener("timeupdate", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
+$("preview").addEventListener("seeked", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
 $("filterIntensity").addEventListener("input", (event) => {
   state.filterIntensity = Number(event.target.value);
   updateFilterPreview();
@@ -666,30 +668,71 @@ function getVideoFilter(style = state.style, visualStats = null) {
   if (height === 480) crop = aspect === "9:16"
     ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
-  return [crop, getStyleFilter(style), getProfessionalFilter(visualStats, style)].filter((item) => item && item !== "null").join(",");
+  return [crop, state.filterPreset === "auto" ? "null" : getStyleFilter(style), getProfessionalFilter(visualStats, style)].filter((item) => item && item !== "null").join(",");
+}
+
+function getPreviewVisualStats(video) {
+  if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 96; canvas.height = 54;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let brightness = 0, brightnessSquared = 0, saturation = 0, warmth = 0, count = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      const red = pixels[offset] / 255, green = pixels[offset + 1] / 255, blue = pixels[offset + 2] / 255;
+      const high = Math.max(red, green, blue), low = Math.min(red, green, blue);
+      const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      brightness += luminance; brightnessSquared += luminance * luminance;
+      saturation += high <= 0 ? 0 : (high - low) / high; warmth += red - blue; count++;
+    }
+    const mean = brightness / Math.max(1, count);
+    return { brightness: mean, saturation: saturation / Math.max(1, count), contrast: Math.sqrt(Math.max(0, brightnessSquared / Math.max(1, count) - mean * mean)), warmth: warmth / Math.max(1, count) };
+  } catch { return null; }
+}
+
+function getAdaptivePreviewCss(stats, style) {
+  const brightness = Math.max(0, Math.min(1, Number(stats?.brightness ?? 0.5)));
+  const saturation = Math.max(0, Math.min(1, Number(stats?.saturation ?? 0.3)));
+  const contrast = Math.max(0, Math.min(0.5, Number(stats?.contrast ?? 0.18)));
+  const warmth = Math.max(-1, Math.min(1, Number(stats?.warmth ?? 0)));
+  const amount = Math.max(0, Math.min(1, state.filterIntensity / 100));
+  let bright = 1 + Math.max(-0.09, Math.min(0.09, (0.48 - brightness) * 0.28)) * amount;
+  let sat = 1 + (Math.max(0.88, Math.min(1.24, 1.08 + (0.34 - saturation) * 0.42)) - 1) * amount;
+  let cont = 1 + (Math.max(0.98, Math.min(1.16, 1.06 + (0.20 - contrast) * 0.28)) - 1) * amount;
+  let sepia = Math.max(-0.045, Math.min(0.045, -warmth * 0.07)) * amount;
+  if (style === "sad") { sat *= 1 - 0.06 * amount; sepia -= 0.012 * amount; }
+  if (style === "romantic") { sat *= 1 + 0.02 * amount; sepia += 0.025 * amount; }
+  if (style === "fight") cont *= 1 + 0.035 * amount;
+  if (style === "comedy") sat *= 1 + 0.04 * amount;
+  return "brightness(" + bright.toFixed(3) + ") saturate(" + sat.toFixed(3) + ") contrast(" + cont.toFixed(3) + ") sepia(" + Math.max(0, sepia).toFixed(3) + ")";
 }
 
 function updateFilterPreview() {
   const intensity = state.filterIntensity / 100;
   const map = {
     none: "",
-    cinematic: `saturate(${1 - 0.18 * intensity}) contrast(${1 + 0.18 * intensity})`,
-    warm: `sepia(${0.22 * intensity}) saturate(${1 + 0.12 * intensity})`,
-    cool: `hue-rotate(${-10 * intensity}deg) saturate(1.05)`,
-    vintage: `sepia(${0.45 * intensity}) saturate(${1 - 0.25 * intensity}) contrast(0.95)`,
+    cinematic: "saturate(" + (1 - 0.18 * intensity) + ") contrast(" + (1 + 0.18 * intensity) + ")",
+    warm: "sepia(" + (0.22 * intensity) + ") saturate(" + (1 + 0.12 * intensity) + ")",
+    cool: "hue-rotate(" + (-10 * intensity) + "deg) saturate(1.05)",
+    vintage: "sepia(" + (0.45 * intensity) + ") saturate(" + (1 - 0.25 * intensity) + ") contrast(0.95)",
     bw: "grayscale(1)",
-    vivid: `saturate(${1 + 0.65 * intensity}) contrast(1.08)`,
-    dreamy: `saturate(1.1) brightness(${1 + 0.04 * intensity}) blur(${0.35 * intensity}px)`
+    vivid: "saturate(" + (1 + 0.65 * intensity) + ") contrast(1.08)",
+    dreamy: "saturate(1.1) brightness(" + (1 + 0.04 * intensity) + ") blur(" + (0.35 * intensity) + "px)"
   };
-  $("preview").style.filter = map[state.filterPreset] || "";
+  if (state.filterPreset === "auto") {
+    const stats = getPreviewVisualStats($("preview"));
+    $("preview").style.filter = getAdaptivePreviewCss(stats, state.style);
+  } else { $("preview").style.filter = map[state.filterPreset] || ""; }
   $("filterIntensityValue").textContent = state.filterIntensity + "%";
   $("filterInfo").textContent = state.filterPreset === "auto"
-    ? "AI measures brightness, contrast, saturation and color temperature in each analyzed frame, then adjusts each selected clip separately."
+    ? "Live preview analyzes the current frame. Export uses averaged frame measurements for each visual beat to keep color changes smooth."
     : state.filterPreset === "none"
       ? "Original colors selected. No creative color filter will be applied."
       : state.filterPreset + " filter preview at " + state.filterIntensity + "% intensity.";
 }
-
 async function analyzeVideo() {
   if (!state.video && !state.nativeVideoUri) {
     alert("Please select a video first.");
@@ -856,7 +899,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
       const duration = Math.min(clipLength, available);
       return {
         category,
-        visualStats: scene.visualStats || null,
+        visualStats: scene.beatVisualStats || scene.visualStats || null,
         start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.

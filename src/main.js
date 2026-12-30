@@ -901,6 +901,11 @@ async function writeInput(ffmpeg, file, name) {
 
 
 function chooseStyleClips(result, targetDuration, videoDuration) {
+  // Clip timestamps are measured in source time, while the selected output
+  // duration is measured after playback-speed adjustment. Select enough source
+  // footage to keep the requested final duration at 0.5x–2x speed.
+  const playbackSpeed = Math.max(0.5, Math.min(2, Number(state.speed) || 1));
+  const sourceTargetDuration = Math.min(videoDuration, targetDuration * playbackSpeed);
   const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
   const categories = state.style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
@@ -958,7 +963,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
       sad: 7.2,
       romantic: 7.8
     }[category] || 6;
-    const footageBudget = targetDuration / Math.max(4, allMatching.length);
+    const footageBudget = sourceTargetDuration / Math.max(4, allMatching.length);
     return Math.max(2.8, Math.min(suggested, footageBudget, 10));
   };
 
@@ -1008,14 +1013,14 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
   // Mixed mode cycles through romantic, sad, fight and comedy candidates so one
   // high-scoring category cannot consume the entire requested duration.
   let madeProgress = true;
-  while (total < targetDuration && madeProgress) {
+  while (total < sourceTargetDuration && madeProgress) {
     madeProgress = false;
     for (const category of categories) {
       const candidates = candidatesByCategory[category] || [];
       let candidate = null;
       while (cursor[category] < candidates.length) {
         const next = candidates[cursor[category]++];
-        const length = Math.min(next.duration, targetDuration - total, videoDuration - next.start);
+        const length = Math.min(next.duration, sourceTargetDuration - total, videoDuration - next.start);
         const end = next.start + length;
         const overlaps = chosen.some((clip) =>
           next.start < clip.start + clip.duration + 0.25 &&
@@ -1031,7 +1036,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
       selectedCounts[category]++;
       total += candidate.duration;
       madeProgress = true;
-      if (total >= targetDuration) break;
+      if (total >= sourceTargetDuration) break;
     }
   }
 
@@ -1046,8 +1051,8 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
       ? `Mixed edit used: ${found}. No reliable ${missing.join(", ")} moments were detected, so Friday did not invent or add unrelated clips.`
       : `Mixed edit: ${selectedCounts.romantic} romantic + ${selectedCounts.sad} sad + ${selectedCounts.fight} fight + ${selectedCounts.comedy} comedy clips.`;
   } else {
-    state.outputNotice = total < targetDuration * 0.85
-      ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(targetDuration)} seconds.`
+    state.outputNotice = total < sourceTargetDuration * 0.85
+      ? `Only about ${Math.floor(total)} seconds of distinct ${state.style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(sourceTargetDuration)} seconds.`
       : "";
   }
   return chosen.sort((a, b) => a.start - b.start);

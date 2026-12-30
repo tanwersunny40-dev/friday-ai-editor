@@ -75,6 +75,9 @@ export function normalizeChunks(result, duration) {
       // Treat null/empty timestamps as missing; Number(null) would reset them to zero.
       const rawStart = ts[0] == null || ts[0] === "" ? NaN : Number(ts[0]);
       const rawEnd = ts[1] == null || ts[1] === "" ? NaN : Number(ts[1]);
+      // A supplied end timestamp that is at/before its start is malformed,
+      // not a missing timestamp. Drop it instead of inventing a 3-second cue.
+      if (Number.isFinite(rawStart) && Number.isFinite(rawEnd) && rawEnd <= rawStart) return null;
       const fallbackStart = index * 3;
       const start = Math.max(0, Math.min(safeDuration,
         Number.isFinite(rawStart) ? rawStart : fallbackStart));
@@ -82,7 +85,7 @@ export function normalizeChunks(result, duration) {
         ? rawEnd : start + 3;
       const end = Math.max(start, Math.min(safeDuration, proposedEnd));
       return { start, end, text: String(chunk.text || "").trim() };
-    }).filter((item) => item.text && item.end > item.start)
+    }).filter((item) => item && item.text && item.end > item.start)
       .sort((a, b) => a.start - b.start);
     // Whisper can return slightly overlapping segments. Trim only the
     // overlap so captions do not display on top of one another.

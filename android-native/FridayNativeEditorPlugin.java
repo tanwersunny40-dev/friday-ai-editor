@@ -719,6 +719,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 }
                 activeTransformer = transformer;
                 exportStarting = false;
+                final String sourceDiagnostic = "Native Android export failed for " + videoMime +
+                    " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
+                    " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
+                    ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "): ";
                 transformer.addListener(new Transformer.Listener() {
                     @Override
                     public void onCompleted(Composition ignored, ExportResult exportResult) {
@@ -825,11 +829,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                             activeTransformer = null;
                             exportStarting = false;
                             exportCancelled = false;
-                            call.reject("Native Android export failed for " + videoMime +
-                                " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
-                                " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
-                                ", video tracks=" + videoTrackCount + ", clips=" + items.size() +
-                                "): " + describeExportError(error), error);
+                            call.reject(sourceDiagnostic + describeExportError(error), error);
                         });
                     }
                 });

@@ -376,10 +376,19 @@ export async function analyzeScenes(file, options = {}) {
       if (item.category === "other") continue;
       const previous = rawCategories[index - 1] || "other";
       const next = rawCategories[index + 1] || "other";
-      if (previous !== item.category && next !== item.category && item.score < 0.28) {
+      const neutralScore = Number(
+        item.predictions.find((prediction) => prediction.category === "other")?.score || 0
+      );
+      // Sparse sampling means a real highlight is often seen in only one
+      // sampled frame, especially in a 20–30 minute video. Keep an isolated
+      // frame when its requested style has a meaningful lead over neutral;
+      // suppress only weak, ambiguous one-frame matches.
+      const clearVisualLead = item.score - neutralScore >= 0.06;
+      if (previous !== item.category && next !== item.category &&
+          item.score < 0.28 && !clearVisualLead) {
         item.category = "other";
         item.label = "other";
-        item.score = item.predictions.find((prediction) => prediction.category === "other")?.score || 0;
+        item.score = neutralScore;
         item.temporalSuppressed = true;
       }
     }

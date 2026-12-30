@@ -1070,6 +1070,11 @@ async function hasAudioStream(ffmpeg, inputName) {
 }
 
 async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, withAudio) {
+  // 720p gets a higher-quality encode; 480p uses a slightly higher CRF
+  // to keep file size and thermal load reasonable on Android phones.
+  const exportHeight = Number(state.quality) || 720;
+  const videoCrf = exportHeight <= 480 ? 24 : 20;
+  const audioBitrate = exportHeight <= 480 ? "96k" : "128k";
   // Encode one short segment at a time. This avoids a giant filter graph that
   // can stall or exhaust memory on Android browsers.
   const list = [];
@@ -1116,8 +1121,8 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       audioFilters.push(`afade=t=in:st=0:d=${edgeFade}`, `afade=t=out:st=${Math.max(0, clip.duration / tempo - edgeFade - 0.02).toFixed(3)}:d=${edgeFade}`);
       args.push("-af", audioFilters.join(","));
     }
-    args.push("-c:v", "libx264", "-preset", "superfast", "-crf", "22", "-pix_fmt", "yuv420p");
-    if (withAudio) args.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
+    args.push("-c:v", "libx264", "-preset", "superfast", "-crf", String(videoCrf), "-pix_fmt", "yuv420p");
+    if (withAudio) args.push("-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
     args.push("-avoid_negative_ts", "make_zero", "-movflags", "+faststart", partName);
 
     setStatus(`Rendering selected clip ${index + 1} of ${clips.length}...`);
@@ -1173,7 +1178,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       const blendArgs = ["-y", "-filter_complex_threads", "1", ...blendInputs, "-filter_complex", blendFilters.join(";"), "-map", "[" + videoLabel + "]"];
       if (withAudio) blendArgs.push("-map", "[" + audioLabel + "]", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2");
       else blendArgs.push("-an");
-      blendArgs.push("-c:v", "libx264", "-preset", "superfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
+      blendArgs.push("-c:v", "libx264", "-preset", "superfast", "-crf", String(videoCrf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
       setStatus("Blending clips with cinematic video and audio transitions...");
       const blendCode = await ffmpeg.exec(blendArgs);
       if (blendCode === 0) return;
@@ -1191,10 +1196,10 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     setStatus("Retrying video join with compatibility mode...");
     const retryArgs = [
       "-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt",
-      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", String(Math.min(26, videoCrf + 2)),
       "-pix_fmt", "yuv420p"
     ];
-    if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
+    if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
     else retryArgs.push("-an");
     retryArgs.push("-movflags", "+faststart", outputName);
     joinCode = await ffmpeg.exec(retryArgs);
@@ -1223,9 +1228,9 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       "-y", ...filterArgs, "-filter_complex", filter,
       "-map", "[outv]"
     ];
-    if (withAudio) finalArgs.push("-map", "[outa]", "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
+    if (withAudio) finalArgs.push("-map", "[outa]", "-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
     else finalArgs.push("-an");
-    finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+    finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", String(Math.min(26, videoCrf + 2)),
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
     joinCode = await ffmpeg.exec(finalArgs);
   }

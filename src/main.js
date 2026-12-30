@@ -1353,6 +1353,7 @@ async function exportVideo() {
         filterPreset: state.filterPreset,
         filterIntensity: state.filterIntensity,
         speed: Number(state.speed),
+        subtitles: outputTimelineChunks,
         musicUri: state.nativeMusicUri || undefined
       }); } finally {
         state.nativeExportStarted = false;

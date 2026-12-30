@@ -1299,6 +1299,9 @@ async function exportVideo() {
                 else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
                 else setStatus("Loading offline subtitle model...");
               }, () => state.cancelRequested);
+              if (!Array.isArray(state.subtitleChunks) || state.subtitleChunks.length === 0) {
+                throw new Error("No speech captions were detected in the selected highlight clips. Check that the source audio is clear and contains dialogue.");
+              }
             } finally {
               state.nativeSubtitleProcessing = false;
             }
@@ -1308,11 +1311,19 @@ async function exportVideo() {
           }
           if (state.cancelRequested) throw new Error("Export cancelled by user.");
           const speed = Number(state.speed) || 1;
-          outputTimelineChunks = state.subtitleChunks.map((caption) => ({
-            ...caption,
-            start: caption.start / speed,
-            end: caption.end / speed
-          }));
+          outputTimelineChunks = state.subtitleChunks
+            .filter((caption) => caption && Number.isFinite(Number(caption.start)) &&
+              Number.isFinite(Number(caption.end)) && Number(caption.end) > Number(caption.start) &&
+              typeof caption.text === "string" && caption.text.trim())
+            .map((caption) => ({
+              ...caption,
+              start: Number(caption.start) / speed,
+              end: Number(caption.end) / speed,
+              text: caption.text.trim()
+            }));
+          if (outputTimelineChunks.length === 0) {
+            throw new Error("Subtitle model returned no valid timed captions for the selected clips.");
+          }
           const srt = toSRT(outputTimelineChunks);
           state.subtitleUrl = URL.createObjectURL(new Blob([srt], { type: "text/plain;charset=utf-8" }));
           $("subtitleDownload").href = state.subtitleUrl;

@@ -112,7 +112,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
 
             @Override
-            public androidx.media3.effect.OverlaySettings getOverlaySettings(long presentationTimeUs) {
+            public androidx.media3.common.OverlaySettings getOverlaySettings(long presentationTimeUs) {
                 return settings;
             }
         };

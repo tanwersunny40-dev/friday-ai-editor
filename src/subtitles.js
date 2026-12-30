@@ -69,23 +69,30 @@ export function normalizeChunks(result, duration) {
   const safeDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
     ? Number(duration) : 0;
   const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
-  if (chunks.length) return chunks.map((chunk, index) => {
-    const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
-    // Whisper may return null timestamps for a chunk when alignment is
-    // unavailable. Number(null) is 0, which incorrectly collapses every
-    // untimed chunk to the beginning of the video. Treat null/empty values
-    // as missing so the fallback timeline can be used instead.
-    const rawStart = ts[0] == null || ts[0] === "" ? NaN : Number(ts[0]);
-    const rawEnd = ts[1] == null || ts[1] === "" ? NaN : Number(ts[1]);
-    const fallbackStart = index * 3;
-    const start = Math.max(0, Math.min(safeDuration,
-      Number.isFinite(rawStart) ? rawStart : fallbackStart));
-    const proposedEnd = Number.isFinite(rawEnd) && rawEnd > start
-      ? rawEnd : start + 3;
-    const end = Math.max(start, Math.min(safeDuration, proposedEnd));
-    return { start, end, text: String(chunk.text || "").trim() };
-  }).filter((item) => item.text && item.end > item.start)
-    .sort((a, b) => a.start - b.start);
+  if (chunks.length) {
+    const normalized = chunks.map((chunk, index) => {
+      const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
+      // Treat null/empty timestamps as missing; Number(null) would reset them to zero.
+      const rawStart = ts[0] == null || ts[0] === "" ? NaN : Number(ts[0]);
+      const rawEnd = ts[1] == null || ts[1] === "" ? NaN : Number(ts[1]);
+      const fallbackStart = index * 3;
+      const start = Math.max(0, Math.min(safeDuration,
+        Number.isFinite(rawStart) ? rawStart : fallbackStart));
+      const proposedEnd = Number.isFinite(rawEnd) && rawEnd > start
+        ? rawEnd : start + 3;
+      const end = Math.max(start, Math.min(safeDuration, proposedEnd));
+      return { start, end, text: String(chunk.text || "").trim() };
+    }).filter((item) => item.text && item.end > item.start)
+      .sort((a, b) => a.start - b.start);
+    // Whisper can return slightly overlapping segments. Trim only the
+    // overlap so captions do not display on top of one another.
+    for (let i = 1; i < normalized.length; i++) {
+      if (normalized[i].start < normalized[i - 1].end) {
+        normalized[i - 1].end = Math.max(normalized[i - 1].start, normalized[i].start);
+      }
+    }
+    return normalized.filter((item) => item.end - item.start >= 0.12);
+  }
   const text = String(result?.text || "").trim();
   return text && safeDuration > 0 ? [{ start: 0, end: safeDuration, text }] : [];
 }
@@ -166,7 +173,14 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       }
       text = hindiText + "\n" + englishText;
     } else {
-      text = await translateText(chunks[i].text, target, onProgress);
+      try {
+        text = await translateText(chunks[i].text, target, onProgress);
+      } catch (translationError) {
+        // A single unsupported name, noisy line, or failed model request must
+        // not discard every subtitle already recognized in this clip.
+        console.warn("Friday subtitle translation fallback:", translationError);
+        text = chunks[i].text;
+      }
     }
     checkCancelled();
     translated.push({ ...chunks[i], text });

@@ -32,21 +32,37 @@ function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
 function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 
 async function translateText(text, target, onProgress) {
-  if (target === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  if (target === "hi" && hasHindi(text)) return text;
-  let model = "Xenova/opus-mt-en-hi";
-  if (hasJapanese(text)) model = "Xenova/opus-mt-ja-en";
-  else if (target === "en" && hasHindi(text)) model = "Xenova/opus-mt-hi-en";
+  const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
+  if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
+  if (requestedTarget === "hi" && hasHindi(text)) return text;
+
+  // Japanese subtitle modes require a two-stage translation because the
+  // available Japanese model translates to English, not directly to Hindi.
+  if (hasJapanese(text)) {
+    const japaneseToEnglish = await getTranslator("Xenova/opus-mt-ja-en", onProgress);
+    const englishResult = await japaneseToEnglish(text, { max_new_tokens: 256 });
+    const englishText = Array.isArray(englishResult)
+      ? englishResult[0]?.translation_text
+      : englishResult?.translation_text;
+    if (!englishText) throw new Error("Japanese-to-English model returned no translated text.");
+    if (requestedTarget === "en") return englishText;
+    const englishToHindi = await getTranslator("Xenova/opus-mt-en-hi", onProgress);
+    const hindiResult = await englishToHindi(englishText, { max_new_tokens: 256 });
+    const hindiText = Array.isArray(hindiResult)
+      ? hindiResult[0]?.translation_text
+      : hindiResult?.translation_text;
+    if (!hindiText) throw new Error("English-to-Hindi model returned no translated text.");
+    return hindiText;
+  }
+
+  const model = requestedTarget === "en"
+    ? "Xenova/opus-mt-hi-en"
+    : "Xenova/opus-mt-en-hi";
   const translator = await getTranslator(model, onProgress);
   const result = await translator(text, { max_new_tokens: 256 });
-  let translated = Array.isArray(result) ? result[0]?.translation_text : result?.translation_text;
+  const translated = Array.isArray(result) ? result[0]?.translation_text : result?.translation_text;
   if (!translated) throw new Error("Translation model returned no translated text.");
-  if (target === "hi" && hasJapanese(text)) {
-    const hindiTranslator = await getTranslator("Xenova/opus-mt-en-hi", onProgress);
-    const hindi = await hindiTranslator(translated, { max_new_tokens: 256 });
-    translated = Array.isArray(hindi) ? hindi[0]?.translation_text : hindi?.translation_text;
-  }
-  return translated || text;
+  return translated;
 }
 
 export function normalizeChunks(result, duration) {

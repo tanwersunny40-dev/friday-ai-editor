@@ -804,23 +804,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     error.addSuppressed(retryError);
                                 }
                             }
+                            // Never silently drop the original soundtrack. If the normal
+                            // export, no-added-music retry, and effects-free retry all fail,
+                            // stop and report the codec error instead of returning a silent MP4.
                             if (fallbackAttempt[0] <= 2) {
                                 fallbackAttempt[0] = 3;
-                                try {
-                                    output.delete();
-                                    EditedMediaItemSequence videoOnlySequence =
-                                        new EditedMediaItemSequence.Builder(videoOnlyItemsForFallback).build();
-                                    Transformer videoOnlyFallback = new Transformer.Builder(getContext())
-                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
-                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
-                                        .build();
-                                    activeTransformer = videoOnlyFallback;
-                                    videoOnlyFallback.addListener(this);
-                                    videoOnlyFallback.start(new Composition.Builder(videoOnlySequence).build(), output.getAbsolutePath());
-                                    return;
-                                } catch (Exception retryError) {
-                                    error.addSuppressed(retryError);
-                                }
                             }
                             output.delete();
                             sourceCache.delete();

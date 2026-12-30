@@ -36,18 +36,18 @@ The GitHub Actions workflow **Build Friday Android APK** performs this process a
 
 - Scene analysis uses sampled video frames and an image-classification model. It estimates visual categories such as romantic, sad, fight, and comedy; it does not understand the complete plot, dialogue, or every movement like a human editor.
 - Frame decoding and export compatibility depend on the input video's codec and the Android device's available media codecs. H.264 MP4 is the safest input format.
-- The Android editor uses Media3 for native export. It can fall back to simpler export settings when optional music or effects are unsupported; a fallback may remove optional music/effects or, in the final compatibility path, source audio.
+- The Android editor uses Media3 for native export. It can retry without optional background music or color effects when those features are unsupported. The source audio is retained in the retry path. Friday now checks that an output still contains an audio track whenever the source has one, and rejects the output rather than saving a silent file.
 - Output duration is based on the selected clips and playback speed. The actual duration can differ slightly because clips are cut at decodable media boundaries.
 
 ## Subtitles
 
 Friday can transcribe speech and translate subtitle text to Hindi and/or English. Subtitle generation requires a readable audio track and downloads the speech/translation models on first use.
 
-**Android currently exports subtitles as a separate SRT file; it does not burn subtitle text into the MP4.** The browser export may embed a subtitle track when the browser FFmpeg build supports it, otherwise it provides a separate SRT file. SRT files can be opened in compatible video players or added in another editor.
+Android native export now passes timed subtitle overlays into Media3 and also offers a separate SRT file. The overlay path is implemented in code but still requires real-device playback verification; do not treat subtitle rendering or synchronization as confirmed until the exported MP4 is checked on the target phone. Browser export may embed a subtitle track when the FFmpeg build supports it; otherwise Friday provides a separate SRT file.
 
 ## Troubleshooting
 
-- If Android native export fails, try an H.264-encoded MP4 with AAC audio and ensure the phone has sufficient free storage.
+- If Android native export fails, try an H.264-encoded MP4 with AAC audio and ensure the phone has sufficient free storage. If the source has audio but the rendered file loses its audio track, Friday should reject the export instead of saving a silent MP4.
 - Keep Friday open while analysis/export is running. Long videos and first-time AI model downloads can take time and memory.
 - If a workflow fails, open the failed GitHub Actions run and inspect the first failing step and its log. An APK artifact is available only after a successful build.
 - If the app was already installed, install the newly built APK to replace the previous version. A website/PWA update does not automatically replace the native Android APK.

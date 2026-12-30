@@ -792,6 +792,7 @@ async function analyzeVideo() {
           uri: state.nativeVideoUri, time
         })).base64
       } : { videoElement: $("preview") }),
+      shouldCancel: () => state.cancelRequested,
       onProgress: (event) => {
         if (state.cancelRequested) throw new Error("Analysis cancelled by user.");
         if (event.stage === "frames") {
@@ -1249,6 +1250,7 @@ async function exportVideo() {
           nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
             uri: state.nativeVideoUri, time
           })).base64,
+          shouldCancel: () => state.cancelRequested,
           onProgress: (event) => {
             if (state.cancelRequested) throw new Error("Export cancelled by user.");
             if (event.stage === "frames") {
@@ -1387,6 +1389,7 @@ async function exportVideo() {
       setStatus("Analyzing video for your selected editing style...");
       state.analysisResult = await analyzeScenes(state.video, {
         videoElement: $("preview"),
+        shouldCancel: () => state.cancelRequested,
         onProgress: (event) => {
           if (state.cancelRequested) throw new Error("Export cancelled by user.");
           if (event.stage === "frames") setStatus(`AI finding matching moments: ${event.current}/${event.total}`);

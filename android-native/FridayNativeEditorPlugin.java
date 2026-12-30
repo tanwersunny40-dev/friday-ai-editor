@@ -36,6 +36,15 @@ import androidx.media3.effect.Brightness;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
 import androidx.media3.effect.HslAdjustment;
+import androidx.media3.effect.OverlayEffect;
+import androidx.media3.effect.StaticOverlaySettings;
+import androidx.media3.effect.TextOverlay;
+import androidx.media3.effect.TextureOverlay;
+import android.graphics.Color;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.transformer.Composition;
@@ -68,6 +77,49 @@ public class FridayNativeEditorPlugin extends Plugin {
     private volatile boolean exportCancelled = false;
     private volatile int subtitleAudioGeneration = 0;
     private volatile int exportProgress = 0;
+
+    private static final class SubtitleCue {
+        final long startUs;
+        final long endUs;
+        final String text;
+        SubtitleCue(long startUs, long endUs, String text) {
+            this.startUs = startUs;
+            this.endUs = endUs;
+            this.text = text;
+        }
+    }
+
+    private Effect createTimedSubtitleEffect(List<SubtitleCue> cues) {
+        if (cues == null || cues.isEmpty()) return null;
+        StaticOverlaySettings settings = new StaticOverlaySettings.Builder()
+            .setOverlayFrameAnchor(0f, -0.82f)
+            .setBackgroundFrameAnchor(0f, -0.82f)
+            .build();
+        TextOverlay textOverlay = new TextOverlay() {
+            @Override
+            public SpannableString getText(long presentationTimeUs) {
+                for (SubtitleCue cue : cues) {
+                    if (presentationTimeUs >= cue.startUs && presentationTimeUs < cue.endUs) {
+                        SpannableString styled = new SpannableString(cue.text);
+                        styled.setSpan(new ForegroundColorSpan(Color.WHITE), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new BackgroundColorSpan(0xB8000000), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        return styled;
+                    }
+                }
+                return new SpannableString("");
+            }
+
+            @Override
+            public androidx.media3.effect.OverlaySettings getOverlaySettings(long presentationTimeUs) {
+                return settings;
+            }
+        };
+        List<TextureOverlay> overlays = new ArrayList<>();
+        overlays.add(textOverlay);
+        return new OverlayEffect(overlays);
+    }
 
     @Override
     protected void handleOnDestroy() {
@@ -414,6 +466,7 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void exportMontage(PluginCall call) {
         String uriText = call.getString("uri");
         JSArray clipArray = call.getArray("clips");
+        JSArray subtitleArray = call.getArray("subtitles");
         int height = call.getInt("height", 720);
         String aspect = call.getString("aspect", "16:9");
         String musicUriText = call.getString("musicUri");
@@ -518,10 +571,26 @@ public class FridayNativeEditorPlugin extends Plugin {
                 call.reject("Android export was cancelled before rendering started.");
                 return;
             }
+            List<SubtitleCue> allSubtitleCues = new ArrayList<>();
+            if (subtitleArray != null) {
+                for (int cueIndex = 0; cueIndex < subtitleArray.length(); cueIndex++) {
+                    JSONObject cue = subtitleArray.getJSONObject(cueIndex);
+                    double cueStart = cue == null ? -1 : cue.optDouble("start", -1);
+                    double cueEnd = cue == null ? -1 : cue.optDouble("end", -1);
+                    String cueText = cue == null ? "" : cue.optString("text", "").trim();
+                    if (Double.isFinite(cueStart) && Double.isFinite(cueEnd) &&
+                        cueStart >= 0 && cueEnd > cueStart && !cueText.isEmpty()) {
+                        allSubtitleCues.add(new SubtitleCue(
+                            Math.round(cueStart * 1_000_000L),
+                            Math.round(cueEnd * 1_000_000L), cueText));
+                    }
+                }
+            }
             List<EditedMediaItem> items = new ArrayList<>();
-            // Compatibility retry without visual effects, but always retaining
-            // the original source audio track.
+            // Compatibility retry without color effects, but retain both the
+            // original source audio and requested timed subtitles.
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
+            double montageOffsetSeconds = 0.0;
             for (int i = 0; i < clipArray.length(); i++) {
                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled while preparing clips.");
                 org.json.JSONObject clip = clipArray.getJSONObject(i);
@@ -550,12 +619,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(endMs)
                         .build())
                     .build();
-                plainItemsForFallback.add(new EditedMediaItem.Builder(media)
-                    .setSpeed(new SpeedProvider() {
-                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
-                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
-                    })
-                    .build());
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
                 int outputFrameHeight = outputHeight;
                 if ("9:16".equals(aspect)) {
@@ -648,6 +711,22 @@ public class FridayNativeEditorPlugin extends Plugin {
                     }
                 }
                 }
+                double clipOutputDurationSeconds = durationMs / 1000.0 / outputSpeed;
+                long clipTimelineStartUs = Math.round(montageOffsetSeconds * 1_000_000L);
+                long clipTimelineEndUs = Math.round((montageOffsetSeconds + clipOutputDurationSeconds) * 1_000_000L);
+                List<SubtitleCue> clipCues = new ArrayList<>();
+                for (SubtitleCue cue : allSubtitleCues) {
+                    long overlapStartUs = Math.max(cue.startUs, clipTimelineStartUs);
+                    long overlapEndUs = Math.min(cue.endUs, clipTimelineEndUs);
+                    if (overlapEndUs > overlapStartUs) {
+                        clipCues.add(new SubtitleCue(
+                            overlapStartUs - clipTimelineStartUs,
+                            overlapEndUs - clipTimelineStartUs, cue.text));
+                    }
+                }
+                Effect subtitleEffect = createTimedSubtitleEffect(clipCues);
+                if (subtitleEffect != null) videoEffects.add(subtitleEffect);
+
                 items.add(new EditedMediaItem.Builder(media)
                     .setSpeed(new SpeedProvider() {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
@@ -655,6 +734,20 @@ public class FridayNativeEditorPlugin extends Plugin {
                     })
                     .setEffects(new Effects(Collections.emptyList(), videoEffects))
                     .build());
+
+                // Retry without optional color grading while preserving framing,
+                // timed subtitles and the source audio track.
+                List<Effect> fallbackVideoEffects = new ArrayList<>();
+                fallbackVideoEffects.add(presentation);
+                if (subtitleEffect != null) fallbackVideoEffects.add(subtitleEffect);
+                plainItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
+                    .setEffects(new Effects(Collections.emptyList(), fallbackVideoEffects))
+                    .build());
+                montageOffsetSeconds += clipOutputDurationSeconds;
             }
             if (exportCancelled) {
                 sourceCache.delete();
@@ -698,9 +791,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .setMaxDelayBetweenMuxerSamplesMs(120_000)
                     .build();
                 final boolean hasOptionalMusic = musicUriText != null && !musicUriText.isEmpty();
-                // Retry ladder: remove optional music, then visual effects, then
-                // source audio if its decoder is preventing muxer output. The final
-                // retry may produce a silent video; report that to the UI on success.
+                // Retry ladder: remove optional music, then color effects.
+                // Original source audio and requested subtitle overlays are retained.
                 final int[] fallbackAttempt = { 0 };
                 if (exportCancelled) {
                     exportStarting = false;

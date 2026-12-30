@@ -49,7 +49,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.6.9</div>
+      <div class="version">AI VIDEO EDITOR 3.7.0</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -1430,6 +1430,15 @@ async function exportVideo() {
     const inputName = "input-video.mp4";
     const outputName = "friday-output.mp4";
 
+    // FFmpeg.wasm copies the complete source into its in-memory virtual
+    // filesystem. Large 15–30 minute files can duplicate hundreds of MB in RAM.
+    // Prefer native Android Media3 for long/large sources instead of risking OOM.
+    if (metadata.duration >= 15 * 60 || state.video.size >= 250 * 1024 * 1024) {
+      throw new Error(
+        "This is a long or large source video. For stable 15–30 minute editing on Android, return to Select video (Android native), choose the same file there, then Analyze and Export. Browser FFmpeg must hold the full source in memory and may crash on this phone."
+      );
+    }
+
     setStatus("Preparing video...");
     await writeInput(ffmpeg, state.video, inputName);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
@@ -1623,6 +1632,24 @@ async function exportVideo() {
     }
 
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
+
+    // A non-empty MP4 can still be truncated or contain a broken stream.
+    // Decode the complete final video before offering it for download.
+    setStatus("Verifying the finished MP4 video stream...");
+    let validationExit = -1;
+    try {
+      validationExit = await ffmpeg.exec([
+        "-v", "error", "-i", outputName, "-map", "0:v:0",
+        "-f", "null", "-"
+      ]);
+    } catch (validationError) {
+      throw new Error("Final MP4 validation could not run: " + (validationError?.message || validationError));
+    }
+    if (validationExit !== 0) {
+      const diagnostic = state.ffmpegLogs.slice(-12).join(" | ");
+      throw new Error("Final MP4 failed its full video-decode check; Friday will not offer a possibly damaged file." +
+        (diagnostic ? " FFmpeg details: " + diagnostic : ""));
+    }
     const data = await ffmpeg.readFile(outputName);
     if (!data || data.length < 1024) throw new Error("Final MP4 is empty or incomplete. Try 480p or a shorter output.");
     const blob = new Blob([data], { type: "video/mp4" });

@@ -293,9 +293,12 @@ export async function analyzeScenes(file, options = {}) {
     // finishes predictably instead of appearing frozen for dozens of frames.
     // The full video timeline is still covered from beginning to end.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 8 : memory <= 4 ? 12 : 16)
+      ? (memory <= 2 ? 10 : memory <= 4 ? 24 : 36)
       : (memory <= 2 ? 12 : memory <= 4 ? 20 : 28);
-    const targetInterval = memory <= 2 ? 240 : memory <= 4 ? 150 : memory <= 6 ? 90 : 60;
+    // Keep sampling dense enough on modern Android phones to find short
+    // highlight moments in long videos. The old 150-second interval meant a
+    // 30-minute source could be represented by only 12 frames.
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 75 : memory <= 6 ? 55 : 45;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;

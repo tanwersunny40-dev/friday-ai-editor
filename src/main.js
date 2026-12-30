@@ -704,7 +704,7 @@ function getVideoFilter(style = state.style, visualStats = null) {
   // A manual preset replaces that look; it must not silently stack a second
   // style filter or remain strong when the intensity slider is set to zero.
   const creativeFilter = state.filterPreset === "auto"
-    ? getStyleFilter(style)
+    ? "null"
     : getProfessionalFilter(visualStats, style);
   const adaptiveFilter = state.filterPreset === "auto"
     ? getProfessionalFilter(visualStats, style)

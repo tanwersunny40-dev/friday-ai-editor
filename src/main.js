@@ -809,12 +809,21 @@ async function analyzeVideo() {
           $("analysis").textContent = `AI is classifying frame ${event.current} of ${event.total} on this phone.`;
           setProgress(percent);
           setStatus(`AI analyzing frame ${event.current} of ${event.total}...`);
+        } else if (event.stage === "model-ready") {
+          $("analysis").textContent = "Friday AI model loaded successfully. Preparing video frame analysis...";
+          setProgress(30);
+          setStatus("AI model ready. Starting video analysis...");
         } else if (typeof event.progress === "number") {
           const percent = Math.max(0, Math.min(100, Math.round(event.progress)));
           const file = event.file ? String(event.file).split("/").pop() : "model files";
-          $("analysis").textContent = `Downloading AI model: ${percent}% — ${file}. Keep Friday open and connected to the internet.`;
+          if (percent >= 100) {
+            $("analysis").textContent = "Model file download complete (100%). Initializing the AI engine now — this is not the analysis result yet. Keep Friday open.";
+            setStatus("AI model files downloaded. Initializing AI engine...");
+          } else {
+            $("analysis").textContent = `Downloading AI model: ${percent}% — ${file}. Keep Friday open and connected to the internet.`;
+            setStatus(`Downloading AI model: ${percent}%...`);
+          }
           setProgress(Math.round(percent * 0.25));
-          setStatus(`Downloading AI model: ${percent}%...`);
         }
       }
     });

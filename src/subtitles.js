@@ -163,13 +163,21 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       let englishText;
       if (hasHindi(sourceText)) {
         hindiText = sourceText;
-        englishText = await translateText(sourceText, "en", onProgress);
+        try { englishText = await translateText(sourceText, "en", onProgress); }
+        catch (error) { console.warn("Hindi-to-English subtitle fallback:", error); englishText = sourceText; }
       } else if (hasJapanese(sourceText)) {
-        englishText = await translateText(sourceText, "en", onProgress);
-        hindiText = await translateText(englishText, "hi", onProgress);
+        try {
+          englishText = await translateText(sourceText, "en", onProgress);
+          hindiText = await translateText(englishText, "hi", onProgress);
+        } catch (error) {
+          console.warn("Japanese subtitle translation fallback:", error);
+          englishText = englishText || sourceText;
+          hindiText = sourceText;
+        }
       } else {
         englishText = sourceText;
-        hindiText = await translateText(sourceText, "hi", onProgress);
+        try { hindiText = await translateText(sourceText, "hi", onProgress); }
+        catch (error) { console.warn("English-to-Hindi subtitle fallback:", error); hindiText = sourceText; }
       }
       text = hindiText + "\n" + englishText;
     } else {

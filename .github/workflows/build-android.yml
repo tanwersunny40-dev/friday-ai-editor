@@ -53,7 +53,7 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build web editor for Android
         run: VITE_BASE=./ npm run build
@@ -79,10 +79,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload regenerated dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: friday-npm-lockfile
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 3

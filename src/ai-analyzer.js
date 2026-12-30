@@ -441,14 +441,20 @@ export async function analyzeScenes(file, options = {}) {
       const item = results[index];
       const previous = results[index - 1];
       const next = results[index + 1];
-      const segmentStart = previous
-        ? (previous.time + item.time) / 2
-        : 0;
-      const segmentEnd = next
-        ? (item.time + next.time) / 2
-        : videoDuration;
-      item.segmentStart = Math.max(0, segmentStart);
-      item.segmentEnd = Math.min(videoDuration, Math.max(segmentStart, segmentEnd));
+      // A skipped decode sample must not cause its neighbors' clip windows
+      // to expand across an unobserved scene. Cap each window to the original
+      // sampling cell even when one or more adjacent frames failed to decode.
+      const samplingHalfWindow = videoDuration / Math.max(1, frameCount);
+      const segmentStart = Math.max(
+        item.time - samplingHalfWindow / 2,
+        previous ? (previous.time + item.time) / 2 : 0
+      );
+      const segmentEnd = Math.min(
+        item.time + samplingHalfWindow / 2,
+        next ? (item.time + next.time) / 2 : videoDuration
+      );
+      item.segmentStart = Math.max(0, Math.min(videoDuration, segmentStart));
+      item.segmentEnd = Math.max(item.segmentStart, Math.min(videoDuration, segmentEnd));
     }
 
     // Group only truly adjacent samples. Skipping "other" samples here

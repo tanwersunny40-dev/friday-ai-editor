@@ -850,13 +850,13 @@ async function writeInput(ffmpeg, file, name) {
 }
 
 
-function chooseStyleClips(result, boundedSourceTargetDuration, videoDuration) {
+function chooseStyleClips(result, sourceTargetDuration, videoDuration) {
   // Callers convert the requested output duration into source-time once,
   // accounting for playback speed. Do not multiply here again: doing so
   // doubled the footage budget at 2x and halved it at 0.5x.
   const boundedSourceTargetDuration = Math.max(
     0,
-    Math.min(videoDuration, Number(boundedSourceTargetDuration) || 0)
+    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
   );
   const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
   const categories = state.style === "mixed"

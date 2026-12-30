@@ -33,6 +33,7 @@ import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
+import androidx.media3.effect.HslAdjustment;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.transformer.Composition;
@@ -540,10 +541,16 @@ public class FridayNativeEditorPlugin extends Plugin {
                     if ("romantic".equals(clipStyle)) red += 0.025f * correction;
                     float contrastAdjustment = Math.max(-0.02f, Math.min(0.12f, (0.20f - contrast) * 0.28f + ("fight".equals(clipStyle) ? 0.035f : 0f)));
                     float exposureAdjustment = Math.max(-0.09f, Math.min(0.09f, (0.48f - brightness) * 0.28f)) * correction;
+                    float saturationGain = Math.max(0.88f, Math.min(1.24f, 1.08f + (0.34f - saturation) * 0.42f));
+                    if ("sad".equals(clipStyle)) saturationGain *= 0.94f;
+                    if ("romantic".equals(clipStyle)) saturationGain *= 1.02f;
+                    if ("comedy".equals(clipStyle)) saturationGain *= 1.04f;
+                    float saturationAdjustment = Math.max(-12f, Math.min(18f, (saturationGain - 1f) * 100f)) * correction;
                     videoEffects.add(new RgbAdjustment.Builder()
                         .setRedScale(Math.max(0.90f, Math.min(1.12f, red)))
                         .setGreenScale(1f + exposureAdjustment)
                         .setBlueScale(Math.max(0.90f, Math.min(1.12f, blue))).build());
+                    videoEffects.add(new HslAdjustment.Builder().adjustSaturation(saturationAdjustment).build());
                     videoEffects.add(new Contrast(contrastAdjustment * correction));
                 } else {
                     switch (clipStyle) {

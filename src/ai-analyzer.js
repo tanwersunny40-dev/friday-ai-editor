@@ -35,6 +35,20 @@ const LABELS = [
 
 let classifierPromise;
 
+// A WebView/model download can otherwise leave the Analyze button busy forever.
+// The underlying model task may finish later and remain cached for the next run.
+function withTimeout(task, timeoutMs, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label + " timed out after " + Math.round(timeoutMs / 1000) + " seconds. Check the connection or try a shorter video.")), timeoutMs);
+  });
+  return Promise.race([Promise.resolve(task), timeout]).finally(() => clearTimeout(timer));
+}
+
+function checkCancelled(options) {
+  if (options?.shouldCancel?.()) throw new Error("Analysis cancelled by user.");
+}
+
 function getClassifier(onProgress) {
   if (!classifierPromise) {
     classifierPromise = pipeline(
@@ -236,7 +250,8 @@ export async function analyzeScenes(file, options = {}) {
     }
     if (video) await waitForEvent(video, "loadeddata");
 
-    const classifier = await getClassifier(onProgress);
+    onProgress({ stage: "model" });
+    const classifier = await withTimeout(getClassifier(onProgress), 180000, "AI model loading");
     // Adaptive sampling: classify one frame at a time and cap the work
     // according to the memory tier reported by the browser. deviceMemory is
     // an estimate, not a measurement of free RAM.
@@ -264,13 +279,15 @@ export async function analyzeScenes(file, options = {}) {
     let previousSample = null;
 
     for (let i = 0; i < frameCount; i++) {
+      checkCancelled(options);
       const time = Math.min(Math.max(0.05, videoDuration - 0.15),
         (videoDuration * (i + 0.5)) / frameCount);
       onProgress({ stage: "frames", current: i + 1, total: frameCount });
 
       const frame = nativeFrameProvider
-        ? await captureNativeFrame(await nativeFrameProvider(time))
+        ? await withTimeout(Promise.resolve(nativeFrameProvider(time)).then(captureNativeFrame), 45000, "Native frame extraction")
         : await captureFrame(video, time);
+      checkCancelled(options);
       let frameDifference = 0;
       if (previousSample && previousSample.length === frame.sample.length) {
         let totalDifference = 0;
@@ -280,7 +297,8 @@ export async function analyzeScenes(file, options = {}) {
         frameDifference = totalDifference / frame.sample.length / 255;
       }
       previousSample = frame.sample;
-      const predictions = await classifier(frame.image, LABELS.map((item) => item.text));
+      const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 90000, "AI frame classification");
+      checkCancelled(options);
       const scored = predictions.map((prediction) => ({
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
@@ -445,7 +463,7 @@ export async function analyzeScenes(file, options = {}) {
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 16–100 frames depending on the browser-reported memory tier; lower-memory devices use fewer frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${frameCount} evenly spaced frames using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 12–48 frames depending on the browser-reported memory tier; lower-memory devices use fewer frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

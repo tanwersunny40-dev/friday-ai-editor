@@ -225,6 +225,6 @@ export function toSRT(chunks) {
     return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":") + "," + String(milli).padStart(3, "0");
   };
   return safe.map((item, index) =>
-    (index + 1) + "\\n" + stamp(item.start) + " --> " + stamp(item.end) + "\\n" + item.text
-  ).join("\\n\\n") + (safe.length ? "\\n" : "");
+    (index + 1) + "\n" + stamp(item.start) + " --> " + stamp(item.end) + "\n" + item.text
+  ).join("\n\n") + (safe.length ? "\n" : "");
 }

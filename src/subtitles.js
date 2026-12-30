@@ -55,8 +55,12 @@ export function normalizeChunks(result, duration) {
   const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
   if (chunks.length) return chunks.map((chunk, index) => {
     const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
-    const rawStart = Number(ts[0]);
-    const rawEnd = Number(ts[1]);
+    // Whisper may return null timestamps for a chunk when alignment is
+    // unavailable. Number(null) is 0, which incorrectly collapses every
+    // untimed chunk to the beginning of the video. Treat null/empty values
+    // as missing so the fallback timeline can be used instead.
+    const rawStart = ts[0] == null || ts[0] === "" ? NaN : Number(ts[0]);
+    const rawEnd = ts[1] == null || ts[1] === "" ? NaN : Number(ts[1]);
     const fallbackStart = index * 3;
     const start = Math.max(0, Math.min(safeDuration,
       Number.isFinite(rawStart) ? rawStart : fallbackStart));

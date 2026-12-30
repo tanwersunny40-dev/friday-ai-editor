@@ -907,12 +907,19 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
         if (scene.category === category) return true;
         const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
         const requested = predictions.find((item) => item.category === category);
-        if (!requested || Number(requested.score) < 0.12) return false;
+        if (!requested || Number(requested.score) < 0.16) return false;
         const strongestStyle = predictions
           .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item.category))
           .sort((a, b) => Number(b.score) - Number(a.score))[0];
+        // A style prediction is only a fallback when it clearly beats both
+        // the other style labels and the neutral/other score. A near tie is
+        // not enough evidence to turn an ordinary frame into a highlight.
+        const neutralScore = Number(
+          predictions.find((item) => item.category === "other")?.score || 0
+        );
         return strongestStyle?.category === category &&
-          Number(requested.score) >= Number(scene.score || 0) - 0.015;
+          Number(requested.score) >= neutralScore + 0.035 &&
+          Number(requested.score) >= Number(scene.score || 0) + 0.025;
       }).map((scene) => scene.category === category ? scene : {
         ...scene,
         category,

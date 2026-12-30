@@ -197,6 +197,25 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
 }
 
 export function toSRT(chunks) {
+  const input = Array.isArray(chunks) ? chunks : [];
+  const normalized = input.map((item) => {
+    const start = Number(item?.start);
+    const end = Number(item?.end);
+    const text = String(item?.text || "").trim();
+    if (!Number.isFinite(start) || !Number.isFinite(end) ||
+        start < 0 || end <= start || !text) return null;
+    return { start, end, text };
+  }).filter(Boolean).sort((a, b) => a.start - b.start);
+
+  // Keep captions chronological and non-overlapping. Do not artificially
+  // extend a short cue into the next cue; that caused subtitle collisions.
+  const safe = [];
+  for (const item of normalized) {
+    const previous = safe[safe.length - 1];
+    const start = previous ? Math.max(item.start, previous.end) : item.start;
+    if (item.end - start < 0.12) continue;
+    safe.push({ start, end: item.end, text: item.text });
+  }
   const stamp = (seconds) => {
     const ms = Math.max(0, Math.round(seconds * 1000));
     const h = Math.floor(ms / 3600000);
@@ -205,10 +224,7 @@ export function toSRT(chunks) {
     const milli = ms % 1000;
     return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":") + "," + String(milli).padStart(3, "0");
   };
-  return chunks.filter((item) => String(item.text || "").trim()).map((item, index) => {
-    const start = Math.max(0, Number(item.start) || 0);
-    const rawEnd = Number(item.end);
-    const end = Math.max(start + 0.4, Number.isFinite(rawEnd) ? rawEnd : start + 3);
-    return (index + 1) + "\n" + stamp(start) + " --> " + stamp(end) + "\n" + String(item.text).trim();
-  }).join("\n\n") + "\n";
+  return safe.map((item, index) =>
+    (index + 1) + "\\n" + stamp(item.start) + " --> " + stamp(item.end) + "\\n" + item.text
+  ).join("\\n\\n") + (safe.length ? "\\n" : "");
 }

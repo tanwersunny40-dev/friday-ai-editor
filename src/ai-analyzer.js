@@ -12,25 +12,35 @@ const LABELS = [
   { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
   { key: "romantic", text: "anime romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
   { key: "romantic", text: "anime scene with a couple protecting each other, sharing a meaningful gaze or a heartfelt reunion" },
+  { key: "romantic", text: "anime characters expressing affection through a gentle touch, caring gesture, intimate conversation or joyful reunion" },
+  { key: "romantic", text: "anime romantic moment focused on a couple, mutual affection, a date, a proposal or a tender embrace" },
   // Sad: detect visual grief cues, not only visible tears.
   { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
   { key: "sad", text: "anime character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
   { key: "sad", text: "heartbreaking anime scene showing loss, despair, emotional pain or a character crying" },
   { key: "sad", text: "melancholy anime scene with a lonely character, rain, a farewell, regret or a painful memory" },
+  { key: "sad", text: "anime character grieving after a loss, sitting alone, hiding tears or looking emotionally broken" },
+  { key: "sad", text: "anime farewell scene with separation, mourning, regret, hopelessness or a character comforting someone in pain" },
   // Fight: distinguish active combat poses and impacts from ordinary dramatic close-ups.
   { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
   { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
   { key: "fight", text: "dynamic anime fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
   { key: "fight", text: "anime action battle with speed lines, energy blasts, sword clashes, martial arts or a visible attack impact" },
+  { key: "fight", text: "anime characters in active hand to hand combat, exchanging blows, blocking, kicking or grappling" },
+  { key: "fight", text: "anime battlefield with a clear attack, defensive move, weapon strike, magical projectile or physical collision" },
   // Comedy: include chibi reactions and slapstick visual gags.
   { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
   { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
   { key: "comedy", text: "humorous anime scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
   { key: "comedy", text: "anime gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
+  { key: "comedy", text: "anime character making a silly face, being flustered, embarrassed, confused or caught in a funny situation" },
+  { key: "comedy", text: "anime slapstick scene with a harmless mishap, playful argument, comic surprise or humorous misunderstanding" },
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
   { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
-  { key: "other", text: "anime scene with neutral conversation, routine activity or a character posing without a clear emotional action" }
+  { key: "other", text: "anime scene with neutral conversation, routine activity or a character posing without a clear emotional action" },
+  { key: "other", text: "anime scene showing ordinary exposition, a quiet establishing shot or characters talking calmly" },
+  { key: "other", text: "anime scenery, walking, travel, school or daily life without a clear emotional or action highlight" }
 ];
 
 let classifierPromise;
@@ -288,14 +298,14 @@ export async function analyzeScenes(file, options = {}) {
     // estimate, not free RAM; therefore the increase is deliberately modest.
     // Each frame evaluates multiple descriptions and is classified serially.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 40 : 48)
+      ? (memory <= 2 ? 10 : memory <= 4 ? 48 : 56)
       : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
     // The user's Android target has 8 GB physical RAM, but WebView commonly
     // reports a 4 GB deviceMemory tier. Raise that tier modestly to 40 frames:
     // inference is serial and each decoded frame is released after scoring,
     // so this improves long-video coverage without retaining a large frame batch.
     // Lower-memory phones keep the conservative 10-frame cap.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 45 : memory <= 6 ? 40 : 32;
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 36 : memory <= 6 ? 36 : 30;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -370,6 +380,18 @@ export async function analyzeScenes(file, options = {}) {
           category,
           score: Number(score || 0)
         }));
+      const bestPromptByCategory = Object.fromEntries(
+        [...new Set(LABELS.map((item) => item.key))].map((category) => [
+          category,
+          Math.max(0, ...scored.filter((item) => item.category === category).map((item) => Number(item.score) || 0))
+        ])
+      );
+      const promptSupport = Object.fromEntries(
+        [...new Set(LABELS.map((item) => item.key))].map((category) => [
+          category,
+          scored.filter((item) => item.category === category && Number(item.score) >= 0.055).length
+        ])
+      );
 
       results.push({
         time,
@@ -381,7 +403,9 @@ export async function analyzeScenes(file, options = {}) {
         // Motion, flashes and camera pans can raise frame difference without a cut.
         // A higher threshold avoids shrinking valid action-shot intervals.
         sceneChange: frameDifference >= 0.30,
-        predictions: topPredictions
+        predictions: topPredictions,
+        promptSupport,
+        bestPromptByCategory
       });
     }
 
@@ -521,13 +545,13 @@ export async function analyzeScenes(file, options = {}) {
       }));
 
     return {
-      model: "CLIP zero-shot image classification with temporal consistency filtering",
+      model: "CLIP multi-prompt anime scene classification with temporal consistency filtering",
       framesAnalyzed: results.length,
       skippedFrames: frameFailures.length,
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using multiple descriptions per style, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–48 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 40 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using six descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–56 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 48 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

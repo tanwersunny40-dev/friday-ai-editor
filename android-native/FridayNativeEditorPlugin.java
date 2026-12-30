@@ -597,28 +597,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                     videoEffects.add(new HslAdjustment.Builder().adjustSaturation(saturationAdjustment).build());
                     videoEffects.add(new Contrast(contrastAdjustment * correction));
                 } else {
-                    switch (clipStyle) {
-                        case "sad":
-                            videoEffects.add(new RgbAdjustment.Builder()
-                                .setRedScale(0.94f).setGreenScale(1.0f).setBlueScale(1.10f).build());
-                            videoEffects.add(new Contrast(-0.04f));
-                            break;
-                        case "fight":
-                            videoEffects.add(new RgbAdjustment.Builder()
-                                .setRedScale(1.08f).setGreenScale(1.02f).setBlueScale(0.98f).build());
-                            videoEffects.add(new Contrast(0.20f));
-                            break;
-                        case "comedy":
-                            videoEffects.add(new RgbAdjustment.Builder()
-                                .setRedScale(1.06f).setGreenScale(1.04f).setBlueScale(0.98f).build());
-                            videoEffects.add(new Contrast(0.08f));
-                            break;
-                        case "romantic":
-                        default:
-                            videoEffects.add(new RgbAdjustment.Builder()
-                                .setRedScale(1.04f).setGreenScale(1.0f).setBlueScale(1.06f).build());
-                            break;
-                    }
+                    // Manual presets are applied in the preset-specific block
+                    // below. Do not also apply the genre look here, otherwise
+                    // the user's selected filter is unintentionally stacked.
                 }
                 if (filterIntensity > 0f && !"auto".equals(filterPreset)) {
                     switch (filterPreset) {

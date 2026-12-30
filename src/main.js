@@ -670,6 +670,7 @@ function getVideoFilter(style = state.style, visualStats = null) {
   if (height === 480) crop = aspect === "9:16"
     ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
+  if (state.filterPreset === "none") return crop;
   return [crop, state.filterPreset === "auto" ? "null" : getStyleFilter(style), getProfessionalFilter(visualStats, style)].filter((item) => item && item !== "null").join(",");
 }
 

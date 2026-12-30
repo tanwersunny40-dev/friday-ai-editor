@@ -47,13 +47,24 @@ async function translateText(text, target, onProgress) {
 }
 
 function normalizeChunks(result, duration) {
+  const safeDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
+    ? Number(duration) : 0;
   const chunks = Array.isArray(result?.chunks) ? result.chunks : [];
   if (chunks.length) return chunks.map((chunk, index) => {
-    const ts = chunk.timestamp || [index * 3, Math.min(duration, (index + 1) * 3)];
-    return { start: Number(ts[0]) || 0, end: Number(ts[1]) || Math.min(duration, (Number(ts[0]) || 0) + 3), text: String(chunk.text || "").trim() };
-  }).filter((x) => x.text);
+    const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
+    const rawStart = Number(ts[0]);
+    const rawEnd = Number(ts[1]);
+    const fallbackStart = index * 3;
+    const start = Math.max(0, Math.min(safeDuration,
+      Number.isFinite(rawStart) ? rawStart : fallbackStart));
+    const proposedEnd = Number.isFinite(rawEnd) && rawEnd > start
+      ? rawEnd : start + 3;
+    const end = Math.max(start, Math.min(safeDuration, proposedEnd));
+    return { start, end, text: String(chunk.text || "").trim() };
+  }).filter((item) => item.text && item.end > item.start)
+    .sort((a, b) => a.start - b.start);
   const text = String(result?.text || "").trim();
-  return text ? [{ start: 0, end: duration, text }] : [];
+  return text && safeDuration > 0 ? [{ start: 0, end: safeDuration, text }] : [];
 }
 
 export async function createSubtitles(wavBytes, duration, target, onProgress = () => {}, shouldCancel = () => false) {
@@ -149,7 +160,10 @@ export function toSRT(chunks) {
     const milli = ms % 1000;
     return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":") + "," + String(milli).padStart(3, "0");
   };
-  return chunks.map((item, index) =>
-    (index + 1) + "\n" + stamp(item.start) + " --> " + stamp(Math.max(item.start + 0.4, item.end)) + "\n" + item.text
-  ).join("\n\n") + "\n";
+  return chunks.filter((item) => String(item.text || "").trim()).map((item, index) => {
+    const start = Math.max(0, Number(item.start) || 0);
+    const rawEnd = Number(item.end);
+    const end = Math.max(start + 0.4, Number.isFinite(rawEnd) ? rawEnd : start + 3);
+    return (index + 1) + "\n" + stamp(start) + " --> " + stamp(end) + "\n" + String(item.text).trim();
+  }).join("\n\n") + "\n";
 }

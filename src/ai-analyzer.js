@@ -34,6 +34,7 @@ const LABELS = [
 ];
 
 let classifierPromise;
+let classifierProgressHandler = () => {};
 
 // A WebView/model download can otherwise leave the Analyze button busy forever.
 // The underlying model task may finish later and remain cached for the next run.
@@ -50,13 +51,18 @@ function checkCancelled(options) {
 }
 
 function getClassifier(onProgress) {
+  // Always route progress to the current analysis attempt. If an earlier
+  // attempt timed out, its underlying model download may still be running.
+  classifierProgressHandler = typeof onProgress === "function" ? onProgress : () => {};
   if (!classifierPromise) {
     classifierPromise = pipeline(
       "zero-shot-image-classification",
       "Xenova/clip-vit-base-patch32",
       {
         progress_callback: (event) => {
-          if (event && typeof event.progress === "number") onProgress?.(event);
+          if (event && typeof event.progress === "number") {
+            classifierProgressHandler(event);
+          }
         }
       }
     ).catch((error) => {
@@ -259,7 +265,9 @@ export async function analyzeScenes(file, options = {}) {
       classifier = await withTimeout(modelTask, 180000, "AI model loading");
       onProgress({ stage: "model-ready" });
     } catch (error) {
-      if (classifierPromise === modelTask) classifierPromise = null;
+      // A timeout does not cancel the underlying Transformers.js task.
+      // Keep the in-flight promise so retries can attach to it instead of
+      // starting a second large model download/inference engine in memory.
       throw error;
     }
     // Adaptive sampling: classify one frame at a time and cap the work

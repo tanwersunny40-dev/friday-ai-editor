@@ -322,7 +322,7 @@ function syncSourceControls() {
 function setProcessingControls(disabled) {
   for (const id of [
     "videoInput", "musicInput", "style", "aspect", "duration", "speed",
-"quality", "filterPreset", "filterIntensity", "cinematicFades", "audioPolish", "subtitleMode",
+"quality", "smoothSlowMotion", "filterPreset", "filterIntensity", "cinematicFades", "crossfadeTransitions", "audioPolish", "subtitleMode",
     "nativeVideoBtn", "nativeMusicBtn", "clearMusicBtn"
   ]) {
     const control = $(id);

@@ -91,11 +91,14 @@ app.innerHTML = `
 
       <h2>Playback Speed</h2>
       <select id="speed">
+        <option value="0.5">Slow Motion (0.5x — Half Speed)</option>
         <option value="0.75">Slow Motion (0.75x)</option>
         <option value="1" selected>Normal (1x)</option>
         <option value="1.25">Fast (1.25x)</option>
         <option value="1.5">Fast (1.5x)</option>
+        <option value="2">Fast (2x)</option>
       </select>
+      <p id="speedInfo">Normal speed. Export keeps audio synchronized and preserves its pitch.</p>
 
       <h2>Export Quality</h2>
       <select id="quality">
@@ -481,8 +484,25 @@ $("duration").addEventListener("change", (event) => {
 $("quality").addEventListener("change", (event) => {
   state.quality = event.target.value;
 });
+function applyPreviewSpeed() {
+  const preview = $("preview");
+  const speed = Math.max(0.5, Math.min(2, Number(state.speed) || 1));
+  if (preview) {
+    preview.playbackRate = speed;
+    preview.defaultPlaybackRate = speed;
+    // Keep speech/music pitch natural in browsers that support pitch preservation.
+    if ("preservesPitch" in preview) preview.preservesPitch = true;
+    if ("webkitPreservesPitch" in preview) preview.webkitPreservesPitch = true;
+  }
+  const description = speed < 1
+    ? (speed === 0.5 ? "Half-speed slow motion" : "Slow motion")
+    : speed > 1 ? "Fast motion" : "Normal speed";
+  $("speedInfo").textContent = description + " (" + speed + "x). Preview and exported video use the selected speed; source audio is time-stretched with pitch preservation.";
+}
 $("speed").addEventListener("change", (event) => {
-  state.speed = event.target.value;
+  const selected = Number(event.target.value);
+  state.speed = String(Number.isFinite(selected) && selected >= 0.5 && selected <= 2 ? selected : 1);
+  applyPreviewSpeed();
 });
 $("filterPreset").addEventListener("change", (event) => {
   state.filterPreset = event.target.value;
@@ -490,6 +510,7 @@ $("filterPreset").addEventListener("change", (event) => {
 });
 $("cinematicFades").addEventListener("change", (event) => { state.cinematicFades = event.target.checked; });
 $("audioPolish").addEventListener("change", (event) => { state.audioPolish = event.target.checked; });
+$("preview").addEventListener("loadedmetadata", applyPreviewSpeed);
 $("preview").addEventListener("loadeddata", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
 $("preview").addEventListener("timeupdate", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
 $("preview").addEventListener("seeked", () => { if (state.filterPreset === "auto") updateFilterPreview(); });

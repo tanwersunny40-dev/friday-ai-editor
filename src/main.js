@@ -1463,22 +1463,8 @@ async function exportVideo() {
     // after the playback-speed transform (slow motion needs more source time).
     const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
     let clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
-    // Run beat snapping only on short, reasonably small source files.
-    // decodeAudioData loads the decoded soundtrack into memory, so never do
-    // this for long anime episodes or large phone videos.
-    if (metadata.duration <= 300 && state.video && state.video.size <= 100 * 1024 * 1024) {
-      try {
-        setStatus("Checking soundtrack rhythm for safe cut alignment...");
-        const beats = await detectAudioBeats(state.video);
-        if (!state.cancelRequested && beats.length) {
-          clips = snapClipsToBeats(clips, beats, metadata.duration);
-          state.outputNotice = (state.outputNotice ? state.outputNotice + " " : "") +
-            "Short-video cuts aligned to nearby soundtrack beats.";
-        }
-      } catch (beatError) {
-        console.warn("Optional beat alignment skipped:", beatError);
-      }
-    }
+    // Beat snapping remains disabled until audio can be extracted reliably
+    // from MP4 containers without decoding the full source into Android RAM.
     const videoFilter = getVideoFilter();
   setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Professional finishing: ${state.cinematicFades ? "cinematic fades" : "clean cuts"} + ${state.audioPolish ? "audio leveling" : "original dynamics"}.`);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");

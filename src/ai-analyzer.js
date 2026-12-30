@@ -383,8 +383,16 @@ export async function analyzeScenes(file, options = {}) {
     const finishBeat = () => {
       if (!activeBeat) return;
       activeBeat.score = activeBeat.scoreTotal / activeBeat.samples;
-      for (let index = activeBeat.firstIndex; index <= activeBeat.lastIndex; index++) {
-        results[index].sequenceSupport = activeBeat.samples;
+      const beatFrames = results.slice(activeBeat.firstIndex, activeBeat.lastIndex + 1);
+      for (const frame of beatFrames) frame.sequenceSupport = activeBeat.samples;
+      const validStats = beatFrames.map((frame) => frame.visualStats).filter(Boolean);
+      if (validStats.length) {
+        const keys = ["brightness", "saturation", "contrast", "warmth"];
+        const averaged = Object.fromEntries(keys.map((key) => [
+          key, Number((validStats.reduce((sum, stats) => sum + Number(stats[key] || 0), 0) / validStats.length).toFixed(4))
+        ]));
+        activeBeat.visualStats = averaged;
+        for (const frame of beatFrames) frame.beatVisualStats = averaged;
       }
       delete activeBeat.scoreTotal;
       delete activeBeat.firstIndex;
@@ -417,20 +425,6 @@ export async function analyzeScenes(file, options = {}) {
       }
     }
     finishBeat();
-
-    // Smooth color measurements across each contiguous visual beat so a single
-    // unusually bright/dark sampled frame does not cause a visible filter jump.
-    for (const beat of visualBeats) {
-      const beatFrames = results.slice(beat.firstIndex, beat.lastIndex + 1);
-      const validStats = beatFrames.map((item) => item.visualStats).filter(Boolean);
-      if (!validStats.length) continue;
-      const keys = ["brightness", "saturation", "contrast", "warmth"];
-      const averaged = Object.fromEntries(keys.map((key) => [
-        key, Number((validStats.reduce((sum, stats) => sum + Number(stats[key] || 0), 0) / validStats.length).toFixed(4))
-      ]));
-      beat.visualStats = averaged;
-      for (const frame of beatFrames) frame.beatVisualStats = averaged;
-    }
 
     const totals = { romantic: 0, sad: 0, fight: 0, comedy: 0, other: 0 };
     for (const item of results) totals[item.category] += item.score;

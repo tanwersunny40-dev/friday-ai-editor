@@ -1557,14 +1557,31 @@ async function exportVideo() {
       $("subtitleDownload").href = state.subtitleUrl;
       $("subtitleDownload").download = "Friday-" + state.subtitleMode + "-subtitles.srt";
       $("subtitleDownload").hidden = false;
-      const subtitledExit = await ffmpeg.exec(["-i", outputName, "-i", "friday-subtitles.srt", "-map", "0", "-map", "1:0", "-c", "copy", "-c:s", "mov_text", "-movflags", "+faststart", "friday-subtitled.mp4"]);
-      if (subtitledExit === 0) {
-        const subtitledData = await ffmpeg.readFile("friday-subtitled.mp4");
-        if (subtitledData?.length > 1024) await ffmpeg.writeFile(outputName, subtitledData);
-      } else {
-        $("subtitleInfo").textContent = "Subtitles created as a separate SRT file. This MP4 could not accept an embedded subtitle track on this device.";
+      // Keep a downloadable SRT even if the MP4 muxer cannot add a subtitle
+      // stream. Map only the intended video/audio streams; mapping every source
+      // stream can fail on anime files containing attachments or data tracks.
+      let embedded = false;
+      try {
+        const subtitledExit = await ffmpeg.exec([
+          "-y", "-i", outputName, "-i", "friday-subtitles.srt",
+          "-map", "0:v:0", "-map", "0:a?", "-map", "1:0",
+          "-c:v", "copy", "-c:a", "copy", "-c:s", "mov_text",
+          "-metadata:s:s:0", "language=" + (state.subtitleMode === "hi" || state.subtitleMode === "ja-hi" ? "hin" : "eng"),
+          "-movflags", "+faststart", "friday-subtitled.mp4"
+        ]);
+        if (subtitledExit === 0) {
+          const subtitledData = await ffmpeg.readFile("friday-subtitled.mp4");
+          if (subtitledData?.length > 1024) {
+            await ffmpeg.writeFile(outputName, subtitledData);
+            embedded = true;
+          }
+        }
+      } catch (embedError) {
+        console.warn("Could not embed subtitle track; keeping separate SRT:", embedError);
       }
-      if ($("subtitleInfo").textContent.startsWith("Friday will")) $("subtitleInfo").textContent = "Subtitles created. If the player supports subtitle tracks, turn them on; the separate SRT file is also available.";
+      $("subtitleInfo").textContent = embedded
+        ? "Subtitles are embedded in the MP4 as a selectable track. The separate SRT download is also available."
+        : "Subtitles were generated successfully as a separate SRT file. This device could not embed the subtitle track in the MP4.";
       } catch (subtitleError) {
         if (state.cancelRequested) throw subtitleError;
         const reason = subtitleError?.message || String(subtitleError);

@@ -1427,24 +1427,18 @@ async function exportVideo() {
       await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, audioAvailable);
     } catch (joinError) {
       if (state.cancelRequested) throw new Error("Export cancelled by user.");
-      if (!audioAvailable) {
-        const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
-        throw new Error((joinError?.message || "Clip rendering/join failed") +
-          (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
-      }
-      // Some Android codecs fail while decoding or muxing source audio. Retry
-      // the same selected video clips without audio rather than losing the edit.
-      setStatus("Audio compatibility retry: exporting selected clips without sound...");
-      state.outputNotice = (state.outputNotice ? state.outputNotice + " " : "") +
-        "The source audio could not be processed on this device; the video was recovered without audio.";
-      audioAvailable = false;
-      try {
-        await exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFilter, false);
-      } catch (videoOnlyError) {
-        const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
-        throw new Error((videoOnlyError?.message || joinError?.message || "Clip rendering/join failed") +
-          (diagnostic ? " | FFmpeg details: " + diagnostic : ""));
-      }
+      const diagnostic = state.ffmpegLogs.slice(-18).join(" | ");
+      // Never silently discard the original soundtrack to make a failed
+      // export appear successful. The montage helper already retries with
+      // re-encoding and the concat filter while retaining audio. If all
+      // audio-preserving paths fail, report the real error for diagnosis.
+      throw new Error(
+        (joinError?.message || "Could not render/join the selected clips while preserving the original audio.") +
+        (audioAvailable
+          ? " Friday stopped rather than exporting a silent video. Try an H.264/AAC MP4 source or a shorter edit."
+          : " The source video has no readable audio track.") +
+        (diagnostic ? " | FFmpeg details: " + diagnostic : "")
+      );
     }
 
     if (state.subtitleMode !== "off") {

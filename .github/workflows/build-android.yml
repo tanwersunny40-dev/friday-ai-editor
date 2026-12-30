@@ -9,6 +9,7 @@ on:
       - "src/**"
       - "android-native/**"
       - "scripts/**"
+      - "tests/**"
       - "package.json"
       - "capacitor.config.json"
       - ".github/workflows/build-android.yml"

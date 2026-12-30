@@ -409,7 +409,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         String aspect = call.getString("aspect", "16:9");
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
-        String filterPreset = call.getString("filterPreset", "none");
+        String filterPreset = call.getString("filterPreset", "auto");
         float playbackSpeed = call.getFloat("speed", 1.0f);
         if (!Float.isFinite(playbackSpeed) || playbackSpeed < 0.5f || playbackSpeed > 2.0f) playbackSpeed = 1.0f;
         final float outputSpeed = playbackSpeed;
@@ -519,29 +519,56 @@ public class FridayNativeEditorPlugin extends Plugin {
                 List<Effect> videoEffects = new ArrayList<>();
                 videoEffects.add(presentation);
                 String clipStyle = "mixed".equals(style) ? clip.optString("category", "romantic") : style;
-                switch (clipStyle) {
-                    case "sad":
-                        videoEffects.add(new RgbAdjustment.Builder()
-                            .setRedScale(0.94f).setGreenScale(1.0f).setBlueScale(1.10f).build());
-                        videoEffects.add(new Contrast(-0.04f));
-                        break;
-                    case "fight":
-                        videoEffects.add(new RgbAdjustment.Builder()
-                            .setRedScale(1.08f).setGreenScale(1.02f).setBlueScale(0.98f).build());
-                        videoEffects.add(new Contrast(0.20f));
-                        break;
-                    case "comedy":
-                        videoEffects.add(new RgbAdjustment.Builder()
-                            .setRedScale(1.06f).setGreenScale(1.04f).setBlueScale(0.98f).build());
-                        videoEffects.add(new Contrast(0.08f));
-                        break;
-                    case "romantic":
-                    default:
-                        videoEffects.add(new RgbAdjustment.Builder()
-                            .setRedScale(1.04f).setGreenScale(1.0f).setBlueScale(1.06f).build());
-                        break;
+                if ("auto".equals(filterPreset)) {
+                    // Match each selected clip to its own measured visual beat.
+                    // Missing/invalid statistics use neutral values rather than
+                    // applying an aggressive correction to unknown footage.
+                    JSONObject stats = clip.optJSONObject("visualStats");
+                    float brightness = stats == null ? 0.5f : (float) stats.optDouble("brightness", 0.5);
+                    float saturation = stats == null ? 0.3f : (float) stats.optDouble("saturation", 0.3);
+                    float contrast = stats == null ? 0.18f : (float) stats.optDouble("contrast", 0.18);
+                    float warmth = stats == null ? 0f : (float) stats.optDouble("warmth", 0f);
+                    brightness = Math.max(0f, Math.min(1f, brightness));
+                    saturation = Math.max(0f, Math.min(1f, saturation));
+                    contrast = Math.max(0f, Math.min(0.5f, contrast));
+                    warmth = Math.max(-1f, Math.min(1f, warmth));
+                    float correction = filterIntensity;
+                    float red = 1f - Math.max(-0.045f, Math.min(0.045f, warmth * 0.10f)) * correction;
+                    float blue = 1f + Math.max(-0.045f, Math.min(0.045f, warmth * 0.10f)) * correction;
+                    if ("sad".equals(clipStyle)) blue += 0.025f * correction;
+                    if ("romantic".equals(clipStyle)) red += 0.025f * correction;
+                    float contrastAdjustment = Math.max(-0.02f, Math.min(0.12f, (0.20f - contrast) * 0.28f + ("fight".equals(clipStyle) ? 0.035f : 0f)));
+                    float exposureAdjustment = Math.max(-0.09f, Math.min(0.09f, (0.48f - brightness) * 0.28f)) * correction;
+                    videoEffects.add(new RgbAdjustment.Builder()
+                        .setRedScale(Math.max(0.90f, Math.min(1.12f, red)))
+                        .setGreenScale(1f + exposureAdjustment)
+                        .setBlueScale(Math.max(0.90f, Math.min(1.12f, blue))).build());
+                    videoEffects.add(new Contrast(contrastAdjustment * correction));
+                } else {
+                    switch (clipStyle) {
+                        case "sad":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(0.94f).setGreenScale(1.0f).setBlueScale(1.10f).build());
+                            videoEffects.add(new Contrast(-0.04f));
+                            break;
+                        case "fight":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1.08f).setGreenScale(1.02f).setBlueScale(0.98f).build());
+                            videoEffects.add(new Contrast(0.20f));
+                            break;
+                        case "comedy":
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1.06f).setGreenScale(1.04f).setBlueScale(0.98f).build());
+                            videoEffects.add(new Contrast(0.08f));
+                            break;
+                        case "romantic":
+                        default:
+                            videoEffects.add(new RgbAdjustment.Builder()
+                                .setRedScale(1.04f).setGreenScale(1.0f).setBlueScale(1.06f).build());
+                            break;
+                    }
                 }
-                if (filterIntensity > 0f) {
+                if (filterIntensity > 0f && !"auto".equals(filterPreset)) {
                     switch (filterPreset) {
                         case "cinematic":
                             videoEffects.add(new RgbAdjustment.Builder()

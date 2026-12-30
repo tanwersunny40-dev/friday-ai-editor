@@ -180,7 +180,7 @@ $("subtitleMode").addEventListener("change", (event) => {
     $("subtitleInfo").textContent = "Friday will extract audio from the selected Android highlight scenes and generate subtitles on this phone.";
     return;
   }
-  $("subtitleInfo").textContent = "Friday will transcribe the selected highlight clips and create " + (state.subtitleMode === "hi" ? "Hindi" : state.subtitleMode === "en" ? "English" : state.subtitleMode === "ja-en" ? "Japanese-to-English" : "Japanese-to-Hindi") + " subtitles.";
+  $("subtitleInfo").textContent = "Friday will transcribe the selected highlight clips and create " + (state.subtitleMode === "hi" ? "Hindi" : state.subtitleMode === "en" ? "English" : state.subtitleMode === "both" ? "Hindi + English bilingual" : state.subtitleMode === "ja-en" ? "Japanese-to-English" : "Japanese-to-Hindi") + " subtitles.";
 });
 $("cancelExportBtn").addEventListener("click", async () => {
   if (!state.busy) return;

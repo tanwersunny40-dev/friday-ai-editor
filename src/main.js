@@ -1466,10 +1466,10 @@ async function exportVideo() {
     // Run beat snapping only on short, reasonably small source files.
     // decodeAudioData loads the decoded soundtrack into memory, so never do
     // this for long anime episodes or large phone videos.
-    if (metadata.duration <= 300 && state.videoFile && state.videoFile.size <= 100 * 1024 * 1024) {
+    if (metadata.duration <= 300 && state.video && state.video.size <= 100 * 1024 * 1024) {
       try {
         setStatus("Checking soundtrack rhythm for safe cut alignment...");
-        const beats = await detectAudioBeats(state.videoFile);
+        const beats = await detectAudioBeats(state.video);
         if (!state.cancelRequested && beats.length) {
           clips = snapClipsToBeats(clips, beats, metadata.duration);
           state.outputNotice = (state.outputNotice ? state.outputNotice + " " : "") +

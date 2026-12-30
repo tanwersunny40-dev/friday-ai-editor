@@ -37,7 +37,8 @@ const state = {
   cancelRequested: false,
   nativeExportStarted: false,
   nativeSubtitleAudioStarted: false,
-  nativeSubtitleProcessing: false
+  nativeSubtitleProcessing: false,
+  operation: null
 };
 
 app.innerHTML = `
@@ -184,6 +185,10 @@ $("cancelExportBtn").addEventListener("click", async () => {
   if (!state.busy) return;
   $("cancelExportBtn").disabled = true;
   state.cancelRequested = true;
+  if (state.operation === "analyze") {
+    setStatus("Cancellation requested. Friday will stop after the current analysis step returns.");
+    return;
+  }
   if (state.nativeVideoUri) {
     if (!state.nativeExportStarted) {
       if (state.nativeSubtitleAudioStarted) {
@@ -657,6 +662,11 @@ async function analyzeVideo() {
   if (state.busy) return;
 
   state.busy = true;
+  state.operation = "analyze";
+  state.cancelRequested = false;
+  $("cancelExportBtn").hidden = false;
+  $("cancelExportBtn").disabled = false;
+  $("cancelExportBtn").textContent = "Cancel Analysis";
   $("analyzeBtn").disabled = true;
   $("editBtn").disabled = true;
   setProcessingControls(true);
@@ -672,6 +682,7 @@ async function analyzeVideo() {
         })).base64
       } : { videoElement: $("preview") }),
       onProgress: (event) => {
+        if (state.cancelRequested) throw new Error("Analysis cancelled by user.");
         if (event.stage === "frames") {
           const percent = Math.round((event.current / event.total) * 100);
           setProgress(percent);
@@ -681,6 +692,7 @@ async function analyzeVideo() {
         }
       }
     });
+    if (state.cancelRequested) throw new Error("Analysis cancelled by user.");
 
     state.analysisResult = result;
     const rows = result.ranking
@@ -706,6 +718,10 @@ async function analyzeVideo() {
   } catch (error) {
     console.error(error);
     const message = error?.message || "Unknown analysis error";
+    if (state.cancelRequested) {
+      $("analysis").textContent = "Analysis cancelled. You can start Analyze Video again when ready.";
+      setStatus("Analysis cancelled.");
+    } else {
     const isDecode = /decode|frame|seek|media error|codec|video format/i.test(message);
     $("analysis").textContent = "AI analysis failed: " + message +
       (isDecode
@@ -714,7 +730,13 @@ async function analyzeVideo() {
           : " The browser frame decoder may not support this codec. Try an H.264 MP4, or open Friday in the installed Android app and use Select video (Android native).")
         : " If this is the first run, check internet access for the AI model download.");
     setStatus("AI analysis failed.");
+    }
   } finally {
+    state.operation = null;
+    state.cancelRequested = false;
+    $("cancelExportBtn").hidden = true;
+    $("cancelExportBtn").disabled = false;
+    $("cancelExportBtn").textContent = "Cancel Export";
     state.busy = false;
     setProcessingControls(false);
     $("analyzeBtn").disabled = false;
@@ -1015,6 +1037,7 @@ async function exportVideo() {
   if (state.busy) return;
 
   state.busy = true;
+  state.operation = "export";
   state.cancelRequested = false;
   $("editBtn").disabled = true;
   $("analyzeBtn").disabled = true;
@@ -1402,6 +1425,7 @@ async function exportVideo() {
       }
     }
     state.busy = false;
+    state.operation = null;
     state.nativeExportStarted = false;
     state.cancelRequested = false;
     setProcessingControls(false);

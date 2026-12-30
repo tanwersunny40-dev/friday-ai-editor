@@ -49,7 +49,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.7.0</div>
+      <div class="version">AI VIDEO EDITOR 3.7.2</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -1463,8 +1463,22 @@ async function exportVideo() {
     // after the playback-speed transform (slow motion needs more source time).
     const sourceDurationTarget = Math.min(metadata.duration, duration * playbackSpeed);
     let clips = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration);
-    // Avoid decoding an entire long video soundtrack into RAM on Android.
-    // Beat snapping is skipped for now; preserving correct scene boundaries is safer.
+    // Run beat snapping only on short, reasonably small source files.
+    // decodeAudioData loads the decoded soundtrack into memory, so never do
+    // this for long anime episodes or large phone videos.
+    if (metadata.duration <= 300 && state.videoFile && state.videoFile.size <= 100 * 1024 * 1024) {
+      try {
+        setStatus("Checking soundtrack rhythm for safe cut alignment...");
+        const beats = await detectAudioBeats(state.videoFile);
+        if (!state.cancelRequested && beats.length) {
+          clips = snapClipsToBeats(clips, beats, metadata.duration);
+          state.outputNotice = (state.outputNotice ? state.outputNotice + " " : "") +
+            "Short-video cuts aligned to nearby soundtrack beats.";
+        }
+      } catch (beatError) {
+        console.warn("Optional beat alignment skipped:", beatError);
+      }
+    }
     const videoFilter = getVideoFilter();
   setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Professional finishing: ${state.cinematicFades ? "cinematic fades" : "clean cuts"} + ${state.audioPolish ? "audio leveling" : "original dynamics"}.`);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");

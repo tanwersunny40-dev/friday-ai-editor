@@ -49,7 +49,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.6.8</div>
+      <div class="version">AI VIDEO EDITOR 3.6.9</div>
       <p>Hybrid AI: online model download + on-device analysis</p>
     </header>
 
@@ -130,7 +130,7 @@ app.innerHTML = `
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
         <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
-        <label><input id="crossfadeTransitions" type="checkbox" checked> Smooth 0.22s transitions between clips (Browser Export; falls back to clean cuts if unsupported)</label>
+        <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries (Browser Export)</label>
         <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
       </div>
       <p class="hint">Professional finishing is applied during browser export. Android native export keeps its native color and audio pipeline.</p>

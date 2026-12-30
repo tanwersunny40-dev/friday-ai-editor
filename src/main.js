@@ -36,6 +36,7 @@ const state = {
   filterPreset: "auto",
   filterIntensity: 70,
   cinematicFades: true,
+  crossfadeTransitions: true,
   audioPolish: true,
   cancelRequested: false,
   nativeExportStarted: false,
@@ -129,6 +130,7 @@ app.innerHTML = `
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
         <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
+        <label><input id="crossfadeTransitions" type="checkbox" checked> Smooth 0.22s transitions between clips (Browser Export; falls back to clean cuts if unsupported)</label>
         <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
       </div>
       <p class="hint">Professional finishing is applied during browser export. Android native export keeps its native color and audio pipeline.</p>
@@ -514,6 +516,7 @@ $("filterPreset").addEventListener("change", (event) => {
   updateFilterPreview();
 });
 $("cinematicFades").addEventListener("change", (event) => { state.cinematicFades = event.target.checked; });
+$("crossfadeTransitions").addEventListener("change", (event) => { state.crossfadeTransitions = event.target.checked; });
 $("audioPolish").addEventListener("change", (event) => { state.audioPolish = event.target.checked; });
 $("preview").addEventListener("loadedmetadata", applyPreviewSpeed);
 $("preview").addEventListener("loadeddata", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
@@ -1057,11 +1060,12 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       args.push("-map", "0:a:0");
       const tempo = Number(state.speed) || 1;
       const audioFilters = [`atempo=${tempo}`];
-      if (state.audioPolish) audioFilters.push("acompressor=threshold=0.125:ratio=2.0:attack=20:release=250", "alimiter=limit=0.95");
-      audioFilters.push("afade=t=in:st=0:d=0.18", `afade=t=out:st=${Math.max(0, clip.duration / tempo - 0.22).toFixed(3)}:d=0.18`);
+      if (state.audioPolish) audioFilters.push("highpass=f=65", "lowpass=f=16500", "acompressor=threshold=0.125:ratio=2.0:attack=20:release=250", "alimiter=limit=0.95");
+      const edgeFade = state.crossfadeTransitions ? 0.045 : 0.18;
+      audioFilters.push(`afade=t=in:st=0:d=${edgeFade}`, `afade=t=out:st=${Math.max(0, clip.duration / tempo - edgeFade - 0.02).toFixed(3)}:d=${edgeFade}`);
       args.push("-af", audioFilters.join(","));
     }
-    args.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p");
+    args.push("-c:v", "libx264", "-preset", "superfast", "-crf", "22", "-pix_fmt", "yuv420p");
     if (withAudio) args.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
     args.push("-avoid_negative_ts", "make_zero", "-movflags", "+faststart", partName);
 
@@ -1086,6 +1090,46 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
 
   if (state.cancelRequested) throw new Error("Export cancelled by user.");
   await ffmpeg.writeFile("friday-concat.txt", new TextEncoder().encode(list.join("\n") + "\n"));
+
+  // Prefer short cinematic dissolves between shots; cap graph size for phones.
+  if (state.crossfadeTransitions && clips.length >= 2 && clips.length <= 20) {
+    const transition = 0.22;
+    const speed = Number(state.speed) || 1;
+    const durations = clips.map((clip) => Math.max(0.5, clip.duration / speed));
+    if (durations.every((duration) => duration > transition + 0.15)) {
+      const blendInputs = [];
+      const blendFilters = [];
+      for (let index = 0; index < clips.length; index++) {
+        blendInputs.push("-i", "friday-part-" + index + ".mp4");
+        blendFilters.push("[" + index + ":v:0]settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[v" + index + "]");
+        if (withAudio) blendFilters.push("[" + index + ":a:0]aresample=44100,asetpts=PTS-STARTPTS[a" + index + "]");
+      }
+      let videoLabel = "v0";
+      let audioLabel = "a0";
+      let accumulated = durations[0];
+      for (let index = 1; index < clips.length; index++) {
+        const nextVideo = "vx" + index;
+        const offset = Math.max(0.05, accumulated - transition).toFixed(3);
+        blendFilters.push("[" + videoLabel + "][v" + index + "]xfade=transition=fade:duration=" + transition + ":offset=" + offset + "[" + nextVideo + "]");
+        videoLabel = nextVideo;
+        if (withAudio) {
+          const nextAudio = "ax" + index;
+          blendFilters.push("[" + audioLabel + "][a" + index + "]acrossfade=d=" + transition + ":c1=tri:c2=tri[" + nextAudio + "]");
+          audioLabel = nextAudio;
+        }
+        accumulated += durations[index] - transition;
+      }
+      const blendArgs = ["-y", "-filter_complex_threads", "1", ...blendInputs, "-filter_complex", blendFilters.join(";"), "-map", "[" + videoLabel + "]"];
+      if (withAudio) blendArgs.push("-map", "[" + audioLabel + "]", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2");
+      else blendArgs.push("-an");
+      blendArgs.push("-c:v", "libx264", "-preset", "superfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
+      setStatus("Blending clips with cinematic video and audio transitions...");
+      const blendCode = await ffmpeg.exec(blendArgs);
+      if (blendCode === 0) return;
+      setStatus("Cinematic transitions are not supported; using compatible clean cuts...");
+    }
+  }
+
   setStatus("Joining finished clips (fast mode)...");
   const joinArgs = ["-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
   let joinCode = await ffmpeg.exec(joinArgs);

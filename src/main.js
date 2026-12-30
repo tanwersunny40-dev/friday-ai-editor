@@ -962,10 +962,17 @@ function chooseStyleClips(result, sourceTargetDuration, videoDuration) {
           // independent prompts agreeing on the same frame.
           const promptAgreement = Math.min(0.075, promptSupport * 0.0125) +
             Math.min(0.035, bestPromptScore * 0.035);
+          // A large frame-to-frame change is a weak warning that a
+          // candidate may straddle a cut. Penalize it lightly, but do not
+          // punish fast fight footage where motion itself is expected.
+          const boundaryPenalty = scene.sceneChange
+            ? (category === "fight" ? 0.025 : 0.055)
+            : 0;
           return Math.max(0, Math.min(1, scene.score || 0)) +
             continuity +
             promptAgreement +
-            Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight);
+            Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight) -
+            boundaryPenalty;
         })()
       };
     }).filter((candidate) => candidate.duration >= 2.5).sort((a, b) => b.score - a.score)

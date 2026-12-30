@@ -467,6 +467,7 @@ $("clearMusicBtn").addEventListener("click", () => {
 
 $("style").addEventListener("change", (event) => {
   state.style = event.target.value;
+  if (state.filterPreset === "auto") updateFilterPreview();
 });
 
 $("aspect").addEventListener("change", (event) => {
@@ -489,6 +490,7 @@ $("filterPreset").addEventListener("change", (event) => {
 });
 $("cinematicFades").addEventListener("change", (event) => { state.cinematicFades = event.target.checked; });
 $("audioPolish").addEventListener("change", (event) => { state.audioPolish = event.target.checked; });
+$("preview").addEventListener("loadeddata", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
 $("preview").addEventListener("timeupdate", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
 $("preview").addEventListener("seeked", () => { if (state.filterPreset === "auto") updateFilterPreview(); });
 $("filterIntensity").addEventListener("input", (event) => {

@@ -13,6 +13,7 @@ import android.media.MediaCodec;
 import java.nio.ByteBuffer;
 import android.net.Uri;
 import android.os.Build;
+import android.os.StatFs;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 
@@ -446,6 +447,18 @@ public class FridayNativeEditorPlugin extends Plugin {
             // clipped segments; some document providers cannot reliably seek.
             cachedSource = copySourceToCache(Uri.parse(uriText));
             final File sourceCache = cachedSource;
+            StatFs cacheStats = new StatFs(getContext().getCacheDir().getAbsolutePath());
+            long availableBytes = cacheStats.getAvailableBytes();
+            long requiredBytes = Math.max(256L * 1024L * 1024L, sourceCache.length());
+            if (availableBytes < requiredBytes) {
+                sourceCache.delete();
+                exportStarting = false;
+                exportCancelled = false;
+                call.reject("Not enough free phone storage for safe export. Friday needs at least " +
+                    (requiredBytes / (1024L * 1024L)) + " MB free in app storage; available: " +
+                    (availableBytes / (1024L * 1024L)) + " MB.");
+                return;
+            }
             if (exportCancelled) {
                 sourceCache.delete();
                 exportStarting = false;
@@ -628,6 +641,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 .setGreenScale(1f + 0.025f * filterIntensity)
                                 .setBlueScale(1f - 0.08f * filterIntensity).build());
                             videoEffects.add(new Contrast(-0.06f * filterIntensity));
+                            break;
+                        case "bw":
+                            videoEffects.add(new HslAdjustment.Builder()
+                                .adjustSaturation(-1f * filterIntensity).build());
                             break;
                         case "vivid":
                             videoEffects.add(new Contrast(0.16f * filterIntensity));
@@ -895,6 +912,16 @@ public class FridayNativeEditorPlugin extends Plugin {
             long height = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
             if (duration <= 0 || width <= 0 || height <= 0) {
                 throw new IllegalStateException("The rendered file does not contain a readable video track and duration.");
+            }
+            long[] checks = {0L, Math.max(0L, duration / 2L), Math.max(0L, duration - 250L)};
+            for (long timeMs : checks) {
+                Bitmap frame = retriever.getFrameAtTime(timeMs * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (frame == null || frame.isRecycled() || frame.getWidth() <= 0 || frame.getHeight() <= 0) {
+                    if (frame != null && !frame.isRecycled()) frame.recycle();
+                    throw new IllegalStateException("The rendered MP4 failed frame decoding near " + timeMs + " ms.");
+                }
+                frame.recycle();
             }
         } finally {
             try { retriever.release(); } catch (Exception ignored) {}

@@ -518,6 +518,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
                 videoEffects.add(presentation);
+                if (!"none".equals(filterPreset)) {
                 String clipStyle = "mixed".equals(style) ? clip.optString("category", "romantic") : style;
                 if ("auto".equals(filterPreset)) {
                     // Match each selected clip to its own measured visual beat.
@@ -605,6 +606,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         default:
                             break;
                     }
+                }
                 }
                 items.add(new EditedMediaItem.Builder(media)
                     .setSpeed(new SpeedProvider() {

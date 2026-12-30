@@ -1322,9 +1322,9 @@ async function exportVideo() {
         } catch (subtitleError) {
           if (state.cancelRequested) throw subtitleError;
           const reason = subtitleError?.message || String(subtitleError);
-          $("subtitleInfo").textContent = "Subtitle generation could not finish: " + reason + ". Friday will continue exporting the video without subtitles.";
-          setStatus("Subtitle generation skipped; continuing Android video export...");
-          console.warn("Friday Android subtitle generation error:", subtitleError);
+          $("subtitleInfo").textContent = "Subtitle generation failed: " + reason + ". Friday stopped this export so it does not silently produce a video without the requested subtitles.";
+          console.error("Friday Android subtitle generation error:", subtitleError);
+          throw new Error("Requested subtitles could not be generated; export stopped to avoid a misleading subtitle-free result. " + reason);
         }
       }
       if (state.cancelRequested) throw new Error("Export cancelled by user.");
@@ -1368,7 +1368,7 @@ async function exportVideo() {
       const nativeWarning = saved.warning ? " " + saved.warning : "";
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone." +
-        (state.subtitleMode !== "off" ? " Separate subtitle file is ready to download." : "") + nativeWarning);
+        (state.subtitleMode !== "off" ? " Subtitles were rendered into the MP4; a separate SRT download is also available." : "") + nativeWarning);
       $("analysis").textContent = "Saved video: " + saved.fileName +
         " | Duration: " + formatTime((saved.durationMs || 0) / 1000) +
         " | Location: Movies/Friday." +

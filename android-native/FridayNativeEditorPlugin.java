@@ -306,7 +306,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     if (endUs <= startUs) continue;
                     extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                     while (true) {
-                        if (subtitleAudioCancelled) throw new IllegalStateException("Subtitle audio extraction was cancelled.");
+                        if (taskGeneration != subtitleAudioGeneration) throw new IllegalStateException("Subtitle audio extraction was cancelled.");
                         buffer.clear();
                         int size = extractor.readSampleData(buffer, 0);
                         if (size < 0) break;

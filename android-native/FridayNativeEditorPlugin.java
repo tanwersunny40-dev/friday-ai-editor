@@ -481,12 +481,18 @@ public class FridayNativeEditorPlugin extends Plugin {
                     requestedStart < 0 || requestedDuration <= 0) {
                     continue;
                 }
-                long startMs = Math.max(0, Math.round(requestedStart * 1000.0));
+                // Clamp before adding so extremely large or malformed clip
+                // durations cannot overflow a long timestamp and wrap negative.
+                if (requestedStart > (double) sourceDurationMs / 1000.0) continue;
+                long startMs = Math.max(0L, Math.min(sourceDurationMs, Math.round(requestedStart * 1000.0)));
                 if (startMs >= sourceDurationMs) continue;
-                long requestedEndMs = startMs + Math.max(1000, Math.round(requestedDuration * 1000.0));
-                long endMs = Math.min(sourceDurationMs, requestedEndMs);
+                double remainingSeconds = (sourceDurationMs - startMs) / 1000.0;
+                double safeDurationSeconds = Math.min(requestedDuration, remainingSeconds);
+                if (!Double.isFinite(safeDurationSeconds) || safeDurationSeconds < 1.0) continue;
+                long durationMs = Math.max(1000L, Math.min(sourceDurationMs - startMs,
+                    Math.round(safeDurationSeconds * 1000.0)));
+                long endMs = startMs + durationMs;
                 if (endMs - startMs < 1000) continue;
-                long durationMs = endMs - startMs;
                 MediaItem media = new MediaItem.Builder()
                     .setUri(source)
                     .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()

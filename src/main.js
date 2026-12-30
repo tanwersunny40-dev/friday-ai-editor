@@ -1037,7 +1037,19 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       // Audio receives short fades below to avoid clicks between segments.
       // Normalize every part to the same frame rate and pixel format so
       // concat demuxer stream-copy sees matching video stream parameters.
-      "-vf", [clipFilter, "fps=30", Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : "", ...(state.cinematicFades && index === 0 ? ["fade=t=in:st=0:d=0.35:color=black"] : []), ...(state.cinematicFades && index === clips.length - 1 ? ["fade=t=out:st=" + Math.max(0, clip.duration / (Number(state.speed) || 1) - 0.35).toFixed(3) + ":d=0.35:color=black"] : [])].filter(Boolean).join(","),
+      "-vf", [
+        clipFilter,
+        Number(state.speed) !== 1 ? "setpts=" + (1 / Number(state.speed)).toFixed(5) + "*PTS" : "",
+        // Motion-compensated interpolation can make half-speed footage smoother.
+        // It is optional because it is CPU-heavy on Android; retry without it
+        // automatically if this FFmpeg build does not support the filter.
+        state.smoothSlowMotion && Number(state.speed) < 1
+          ? "minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
+          : "",
+        "fps=30",
+        ...(state.cinematicFades && index === 0 ? ["fade=t=in:st=0:d=0.35:color=black"] : []),
+        ...(state.cinematicFades && index === clips.length - 1 ? ["fade=t=out:st=" + Math.max(0, clip.duration / (Number(state.speed) || 1) - 0.35).toFixed(3) + ":d=0.35:color=black"] : [])
+      ].filter(Boolean).join(","),
       "-r", "30",
       "-map", "0:v:0"
     ];
@@ -1055,7 +1067,19 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
 
     setStatus(`Rendering selected clip ${index + 1} of ${clips.length}...`);
     setProgress(Math.round((index / clips.length) * 85));
-    const exitCode = await ffmpeg.exec(args);
+    let exitCode = await ffmpeg.exec(args);
+    if (exitCode !== 0 && state.smoothSlowMotion && Number(state.speed) < 1) {
+      // Some bundled FFmpeg builds omit minterpolate. Retry this clip using
+      // timestamp stretching only, preserving a valid slow-motion export.
+      const fallbackArgs = [...args];
+      const filterIndex = fallbackArgs.indexOf("-vf");
+      if (filterIndex >= 0 && typeof fallbackArgs[filterIndex + 1] === "string") {
+        fallbackArgs[filterIndex + 1] = fallbackArgs[filterIndex + 1]
+          .replace(",minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1", "");
+        setStatus("Smooth interpolation is unavailable; retrying this clip with compatible slow motion...");
+        exitCode = await ffmpeg.exec(fallbackArgs);
+      }
+    }
     if (exitCode !== 0) throw new Error(`Could not render selected clip ${index + 1}.`);
     list.push(`file '${partName}'`);
   }

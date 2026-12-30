@@ -488,6 +488,17 @@ $("filterPreset").addEventListener("change", (event) => {
 });
 $("cinematicFades").addEventListener("change", (event) => { state.cinematicFades = event.target.checked; });
 $("audioPolish").addEventListener("change", (event) => { state.audioPolish = event.target.checked; });
+$("filterIntensity").addEventListener("input", (event) => {
+  state.filterIntensity = Number(event.target.value);
+  updateFilterPreview();
+});
+$("resetFiltersBtn").addEventListener("click", () => {
+  state.filterPreset = "none";
+  state.filterIntensity = 70;
+  $("filterPreset").value = "none";
+  $("filterIntensity").value = "70";
+  updateFilterPreview();
+});
 
 async function loadFFmpeg() {
 });
@@ -946,20 +957,13 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     ];
     if (withAudio) {
       args.push("-map", "0:a:0");
-      // Short audio fades prevent clicks and harsh cuts at montage boundaries.
       const tempo = Number(state.speed) || 1;
-      args.push(
       const audioFilters = [`atempo=${tempo}`];
       if (state.audioPolish) audioFilters.push("acompressor=threshold=0.125:ratio=2.0:attack=20:release=250", "alimiter=limit=0.95");
       audioFilters.push("afade=t=in:st=0:d=0.18", `afade=t=out:st=${Math.max(0, clip.duration / tempo - 0.22).toFixed(3)}:d=0.18`);
       args.push("-af", audioFilters.join(","));
-        `atempo=${tempo},afade=t=in:st=0:d=0.18,afade=t=out:st=${Math.max(0, clip.duration / tempo - 0.22).toFixed(3)}:d=0.18`
-      );
     }
-    args.push(
-      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-      "-pix_fmt", "yuv420p"
-    );
+    args.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p");
     if (withAudio) args.push("-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2");
     args.push("-avoid_negative_ts", "make_zero", "-movflags", "+faststart", partName);
 

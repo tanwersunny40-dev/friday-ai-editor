@@ -946,7 +946,7 @@ function chooseStyleClips(result, targetDuration, videoDuration) {
           end > clip.start - 0.25
         );
         if (!overlaps && length >= 1.5) {
-          candidate = { start: next.start, duration: length, category };
+          candidate = { start: next.start, duration: length, category, visualStats: next.visualStats || null, score: next.score };
           break;
         }
       }

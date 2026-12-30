@@ -1447,3 +1447,19 @@ window.addEventListener("beforeunload", () => {
 });
 
 setStatus("Friday is ready. Select a video to begin.");
+
+// Register the Vite-packaged service worker. Root-level sw.js is not copied
+// into dist, so registering it from the repository root silently failed.
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  try {
+    const appBase = new URL(import.meta.env.BASE_URL, window.location.href);
+    const workerUrl = new URL("sw.js", appBase);
+    navigator.serviceWorker.register(workerUrl.href, { scope: appBase.pathname })
+      .then((registration) => registration.update().catch((error) => {
+        console.warn("Friday service worker update check failed:", error);
+      }))
+      .catch((error) => console.warn("Friday offline support could not start:", error));
+  } catch (error) {
+    console.warn("Friday service worker registration failed:", error);
+  }
+}

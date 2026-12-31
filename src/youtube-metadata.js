@@ -27,7 +27,7 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     ? [...analysis.ranking].filter(item => STYLE_LABELS[item.category] && item.category !== "mixed")
         .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
     : [];
-  const dominant = selectedStyle === "normal" ? "other" : ranked[0]?.category || selectedStyle;
+  const dominant = selectedStyle === "normal" ? "other" : selectedStyle === "mixed" ? (ranked[0]?.category || "mixed") : selectedStyle;
   const styleLabel = selectedStyle === "mixed"
     ? (dominant === "mixed" ? "Anime Highlights" : STYLE_LABELS[dominant])
     : STYLE_LABELS[selectedStyle];
@@ -51,9 +51,14 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     (selectedStyle === "normal" ? "#VideoHighlights #Highlights" : "#AnimeEdit #Highlights")
   ].filter(Boolean).join("\n").slice(0, 5000);
 
+  const baseTags = selectedStyle === "normal"
+    ? ["Friday AI", "video highlights", "video edit", "normal video", "general highlights"]
+    : ["Friday AI", "video highlights", "video edit", "anime edit"];
   const tags = [...new Set([
-    "Friday AI", "video highlights", "video edit", "anime edit",
-    styleLabel.toLowerCase(), dominant, ...sourceTags(source)
+    ...baseTags,
+    styleLabel.toLowerCase(),
+    ...(dominant === "other" ? [] : [dominant]),
+    ...sourceTags(source)
   ])].filter(tag => tag.length <= 30);
   let safeTags = [];
   for (const tag of tags) {

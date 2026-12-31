@@ -12,11 +12,14 @@ test("parses resumable upload Range headers safely", () => {
 test("uploads in aligned chunks and reports progress", async () => {
   const size = 512 * 1024;
   const blob = new Blob([new Uint8Array(size)]);
-  const requests = [];
+  const chunkRequests = [];
   const progress = [];
   const fetchImpl = async (_url, options) => {
-    requests.push(options);
     const range = options.headers["Content-Range"];
+    if (range === "bytes */524288") {
+      return new Response(null, { status: 308 });
+    }
+    chunkRequests.push(options);
     if (range === "bytes 0-262143/524288") {
       return new Response(null, { status: 308, headers: { Range: "bytes=0-262143" } });
     }
@@ -30,7 +33,7 @@ test("uploads in aligned chunks and reports progress", async () => {
     onProgress: (sent, total) => progress.push([sent, total])
   });
   assert.equal(result.id, "video-123");
-  assert.equal(requests.length, 2);
+  assert.equal(chunkRequests.length, 2);
   assert.deepEqual(progress.at(-1), [size, size]);
 });
 
@@ -55,7 +58,7 @@ test("retries transient failures by checking the server upload offset", async ()
     maxRetries: 1
   });
   assert.equal(result.id, "video-retry");
-  assert.equal(sessionQueries, 1);
+  assert.equal(sessionQueries, 2);
   assert.equal(chunkCalls, 2);
 });
 

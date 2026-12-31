@@ -13,3 +13,19 @@ export function validateJpegBase64(base64) {
   }
   return value;
 }
+
+
+// Keep long-video sampling bounded while avoiding very sparse 30-minute scans.
+export function getAdaptiveFrameCount(duration, isAndroid, memoryTier) {
+  const seconds = Number(duration);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error("Video duration must be a positive number.");
+  }
+  const memory = Number(memoryTier);
+  const tier = Number.isFinite(memory) && memory > 0 ? memory : 4;
+  const limit = isAndroid
+    ? (tier <= 2 ? 10 : tier <= 4 ? 56 : 56)
+    : (tier <= 2 ? 12 : tier <= 4 ? 24 : 32);
+  const interval = tier <= 2 ? 180 : isAndroid ? 30 : 60;
+  return Math.min(limit, Math.max(8, Math.ceil(seconds / interval)));
+}

@@ -220,7 +220,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
   thumbnail.hidden = true;
   thumbnail.style.cssText = "display:block;width:100%;max-width:640px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin:12px 0";
   const createThumbnail = make("button", { type: "button", id: "fridayYoutubeMakeThumbnail" }, "Create 1280×720 Thumbnail");
-  const downloadThumbnail = make("a", { id: "fridayYoutubeDownloadThumbnail", hidden: "" }, "Download Thumbnail JPG");
+  const downloadThumbnail = make("a", { id: "fridayYoutubeDownloadThumbnail", hidden: true }, "Download Thumbnail JPG");
   downloadThumbnail.style.cssText = "display:block;margin:10px 0;color:#d4ceff";
   const chooseFile = make("input", { id: "fridayYoutubeFinalFile", type: "file", accept: "video/mp4,video/*" });
   const chooseFileLabel = make("label", { className: "upload" }, "Choose Final Edited MP4 (needed after Android native export)");

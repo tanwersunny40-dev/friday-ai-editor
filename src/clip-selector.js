@@ -95,12 +95,12 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       const segmentStart = Math.max(0, Math.min(duration, rawStart));
       const segmentEnd = Math.max(segmentStart, Math.min(duration, rawEnd));
       const available = Math.max(0, segmentEnd - segmentStart);
-      const duration = Math.min(clipLength, available);
+      const clipDuration = Math.min(clipLength, available);
       return {
         category,
         visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(segmentStart, Math.min(segmentEnd - duration, scene.time - duration / 2)),
-        duration,
+        start: Math.max(segmentStart, Math.min(segmentEnd - clipDuration, scene.time - clipDuration / 2)),
+        duration: clipDuration,
         // Score local category continuity, visual confidence and motion.
         // Strong shot boundaries are penalized so a chosen clip is less likely
         // to straddle a cut; fight clips still receive a modest motion bonus.

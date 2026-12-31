@@ -15,7 +15,7 @@
   "dependencies": {
     "@ffmpeg/ffmpeg": "0.12.10",
     "@ffmpeg/util": "0.12.1",
-    "@huggingface/transformers": "3.7.2",
+    "@huggingface/transformers": "4.4.0",
     "@ffmpeg/core": "0.12.10",
     "@capacitor/android": "^7.4.3",
     "@capacitor/core": "^7.4.3"
@@ -25,6 +25,7 @@
     "@capacitor/cli": "^7.4.3"
   },
   "overrides": {
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "tar": "^8.0.0"
   }
 }

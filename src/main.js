@@ -1215,7 +1215,7 @@ async function exportVideo() {
             const audioResponse = await fetch(audioUrl);
             if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
             const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
-            const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+            const target = state.subtitleMode;
             state.nativeSubtitleProcessing = true;
             try {
               state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
@@ -1388,7 +1388,7 @@ async function exportVideo() {
       // A 30-minute source may yield a 1-minute edit; processing the full
       // soundtrack wastes CPU, model time and memory on dialogue never used.
       setStatus("Extracting speech only from selected highlight scenes...");
-      const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+      const target = state.subtitleMode;
       const sourceSubtitleChunks = [];
       const expectedChunks = clips.length;
       let foundAudioChunk = false;

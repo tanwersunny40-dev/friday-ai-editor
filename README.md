@@ -63,4 +63,4 @@ Friday currently selects cuts from the visual scene analysis. Automatic soundtra
 - Android native transitions are clean cuts. Browser crossfades are not available in the Android Media3 path.
 - The Android APK workflow checks tests and compilation. It does not replace playback tests on a physical phone, especially for long videos, different codecs, subtitle timing, audio/video sync, and storage pressure.
 - The app caches the downloaded model through the browser model cache, but complete offline operation is not guaranteed before the model and required assets have been downloaded successfully once.
-- Hindi/English translation can fall back to the recognized source text if a translation model fails. Check the separate SRT or exported subtitle track to confirm the requested language.
+- Translation failures are surfaced instead of silently presenting recognized source text as a translated subtitle. If a translation model fails, retry or select the recognized source language; Friday does not guarantee translation when the model cannot load or complete.

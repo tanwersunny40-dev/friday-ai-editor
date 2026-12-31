@@ -5,6 +5,7 @@ const REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://w
 let accessToken = "";
 let tokenClient = null;
 let thumbnailBlob = null;
+let thumbnailSourceBlob = null;
 let thumbnailUrl = "";
 let uploadedVideoId = "";
 let uploadedBlob = null;
@@ -249,6 +250,9 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       // Always take the thumbnail from the FINAL edited MP4, never from the
       // original source preview. Android native exports must be selected above.
       const finalBlob = uploadedBlob || await getOutputBlob();
+      if (!finalBlob) throw new Error("Export the final video or choose the saved Android MP4 first.");
+      thumbnailBlob = null;
+      thumbnailSourceBlob = null;
       thumbnailBlob = await frameFromEditedBlob(finalBlob);
       // Re-render the selected title over the decoded edited-video frame.
       if (title.value.trim()) {
@@ -264,6 +268,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
         } finally { URL.revokeObjectURL(url); }
       }
       if (thumbnailUrl) URL.revokeObjectURL(thumbnailUrl);
+      thumbnailSourceBlob = finalBlob;
       thumbnailUrl = URL.createObjectURL(thumbnailBlob);
       thumbnail.src = thumbnailUrl;
       thumbnail.hidden = false;
@@ -278,6 +283,14 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
 
   chooseFile.addEventListener("change", () => {
     uploadedBlob = chooseFile.files?.[0] || null;
+    // A thumbnail must always belong to the exact final MP4 selected for upload.
+    thumbnailBlob = null;
+    thumbnailSourceBlob = null;
+    if (thumbnailUrl) URL.revokeObjectURL(thumbnailUrl);
+    thumbnailUrl = "";
+    thumbnail.hidden = true;
+    downloadThumbnail.hidden = true;
+    retryThumbnail.disabled = true;
     if (uploadedBlob && !/\.mp4$/i.test(uploadedBlob.name || "") && uploadedBlob.type !== "video/mp4") {
       uploadedBlob = null;
       chooseFile.value = "";
@@ -310,6 +323,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       if (!uploadedBlob) uploadedBlob = videoBlob;
       if (uploadedVideoId) throw new Error("This video was already uploaded privately. Use Retry Thumbnail Upload or check YouTube Studio; do not upload it again.");
       if (!thumbnailBlob) throw new Error("Create and review the thumbnail first.");
+      if (thumbnailSourceBlob !== videoBlob) throw new Error("The selected final MP4 changed after thumbnail creation. Create a new thumbnail for this exact video.");
       const videoTitle = title.value.trim();
       if (!videoTitle || videoTitle.length > 100) throw new Error("Enter a title between 1 and 100 characters.");
       const videoDescription = description.value;

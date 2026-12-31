@@ -56,3 +56,18 @@ test("normal mode can select general highlights from any detected scene category
   assert.ok(selected.clips.every((clip) => ["other", "fight", "romantic"].includes(clip.category)));
   assert.match(selected.outputNotice, /Normal video highlight mode/);
 });
+
+
+test("selected clips never start before their detected sample window", () => {
+  const result = {
+    scenes: [scene(101, "romantic", 0.9, { segmentStart: 100, segmentEnd: 110 })],
+    framesAnalyzed: 20,
+    ranking: []
+  };
+  const selected = chooseStyleClips(result, 8, 200, "romantic");
+  assert.ok(selected.clips.length > 0);
+  for (const clip of selected.clips) {
+    assert.ok(clip.start >= 100, "clip starts before its detected sample window");
+    assert.ok(clip.start + clip.duration <= 110, "clip ends after its detected sample window");
+  }
+});

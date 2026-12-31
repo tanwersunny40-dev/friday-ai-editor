@@ -1567,7 +1567,8 @@ mountYoutubeCreator({
     return preview;
   },
   getSourceName: () => state.video?.name || state.nativeMetadata?.name || "Friday Highlights",
-  getStyle: () => state.style
+  getStyle: () => state.style,
+  getAnalysis: () => state.analysisResult
 });
 
 

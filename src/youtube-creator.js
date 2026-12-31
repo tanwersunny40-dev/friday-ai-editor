@@ -101,30 +101,35 @@ function makeThumbnail(source, title) {
         shade.addColorStop(1, "rgba(0,0,0,.88)");
         context.fillStyle = shade;
         context.fillRect(0, 0, 1280, 720);
-        const words = (title || "NEW VIDEO").trim().slice(0, 70).split(/\s+/);
-        const lines = [];
-        let line = "";
-        context.font = "900 62px Arial";
-        for (const word of words) {
-          const candidate = line ? line + " " + word : word;
-          if (context.measureText(candidate).width > 1120 && line) {
-            lines.push(line);
-            line = word;
-          } else line = candidate;
+        // A null title means "return a clean video frame". This is used
+        // before the user-selected title is rendered, avoiding a baked-in
+        // NEW VIDEO placeholder underneath the actual title.
+        if (title !== null) {
+          const words = (title || "NEW VIDEO").trim().slice(0, 70).split(/\s+/);
+          const lines = [];
+          let line = "";
+          context.font = "900 62px Arial";
+          for (const word of words) {
+            const candidate = line ? line + " " + word : word;
+            if (context.measureText(candidate).width > 1120 && line) {
+              lines.push(line);
+              line = word;
+            } else line = candidate;
+          }
+          if (line) lines.push(line);
+          const shown = lines.slice(-2);
+          context.textAlign = "center";
+          context.textBaseline = "middle";
+          context.font = "900 62px Arial";
+          shown.forEach((text, index) => {
+            const y = 590 + (index - (shown.length - 1) / 2) * 76;
+            context.lineWidth = 9;
+            context.strokeStyle = "rgba(0,0,0,.9)";
+            context.strokeText(text, 640, y, 1120);
+            context.fillStyle = "#fff";
+            context.fillText(text, 640, y, 1120);
+          });
         }
-        if (line) lines.push(line);
-        const shown = lines.slice(-2);
-        context.textAlign = "center";
-        context.textBaseline = "middle";
-        context.font = "900 62px Arial";
-        shown.forEach((text, index) => {
-          const y = 590 + (index - (shown.length - 1) / 2) * 76;
-          context.lineWidth = 9;
-          context.strokeStyle = "rgba(0,0,0,.9)";
-          context.strokeText(text, 640, y, 1120);
-          context.fillStyle = "#fff";
-          context.fillText(text, 640, y, 1120);
-        });
         const encode = (quality) => canvas.toBlob((blob) => {
           if (!blob) reject(new Error("Thumbnail image could not be encoded."));
           else if (blob.size > 2 * 1024 * 1024 && quality > 0.55) encode(quality - 0.1);
@@ -170,7 +175,7 @@ async function frameFromEditedBlob(blob) {
       video.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Could not decode the selected thumbnail frame.")); }, { once: true });
       video.currentTime = seekTo;
     });
-    return await makeThumbnail(video, "");
+    return await makeThumbnail(video, null);
   } finally {
     video.removeAttribute("src");
     video.load();

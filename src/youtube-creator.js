@@ -185,15 +185,18 @@ async function frameFromEditedBlob(blob) {
   }
 }
 
-function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle, getAnalysis }) {
+function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle, getAnalysis, nativeUpload }) {
+  const isNativeAndroid = Boolean(nativeUpload);
   if (byId("fridayYoutubeCreator")) return;
   const anchor = byId("download")?.closest(".panel");
   if (!anchor) throw new Error("Friday export panel was not found; YouTube Creator was not mounted.");
 
   const panel = make("section", { className: "panel", id: "fridayYoutubeCreator" });
-  panel.append(make("h2", {}, "9. YouTube Creator — Approval Required"));
+  panel.append(make("h2", {}, isNativeAndroid ? "9. YouTube Upload Assistant" : "9. YouTube Creator — Approval Required"));
   panel.append(make("p", { className: "hint" },
-    "Friday prepares the thumbnail and upload details. The edited video uploads as PRIVATE first. Public/Unlisted publishing always needs a separate confirmation."));
+    isNativeAndroid
+      ? "Friday prepares the finished video, title, description, tags and thumbnail. It can open YouTube with the video attached. YouTube controls the final upload and thumbnail confirmation; this mode does not use Google Cloud API."
+      : "Friday prepares the thumbnail and upload details. The edited video uploads as PRIVATE first. Public/Unlisted publishing always needs a separate confirmation."));
 
   const clientId = make("input", { id: "fridayYoutubeClientId", type: "text", placeholder: "Google OAuth Web Client ID", autocomplete: "off" });
   const title = make("input", { id: "fridayYoutubeTitle", type: "text", maxlength: "100", placeholder: "YouTube title (max 100 characters)" });
@@ -209,7 +212,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     wrapper.append(make("label", {}, labelText), control);
     panel.append(wrapper);
   };
-  addField("Google OAuth Web Client ID", clientId);
+  if (!isNativeAndroid) addField("Google OAuth Web Client ID", clientId);
   addField("Video Title", title);
   addField("Description", description);
   addField("Tags (comma separated)", tags);
@@ -239,15 +242,32 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
   publish.disabled = true;
   const status = make("p", { id: "fridayYoutubeStatus", role: "status", "aria-live": "polite" },
     "Connect your Google account to prepare YouTube upload. OAuth Client ID is created in Google Cloud Console.");
-  panel.append(suggestion, createThumbnail, thumbnail, downloadThumbnail, chooseFileLabel, connect, upload, retryThumbnail, publish, status);
+  const nativeShare = isNativeAndroid
+    ? make("button", { type: "button", id: "fridayYoutubeNativeShare" }, "Open YouTube with Friday Video")
+    : null;
+  if (isNativeAndroid) {
+    chooseFileLabel.hidden = true;
+    connect.hidden = true;
+    upload.hidden = true;
+    retryThumbnail.hidden = true;
+    publish.hidden = true;
+    downloadThumbnail.textContent = "Thumbnail saved to phone";
+    panel.append(suggestion, createThumbnail, thumbnail, downloadThumbnail, nativeShare, status);
+  } else {
+    panel.append(suggestion, createThumbnail, thumbnail, downloadThumbnail, chooseFileLabel, connect, upload, retryThumbnail, publish, status);
+  }
   anchor.insertAdjacentElement("afterend", panel);
-  loadGoogleIdentity().then(() => {
-    connect.disabled = false;
-    setStatus("Google sign-in is ready. Connect your YouTube account when you are ready.");
-  }).catch((error) => {
-    connect.disabled = true;
-    setStatus("Google sign-in could not load: " + (error?.message || error) + ". Check internet access and reload Friday.");
-  });
+  if (!isNativeAndroid) {
+    loadGoogleIdentity().then(() => {
+      connect.disabled = false;
+      setStatus("Google sign-in is ready. Connect your YouTube account when you are ready.");
+    }).catch((error) => {
+      connect.disabled = true;
+      setStatus("Google sign-in could not load: " + (error?.message || error) + ". Check internet access and reload Friday.");
+    });
+  } else {
+    setStatus("Android upload assistant ready. Export your edited video, then create its thumbnail.");
+  }
 
   suggestion.addEventListener("click", () => {
     const metadata = buildYoutubeMetadata({
@@ -265,11 +285,21 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     try {
       // Always take the thumbnail from the FINAL edited MP4, never from the
       // original source preview. Android native exports must be selected above.
-      const finalBlob = uploadedBlob || await getOutputBlob();
-      if (!finalBlob) throw new Error("Export the final video or choose the saved Android MP4 first.");
-      thumbnailBlob = null;
-      thumbnailSourceBlob = null;
-      thumbnailBlob = await frameFromEditedBlob(finalBlob);
+      let finalBlob = uploadedBlob || await getOutputBlob();
+      if (isNativeAndroid) {
+        const outputUri = nativeUpload.getOutputUri();
+        if (!outputUri) throw new Error("Export the final Android video first.");
+        const frame = await nativeUpload.getThumbnailSource();
+        if (!frame?.base64) throw new Error("Android could not read a frame from the finished video.");
+        const frameUrl = "data:image/jpeg;base64," + frame.base64;
+        thumbnailBlob = await makeThumbnail(frameUrl, null);
+        thumbnailSourceBlob = outputUri;
+      } else {
+        if (!finalBlob) throw new Error("Export the final video or choose the saved Android MP4 first.");
+        thumbnailBlob = null;
+        thumbnailSourceBlob = null;
+        thumbnailBlob = await frameFromEditedBlob(finalBlob);
+      }
       // Re-render the selected title over the decoded edited-video frame.
       if (title.value.trim()) {
         const url = URL.createObjectURL(thumbnailBlob);
@@ -284,7 +314,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
         } finally { URL.revokeObjectURL(url); }
       }
       if (thumbnailUrl) URL.revokeObjectURL(thumbnailUrl);
-      thumbnailSourceBlob = finalBlob;
+      if (!isNativeAndroid) thumbnailSourceBlob = finalBlob;
       thumbnailUrl = URL.createObjectURL(thumbnailBlob);
       thumbnail.src = thumbnailUrl;
       thumbnail.hidden = false;
@@ -296,6 +326,42 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       setStatus("Thumbnail failed: " + (error?.message || error));
     }
   });
+
+  if (isNativeAndroid) {
+    nativeShare.addEventListener("click", async () => {
+      try {
+        const videoUri = nativeUpload.getOutputUri();
+        if (!videoUri) throw new Error("Friday's finished Android MP4 was not found. Complete AI Editing and export first.");
+        const videoTitle = title.value.trim();
+        if (!videoTitle || videoTitle.length > 100) throw new Error("Enter a title between 1 and 100 characters.");
+        if (!thumbnailBlob || thumbnailSourceBlob !== videoUri) throw new Error("Create the thumbnail for this finished video first.");
+        const jpegBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.onerror = () => reject(new Error("Could not prepare thumbnail for Android storage."));
+          reader.readAsDataURL(thumbnailBlob);
+        });
+        setStatus("Saving thumbnail in Pictures/Friday...");
+        const savedImage = await nativeUpload.saveThumbnail({
+          base64: jpegBase64,
+          fileName: "Friday-YouTube-Thumbnail.jpg"
+        });
+        setStatus("Thumbnail saved. Opening YouTube with the edited video...");
+        const tagsText = parseYoutubeTags(tags.value).map(tag => "#" + tag.replace(/\\s+/g, "")).join(" ");
+        const shareDescription = [description.value.trim(), tagsText].filter(Boolean).join("\\n\\n");
+        const opened = await nativeUpload.shareVideo({
+          uri: videoUri,
+          title: videoTitle,
+          description: shareDescription
+        });
+        setStatus((opened?.message || "YouTube opened. Confirm the upload there.") +
+          " Thumbnail saved as " + (savedImage.fileName || "Friday-YouTube-Thumbnail.jpg") +
+          " in Pictures/Friday. Select it in YouTube if the upload screen offers thumbnail selection.");
+      } catch (error) {
+        setStatus("YouTube handoff failed: " + (error?.message || error));
+      }
+    });
+  }
 
   chooseFile.addEventListener("change", () => {
     uploadedBlob = chooseFile.files?.[0] || null;
@@ -316,7 +382,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     setStatus(uploadedBlob ? "Final video selected: " + uploadedBlob.name + " (" + Math.ceil(uploadedBlob.size / 1024 / 1024) + " MB)." : "No external final video selected.");
   });
 
-  connect.addEventListener("click", () => {
+  if (!isNativeAndroid) connect.addEventListener("click", () => {
     try {
       const id = clientId.value.trim();
       if (!id) throw new Error("Enter your Google OAuth Web Client ID first.");
@@ -353,7 +419,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     }
   });
 
-  upload.addEventListener("click", async () => {
+  if (!isNativeAndroid) upload.addEventListener("click", async () => {
     try {
       if (!accessToken) throw new Error("Connect your YouTube account first.");
       const videoBlob = uploadedBlob || await getOutputBlob();
@@ -439,7 +505,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     retryThumbnail.disabled = true;
   }
 
-  retryThumbnail.addEventListener("click", async () => {
+  if (!isNativeAndroid) retryThumbnail.addEventListener("click", async () => {
     try {
       retryThumbnail.disabled = true;
       await uploadThumbnail();
@@ -450,7 +516,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     }
   });
 
-  publish.addEventListener("click", async () => {
+  if (!isNativeAndroid) publish.addEventListener("click", async () => {
     try {
       if (!accessToken || !uploadedVideoId) throw new Error("No private video from this session is ready to publish.");
       const target = visibility.value;

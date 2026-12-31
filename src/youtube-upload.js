@@ -55,6 +55,10 @@ export async function uploadResumableVideo({
     return getUploadedByteCount(response.headers.get("Range"));
   };
 
+  offset = await querySession();
+  if (offset > total) throw new Error("YouTube reported more uploaded bytes than the file contains.");
+  onProgress(offset, total);
+
   while (offset < total && !completedResponse) {
     const endExclusive = Math.min(offset + chunkSize, total);
     const chunk = videoBlob.slice(offset, endExclusive);
@@ -81,8 +85,8 @@ export async function uploadResumableVideo({
         }
         if (response.status === 308) {
           const nextOffset = getUploadedByteCount(response.headers.get("Range"));
-          if (nextOffset > endExclusive) {
-            throw new Error("YouTube returned an upload range beyond the current chunk.");
+          if (nextOffset < offset || nextOffset > endExclusive) {
+            throw new Error("YouTube returned an inconsistent upload range.");
           }
           if (nextOffset === offset) {
             const error = new Error("YouTube has not acknowledged this upload chunk yet.");

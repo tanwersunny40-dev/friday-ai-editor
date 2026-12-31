@@ -91,3 +91,34 @@ test("rejects invalid chunk sizes before network requests", async () => {
   );
   assert.equal(called, false);
 });
+
+test("resumes a partially accepted chunk from the acknowledged byte offset", async () => {
+  const blob = new Blob([new Uint8Array(512 * 1024)]);
+  const chunkRanges = [];
+  let firstChunk = true;
+  const fetchImpl = async (_url, options) => {
+    const range = options.headers["Content-Range"];
+    if (range === "bytes */524288") {
+      return new Response(null, { status: 308, headers: { Range: "bytes=0-131071" } });
+    }
+    chunkRanges.push(range);
+    if (firstChunk) {
+      firstChunk = false;
+      return new Response("temporary", { status: 503 });
+    }
+    if (range === "bytes 131072-262143/524288") {
+      assert.equal(options.body.size, 131072);
+      return new Response(null, { status: 308, headers: { Range: "bytes=0-262143" } });
+    }
+    return new Response(JSON.stringify({ id: "video-partial-resume" }), { status: 201 });
+  };
+  const result = await uploadResumableVideo({
+    uploadUrl: "https://upload.example/session",
+    videoBlob: blob,
+    fetchImpl,
+    chunkSize: 256 * 1024,
+    maxRetries: 1
+  });
+  assert.equal(result.id, "video-partial-resume");
+  assert.ok(chunkRanges.includes("bytes 131072-262143/524288"));
+});

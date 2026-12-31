@@ -1556,7 +1556,14 @@ mountYoutubeCreator({
       return frame;
     },
     getOutputUri: () => state.nativeOutputUri,
-    getOutputName: () => state.nativeOutputFileName
+    getOutputName: () => state.nativeOutputFileName,
+    getThumbnailSource: async () => {
+      const uri = state.nativeOutputUri;
+      if (!uri) throw new Error("Export the edited video before creating its thumbnail.");
+      const frame = await NativeEditor.extractFrame({ uri, time: 1, maxWidth: 1280 });
+      if (!frame?.base64) throw new Error("Android could not extract a frame from the finished video.");
+      return frame;
+    }
   } : null,
   getOutputBlob: async () => {
     if (!state.outputUrl) return null;
@@ -1584,7 +1591,7 @@ mountYoutubeCreator({
         maxWidth: 1280
       });
       if (!frame?.base64) throw new Error("Android did not return a thumbnail frame.");
-      return "data:image/jpeg;base64," + frame.base64;
+      return frame;
     }
     const preview = $("preview");
     if (!state.video || !preview || !preview.videoWidth || !preview.videoHeight) {

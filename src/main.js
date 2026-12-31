@@ -1235,6 +1235,16 @@ async function exportVideo() {
 
     const metadata = await getVideoMetadata(state.video);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
+
+    // Check long/large browser sources before downloading or initializing
+    // FFmpeg.wasm. Loading its worker/core can consume substantial memory on
+    // Android even when we will refuse the browser export immediately after.
+    if (metadata.duration >= 15 * 60 || state.video.size >= 250 * 1024 * 1024) {
+      throw new Error(
+        "This is a long or large source video. For stable 15–30 minute editing on Android, return to Select video (Android native), choose the same file there, then Analyze and Export. Browser FFmpeg was not started, to avoid unnecessary memory use."
+      );
+    }
+
     const ffmpeg = await loadFFmpeg();
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
     setStatus("Clearing temporary files from previous exports...");
@@ -1242,15 +1252,6 @@ async function exportVideo() {
 
     const inputName = "input-video.mp4";
     const outputName = "friday-output.mp4";
-
-    // FFmpeg.wasm copies the complete source into its in-memory virtual
-    // filesystem. Large 15–30 minute files can duplicate hundreds of MB in RAM.
-    // Prefer native Android Media3 for long/large sources instead of risking OOM.
-    if (metadata.duration >= 15 * 60 || state.video.size >= 250 * 1024 * 1024) {
-      throw new Error(
-        "This is a long or large source video. For stable 15–30 minute editing on Android, return to Select video (Android native), choose the same file there, then Analyze and Export. Browser FFmpeg must hold the full source in memory and may crash on this phone."
-      );
-    }
 
     setStatus("Preparing video...");
     await writeInput(ffmpeg, state.video, inputName);

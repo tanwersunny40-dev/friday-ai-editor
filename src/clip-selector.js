@@ -23,7 +23,20 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
         ? Math.max(0, Math.min(safeVideoDuration, rawStart)) : time;
       const segmentEnd = Number.isFinite(rawEnd)
         ? Math.max(segmentStart, Math.min(safeVideoDuration, rawEnd)) : time;
-      return { ...scene, time, score: Math.max(0, Math.min(1, Number(scene.score))), segmentStart, segmentEnd };
+      const predictions = Array.isArray(scene.predictions)
+        ? scene.predictions
+            .filter((item) => item && allowedCategories.includes(item.category))
+            .map((item) => ({ category: item.category, score: Number(item.score) }))
+            .filter((item) => Number.isFinite(item.score) && item.score >= 0 && item.score <= 1)
+        : [];
+      return {
+        ...scene,
+        time,
+        score: Math.max(0, Math.min(1, Number(scene.score))),
+        segmentStart,
+        segmentEnd,
+        predictions
+      };
     })
     .filter((scene) => scene.segmentEnd > scene.segmentStart)
     .sort((a, b) => a.time - b.time);

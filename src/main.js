@@ -1532,12 +1532,20 @@ window.addEventListener("beforeunload", () => {
 
 setStatus("Friday is ready. Select a video to begin.");
 
+let youtubeOutputCacheUrl = "";
+let youtubeOutputCacheBlob = null;
 mountYoutubeCreator({
   getOutputBlob: async () => {
     if (!state.outputUrl) return null;
-    const response = await fetch(state.outputUrl);
-    if (!response.ok) throw new Error("Friday could not read the exported MP4.");
-    return await response.blob();
+    // Keep one Blob instance per export URL so the thumbnail and upload are
+    // guaranteed to refer to the same rendered MP4.
+    if (youtubeOutputCacheUrl !== state.outputUrl || !youtubeOutputCacheBlob) {
+      const response = await fetch(state.outputUrl);
+      if (!response.ok) throw new Error("Friday could not read the exported MP4.");
+      youtubeOutputCacheBlob = await response.blob();
+      youtubeOutputCacheUrl = state.outputUrl;
+    }
+    return youtubeOutputCacheBlob;
   },
   getThumbnailSource: async () => {
     if (state.nativeVideoUri) {

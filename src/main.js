@@ -983,7 +983,15 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
         // segments and continue through the clean-cut join paths.
         state.ffmpegLogs.push("Optional transition render failed: " + (error?.message || error));
       }
-      if (blendCode === 0) return;
+      if (blendCode === 0) {
+        try {
+          await validateBrowserExport(ffmpeg, outputName, withAudio);
+          return;
+        } catch (error) {
+          state.ffmpegLogs.push("Transition output validation failed: " + (error?.message || error));
+          try { await ffmpeg.deleteFile(outputName); } catch {}
+        }
+      }
       setStatus("Cinematic transitions are unavailable; joining clips with clean cuts...");
     }
   }
@@ -1013,6 +1021,17 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       joinCode = await ffmpeg.exec(retryArgs);
     } catch (error) {
       state.ffmpegLogs.push("Re-encoded concat join failed: " + (error?.message || error));
+      joinCode = -1;
+    }
+  }
+
+  if (joinCode === 0) {
+    try {
+      await validateBrowserExport(ffmpeg, outputName, withAudio);
+      return;
+    } catch (error) {
+      state.ffmpegLogs.push("Joined output validation failed: " + (error?.message || error));
+      try { await ffmpeg.deleteFile(outputName); } catch {}
       joinCode = -1;
     }
   }
@@ -1052,11 +1071,49 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     }
   }
 
+  if (joinCode === 0) {
+    try {
+      await validateBrowserExport(ffmpeg, outputName, withAudio);
+      return;
+    } catch (error) {
+      state.ffmpegLogs.push("Final joined output validation failed: " + (error?.message || error));
+      try { await ffmpeg.deleteFile(outputName); } catch {}
+      joinCode = -1;
+    }
+  }
+
   if (joinCode !== 0) {
     const details = state.ffmpegLogs.slice(-16).join(" | ");
     throw new Error("Could not join rendered clips after three compatibility methods. FFmpeg: " + (details || "No diagnostic log was returned."));
   }
 }
+async function validateBrowserExport(ffmpeg, outputName, requireAudio) {
+  // A zero FFmpeg exit code alone is not enough: a worker can terminate or
+  // leave a truncated MP4 after a memory/SharedArrayBuffer failure.
+  let probeCode;
+  try {
+    probeCode = await ffmpeg.exec([
+      "-v", "error", "-i", outputName,
+      "-map", "0:v:0", "-t", "0.2", "-f", "null", "-"
+    ]);
+  } catch (error) {
+    throw new Error("The export file could not be reopened for validation: " + (error?.message || error));
+  }
+  if (probeCode !== 0) throw new Error("Friday created an MP4 that failed video-stream validation.");
+  if (requireAudio) {
+    let audioCode;
+    try {
+      audioCode = await ffmpeg.exec([
+        "-v", "error", "-i", outputName,
+        "-map", "0:a:0", "-t", "0.2", "-f", "null", "-"
+      ]);
+    } catch (error) {
+      throw new Error("The exported audio track could not be validated: " + (error?.message || error));
+    }
+    if (audioCode !== 0) throw new Error("The exported MP4 is missing a readable audio track; Friday stopped instead of saving a silent video.");
+  }
+}
+
 async function cleanupFfmpegWorkspace(ffmpeg) {
   // FFmpeg's in-memory filesystem survives between exports in the same app
   // session. Remove only Friday-owned temporary names so failed/previous

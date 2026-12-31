@@ -49,7 +49,8 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     "Subscribe for more edits and highlights.",
     "#FridayAI #" + (dominant === "fight" ? "AnimeFight" : dominant === "romantic" ? "AnimeRomance" : dominant === "sad" ? "AnimeEmotional" : dominant === "comedy" ? "AnimeComedy" : "VideoHighlights"),
     (selectedStyle === "normal" ? "#VideoHighlights #Highlights" : "#AnimeEdit #Highlights")
-  ].filter(Boolean).join("\n").slice(0, 5000);
+  ].filter(Boolean).join("
+").slice(0, 5000);
 
   const baseTags = selectedStyle === "normal"
     ? ["Friday AI", "video highlights", "video edit", "normal video", "general highlights"]
@@ -68,4 +69,12 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
   }
   return { title, description, tags: safeTags.join(", "), dominantStyle: dominant, styleLabel };
 }
-\n\nexport function parseYoutubeTags(value) {\n  const tags = String(value || "").split(",").map(tag => tag.trim()).filter(Boolean);\n  if (tags.length > 30) throw new Error("YouTube allows up to 30 tags per video.");\n  if (tags.some(tag => tag.length > 30)) throw new Error("Each YouTube tag must be 30 characters or fewer.");\n  if (tags.join(",").length > 500) throw new Error("All YouTube tags combined must be 500 characters or fewer.");\n  return tags;\n}\n
+
+
+export function parseYoutubeTags(value) {
+  const tags = String(value || "").split(",").map(tag => tag.trim()).filter(Boolean);
+  if (tags.length > 30) throw new Error("YouTube allows up to 30 tags per video.");
+  if (tags.some(tag => tag.length > 30)) throw new Error("Each YouTube tag must be 30 characters or fewer.");
+  if (tags.join(",").length > 500) throw new Error("All YouTube tags combined must be 500 characters or fewer.");
+  return tags;
+}

@@ -48,4 +48,14 @@ test("supports normal video metadata without labelling it as anime", () => {
   assert.match(result.title, /Normal Video Highlights/);
   assert.doesNotMatch(result.title, /Anime/);
 });
-\n\ntest("parses valid YouTube tags and trims empty entries", () => {\n  assert.deepEqual(parseYoutubeTags(" anime, highlights, , edit "), ["anime", "highlights", "edit"]);\n});\n\ntest("rejects YouTube tags beyond the per-tag or total limits", () => {\n  assert.throws(() => parseYoutubeTags("x".repeat(31)), /30 characters/);\n  assert.throws(() => parseYoutubeTags(Array.from({ length: 31 }, (_, i) => "tag" + i).join(",")), /30 tags/);\n  assert.throws(() => parseYoutubeTags(Array.from({ length: 17 }, () => "x".repeat(30)).join(",")), /500 characters/);\n});\n
+
+
+test("parses valid YouTube tags and trims empty entries", () => {
+  assert.deepEqual(parseYoutubeTags(" anime, highlights, , edit "), ["anime", "highlights", "edit"]);
+});
+
+test("rejects YouTube tags beyond the per-tag or total limits", () => {
+  assert.throws(() => parseYoutubeTags("x".repeat(31)), /30 characters/);
+  assert.throws(() => parseYoutubeTags(Array.from({ length: 31 }, (_, i) => "tag" + i).join(",")), /30 tags/);
+  assert.throws(() => parseYoutubeTags(Array.from({ length: 17 }, () => "x".repeat(30)).join(",")), /500 characters/);
+});

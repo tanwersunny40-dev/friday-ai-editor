@@ -1,0 +1,225 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #090b12;
+  color: #f4f5fa;
+  font-family: Arial, sans-serif;
+}
+
+.container {
+  width: min(100% - 24px, 720px);
+  margin: auto;
+  padding: 20px 0 45px;
+}
+
+.header {
+  text-align: center;
+  padding: 28px 10px;
+}
+
+.logo {
+  font-size: 38px;
+  font-weight: 900;
+  letter-spacing: 7px;
+  color: #9d8cff;
+}
+
+.version {
+  margin-top: 8px;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #a8a8bd;
+}
+
+.header p {
+  color: #a5a6b8;
+  font-size: 14px;
+}
+
+.panel {
+  background: #151925;
+  border: 1px solid #292f40;
+  border-radius: 15px;
+  padding: 19px;
+  margin-bottom: 16px;
+}
+
+h2 {
+  font-size: 17px;
+  margin: 0 0 15px;
+}
+
+.panel h2:not(:first-child) {
+  margin-top: 22px;
+}
+
+.upload {
+  display: block;
+  padding: 18px;
+  border: 1px dashed #7770ba;
+  border-radius: 10px;
+  background: #20243a;
+  text-align: center;
+  color: #d4ceff;
+  cursor: pointer;
+}
+
+.upload input {
+  display: none;
+}
+
+.upload span {
+  font-weight: bold;
+}
+
+select,
+textarea {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #363d52;
+  border-radius: 9px;
+  background: #0e1220;
+  color: white;
+  font-size: 15px;
+  outline: none;
+}
+
+textarea {
+  resize: vertical;
+}
+
+#videoInfo,
+#musicInfo {
+  color: #a9adc0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+video {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: black;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 10px;
+  background: #7965e8;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#analysis {
+  margin-top: 14px;
+  color: #c4c8d8;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+#progress {
+  margin-top: 14px;
+  color: #c5c8d8;
+  font-size: 14px;
+}
+
+progress {
+  width: 100%;
+  height: 12px;
+  margin-top: 12px;
+  accent-color: #907cff;
+}
+
+#download {
+  display: block;
+  margin-top: 18px;
+  padding: 15px;
+  border-radius: 10px;
+  background: #237c58;
+  color: white;
+  text-align: center;
+  text-decoration: none;
+  font-weight: bold;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  .container {
+    width: calc(100% - 18px);
+  }
+
+  .panel {
+    padding: 15px;
+  }
+
+  .logo {
+    font-size: 32px;
+  }
+}
+
+#subtitleInfo { color: #a9adc0; font-size: 13px; line-height: 1.5; }
+#subtitleDownload { display:block; margin-top:12px; padding:14px; border-radius:10px; background:#315b8d; color:white; text-align:center; text-decoration:none; font-weight:bold; }
+
+#filterInfo { color: #a9adc0; font-size: 13px; line-height: 1.5; }
+#filterIntensity { width: 100%; accent-color: #7c8cff; }
+#filterIntensityValue { float: right; font-weight: 700; color: #cbd2ff; }
+#resetFiltersBtn { margin-top: 10px; background: #34394a; }
+#preview { transition: filter 120ms ease; }
+
+
+.pro-options {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #343c52;
+  border-radius: 10px;
+  background: #101522;
+}
+.pro-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #e1e5f2;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pro-options input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  accent-color: #9d8cff;
+}
+
+
+/* Friday YouTube Creator */
+#fridayYoutubeCreator .hint { color:#a9adc0; font-size:13px; line-height:1.55; }
+.friday-youtube-field { display:grid; gap:7px; margin:12px 0; }
+.friday-youtube-field label { color:#d4d8e7; font-size:13px; font-weight:700; }
+#fridayYoutubeCreator input:not([type="file"]), #fridayYoutubeCreator textarea, #fridayYoutubeCreator select {
+  width:100%; min-height:44px; padding:12px; border:1px solid #363d52; border-radius:9px;
+  background:#0e1220; color:#fff; font:inherit;
+}
+#fridayYoutubeCreator textarea { resize:vertical; }
+#fridayYoutubeCreator input[type="file"] { display:block; width:100%; margin-top:10px; color:#fff; }
+#fridayYoutubeCreator button { margin-top:10px; }
+#fridayYoutubeCreator #fridayYoutubePublish { background:#315b8d; }
+#fridayYoutubeStatus { color:#cbd2e5; font-size:13px; line-height:1.5; overflow-wrap:anywhere; }

@@ -2,7 +2,8 @@ import { uploadResumableVideo } from "./youtube-upload.js";
 import { buildYoutubeMetadata, parseYoutubeTags } from "./youtube-metadata.js";
 
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
-// Upload videos and update visibility using the narrower video-management scope.\nconst REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl";
+// Upload videos and update visibility using the narrower video-management scope.
+const REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl";
 let accessToken = "";
 let tokenClient = null;
 let thumbnailBlob = null;

@@ -190,32 +190,20 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       let englishText;
       if (hasHindi(sourceText)) {
         hindiText = sourceText;
-        try { englishText = await translateText(sourceText, "en", onProgress); }
-        catch (error) { console.warn("Hindi-to-English subtitle fallback:", error); englishText = sourceText; }
+        englishText = await translateText(sourceText, "en", onProgress);
       } else if (hasJapanese(sourceText)) {
-        try {
-          englishText = await translateText(sourceText, "en", onProgress);
-          hindiText = await translateText(englishText, "hi", onProgress);
-        } catch (error) {
-          console.warn("Japanese subtitle translation fallback:", error);
-          englishText = englishText || sourceText;
-          hindiText = sourceText;
-        }
+        englishText = await translateText(sourceText, "en", onProgress);
+        hindiText = await translateText(englishText, "hi", onProgress);
       } else {
         englishText = sourceText;
-        try { hindiText = await translateText(sourceText, "hi", onProgress); }
-        catch (error) { console.warn("English-to-Hindi subtitle fallback:", error); hindiText = sourceText; }
+        hindiText = await translateText(sourceText, "hi", onProgress);
       }
       text = hindiText + "\n" + englishText;
     } else {
-      try {
-        text = await translateText(chunks[i].text, target, onProgress);
-      } catch (translationError) {
-        // A single unsupported name, noisy line, or failed model request must
-        // not discard every subtitle already recognized in this clip.
-        console.warn("Friday subtitle translation fallback:", translationError);
-        text = chunks[i].text;
-      }
+      // Never label source-language text as translated output. If a model
+      // fails, surface the failure so the user can retry or choose the source
+      // language instead of silently receiving incorrect-language captions.
+      text = await translateText(chunks[i].text, target, onProgress);
     }
     checkCancelled();
     translated.push({ ...chunks[i], text });

@@ -9,5 +9,5 @@ test("accepts a JPEG base64 payload", () => {
 test("rejects missing, malformed and non-JPEG native frame payloads", () => {
   assert.throws(() => validateJpegBase64(null), /no frame data/i);
   assert.throws(() => validateJpegBase64("not base64!"), /malformed frame/i);
-  assert.throws(() => validateJpegBase64("aGVsbG8="), /not a valid JPEG/i);
+  assert.throws(() => validateJpegBase64("aGVsbG8gd29ybGQ="), /not a valid JPEG/i);
 });

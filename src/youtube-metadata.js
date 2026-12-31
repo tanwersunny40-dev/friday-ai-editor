@@ -3,7 +3,8 @@ const STYLE_LABELS = {
   sad: "Emotional Anime",
   fight: "Anime Fight",
   comedy: "Anime Comedy",
-  mixed: "Anime Highlights"
+  mixed: "Anime Highlights",
+  normal: "Normal Video"
 };
 
 const STOP_WORDS = new Set(["video", "movie", "final", "export", "edited", "edit", "output", "friday", "copy"]);
@@ -26,7 +27,7 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     ? [...analysis.ranking].filter(item => STYLE_LABELS[item.category] && item.category !== "mixed")
         .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
     : [];
-  const dominant = ranked[0]?.category || selectedStyle;
+  const dominant = selectedStyle === "normal" ? "other" : ranked[0]?.category || selectedStyle;
   const styleLabel = selectedStyle === "mixed"
     ? (dominant === "mixed" ? "Anime Highlights" : STYLE_LABELS[dominant])
     : STYLE_LABELS[selectedStyle];

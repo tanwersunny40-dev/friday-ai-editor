@@ -6,6 +6,7 @@ import { analyzeScenes } from "./ai-analyzer.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 import { createSubtitles, toSRT } from "./subtitles.js";
 import { chooseStyleClips } from "./clip-selector.js";
+import { mountYoutubeCreator } from "./youtube-creator.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
@@ -1530,6 +1531,37 @@ window.addEventListener("beforeunload", () => {
 });
 
 setStatus("Friday is ready. Select a video to begin.");
+
+mountYoutubeCreator({
+  getOutputBlob: async () => {
+    if (!state.outputUrl) return null;
+    const response = await fetch(state.outputUrl);
+    if (!response.ok) throw new Error("Friday could not read the exported MP4.");
+    return await response.blob();
+  },
+  getThumbnailSource: async () => {
+    if (state.nativeVideoUri) {
+      const frameTime = Math.max(0, Math.min(
+        (state.nativeMetadata?.duration || 1) * 0.35,
+        Math.max(0, (state.nativeMetadata?.duration || 1) - 0.5)
+      ));
+      const frame = await NativeEditor.extractFrame({
+        uri: state.nativeVideoUri,
+        time: frameTime
+      });
+      if (!frame?.base64) throw new Error("Android did not return a thumbnail frame.");
+      return "data:image/jpeg;base64," + frame.base64;
+    }
+    const preview = $("preview");
+    if (!state.video || !preview || !preview.videoWidth || !preview.videoHeight) {
+      throw new Error("Select a browser video and wait for its preview to load before creating the thumbnail.");
+    }
+    return preview;
+  },
+  getSourceName: () => state.video?.name || state.nativeMetadata?.name || "Friday Highlights",
+  getStyle: () => state.style
+});
+
 
 // Register the Vite-packaged service worker. Root-level sw.js is not copied
 // into dist, so registering it from the repository root silently failed.

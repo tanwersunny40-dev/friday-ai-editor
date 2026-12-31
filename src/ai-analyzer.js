@@ -40,7 +40,7 @@ const LABELS = [
   { key: "other", text: "calm anime or live-action landscape, background scenery or everyday moment with no clear emotional or action event" },
   { key: "other", text: "anime or live-action scene with neutral conversation, routine activity or a character posing without a clear emotional action" },
   { key: "other", text: "anime or live-action scene showing ordinary exposition, a quiet establishing shot or characters talking calmly" },
-  { key: "other", text: "anime or live-action scenery, walking, travel, school or daily life without a clear emotional or action highlight" }
+  { key: "other", text: "anime or live-action scenery, walking, travel, school or daily life without a clear emotional or action highlight" },
   // Normal footage prompts broaden the neutral category beyond anime.
   { key: "other", text: "ordinary live-action video showing people talking, walking, working or everyday activity without a strong emotional event" },
   { key: "other", text: "live-action scenery, travel, nature, city streets or establishing shots without a clear emotional or action highlight" },

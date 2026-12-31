@@ -48,7 +48,7 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     "",
     "Subscribe for more edits and highlights.",
     "#FridayAI #" + (dominant === "fight" ? "AnimeFight" : dominant === "romantic" ? "AnimeRomance" : dominant === "sad" ? "AnimeEmotional" : dominant === "comedy" ? "AnimeComedy" : "VideoHighlights"),
-    "#AnimeEdit #Highlights"
+    (selectedStyle === "normal" ? "#VideoHighlights #Highlights" : "#AnimeEdit #Highlights")
   ].filter(Boolean).join("\n").slice(0, 5000);
 
   const tags = [...new Set([

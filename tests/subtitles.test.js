@@ -64,5 +64,5 @@ test("toSRT strips invalid cues and formats long durations", () => {
     { start: Infinity, end: 4000, text: "invalid" },
     { start: 3700, end: 3700.05, text: "too short" }
   ]);
-  assert.equal(srt, "1\\n01:01:01,250 --> 01:01:02,500\\nOne hour\\n");
+  assert.equal(srt, "1\n01:01:01,250 --> 01:01:02,500\nOne hour\n");
 });

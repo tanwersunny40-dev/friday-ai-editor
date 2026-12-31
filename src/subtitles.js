@@ -40,6 +40,8 @@ async function getTranslator(model, onProgress) {
 }
 
 function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
+function hasLatin(text) { return /[A-Za-z]/.test(text); }
+export function isHindiOnly(text) { return hasHindi(text) && !hasLatin(text); }
 // Hiragana and katakana are reliable Japanese-script signals. The old
 // range also classified Chinese-only text as Japanese and sent it through
 // the Japanese-to-English translation model.
@@ -48,7 +50,7 @@ function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 async function translateText(text, target, onProgress) {
   const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
   if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  if (requestedTarget === "hi" && hasHindi(text)) return text;
+  // Do not skip Hindi translation for mixed Hindi/English dialogue.\n  // A Devanagari character anywhere in a sentence is not proof that the\n  // entire sentence is already Hindi.\n  if (requestedTarget === "hi" && isHindiOnly(text)) return text;
 
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.

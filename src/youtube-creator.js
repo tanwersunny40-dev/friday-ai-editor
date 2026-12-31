@@ -368,8 +368,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       if (!videoTitle || videoTitle.length > 100) throw new Error("Enter a title between 1 and 100 characters.");
       const videoDescription = description.value;
       if (videoDescription.length > 5000) throw new Error("Description must be 5,000 characters or fewer.");
-      const videoTags = tags.value.split(",").map(tag => tag.trim()).filter(Boolean);
-      if (videoTags.some(tag => tag.length > 30)) throw new Error("Each tag must be 30 characters or fewer.");
+      const videoTags = parseYoutubeTags(tags.value);
       if (!confirm("Upload this edited video and thumbnail to your YouTube account as PRIVATE? It will not be public yet.")) return;
 
       upload.disabled = true;

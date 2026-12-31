@@ -180,9 +180,6 @@ async function frameFromEditedBlob(blob) {
 
 function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle }) {
   if (byId("fridayYoutubeCreator")) return;
-  // Preload the GIS script before the user taps Connect, reducing popup-blocker
-  // risk from loading an external script inside the click handler.
-  loadGoogleIdentity().catch((error) => console.warn("Google sign-in preload:", error));
   const anchor = byId("download")?.closest(".panel");
   if (!anchor) throw new Error("Friday export panel was not found; YouTube Creator was not mounted.");
 
@@ -223,6 +220,10 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
   const chooseFileLabel = make("label", { className: "upload" }, "Choose Final Edited MP4 (needed after Android native export)");
   chooseFileLabel.append(chooseFile);
   const connect = make("button", { type: "button", id: "fridayYoutubeConnect" }, "Connect YouTube Account");
+  // Wait for Google's identity script before enabling Connect. This lets the
+  // OAuth popup be opened synchronously from the user's click (required by
+  // mobile browsers' popup/user-activation rules).
+  connect.disabled = true;
   const upload = make("button", { type: "button", id: "fridayYoutubeUpload" }, "I Approve — Upload as PRIVATE");
   const retryThumbnail = make("button", { type: "button", id: "fridayYoutubeRetryThumbnail" }, "Retry Thumbnail Upload");
   retryThumbnail.disabled = true;
@@ -233,6 +234,13 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     "Connect your Google account to prepare YouTube upload. OAuth Client ID is created in Google Cloud Console.");
   panel.append(suggestion, createThumbnail, thumbnail, downloadThumbnail, chooseFileLabel, connect, upload, retryThumbnail, publish, status);
   anchor.insertAdjacentElement("afterend", panel);
+  loadGoogleIdentity().then(() => {
+    connect.disabled = false;
+    setStatus("Google sign-in is ready. Connect your YouTube account when you are ready.");
+  }).catch((error) => {
+    connect.disabled = true;
+    setStatus("Google sign-in could not load: " + (error?.message || error) + ". Check internet access and reload Friday.");
+  });
 
   suggestion.addEventListener("click", () => {
     const sourceName = (getSourceName() || "My Video").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
@@ -300,15 +308,39 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     setStatus(uploadedBlob ? "Final video selected: " + uploadedBlob.name + " (" + Math.ceil(uploadedBlob.size / 1024 / 1024) + " MB)." : "No external final video selected.");
   });
 
-  connect.addEventListener("click", async () => {
+  connect.addEventListener("click", () => {
     try {
       const id = clientId.value.trim();
       if (!id) throw new Error("Enter your Google OAuth Web Client ID first.");
-      await getAccessToken(id);
-      upload.disabled = false;
-      setStatus("YouTube account connected for this session. No video has been uploaded yet.");
+      if (!window.google?.accounts?.oauth2) throw new Error("Google sign-in is not ready yet. Reload Friday and try again.");
+      accessToken = "";
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: id,
+        scope: REQUIRED_SCOPE,
+        callback: (response) => {
+          if (response.error) {
+            accessToken = "";
+            upload.disabled = true;
+            setStatus("Google connection failed: " + (response.error_description || response.error));
+            return;
+          }
+          if (!response.access_token) {
+            accessToken = "";
+            upload.disabled = true;
+            setStatus("Google did not return an access token. Try connecting again.");
+            return;
+          }
+          accessToken = response.access_token;
+          upload.disabled = false;
+          setStatus("YouTube account connected for this session. No video has been uploaded yet.");
+        }
+      });
+      // Do not await here: requestAccessToken must run inside the click's
+      // transient user activation or Android Chrome may block its popup.
+      tokenClient.requestAccessToken({ prompt: "consent" });
     } catch (error) {
       accessToken = "";
+      upload.disabled = true;
       setStatus("Google connection failed: " + (error?.message || error) + ". For Android app, use the GitHub Pages website in Chrome if Google blocks the embedded app origin.");
     }
   });

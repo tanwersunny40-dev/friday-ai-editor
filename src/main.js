@@ -1576,9 +1576,12 @@ mountYoutubeCreator({
         (state.nativeMetadata?.duration || 1) * 0.35,
         Math.max(0, (state.nativeMetadata?.duration || 1) - 0.5)
       ));
+      const thumbnailUri = state.nativeOutputUri || state.nativeVideoUri;
+      if (!thumbnailUri) throw new Error("Export the edited video before creating its YouTube thumbnail.");
       const frame = await NativeEditor.extractFrame({
-        uri: state.nativeVideoUri,
-        time: frameTime
+        uri: thumbnailUri,
+        time: state.nativeOutputUri ? Math.min(1, frameTime) : frameTime,
+        maxWidth: 1280
       });
       if (!frame?.base64) throw new Error("Android did not return a thumbnail frame.");
       return "data:image/jpeg;base64," + frame.base64;

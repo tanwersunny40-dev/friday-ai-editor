@@ -974,15 +974,28 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       else blendArgs.push("-an");
       blendArgs.push("-c:v", "libx264", "-preset", "superfast", "-crf", String(videoCrf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
       setStatus("Blending clips with cinematic video and audio transitions...");
-      const blendCode = await ffmpeg.exec(blendArgs);
+      let blendCode = -1;
+      try {
+        blendCode = await ffmpeg.exec(blendArgs);
+      } catch (error) {
+        // Optional xfade/acrossfade graphs can fail in smaller FFmpeg WASM
+        // builds or exhaust their worker memory. Keep the already-rendered
+        // segments and continue through the clean-cut join paths.
+        state.ffmpegLogs.push("Optional transition render failed: " + (error?.message || error));
+      }
       if (blendCode === 0) return;
-      setStatus("Cinematic transitions are not supported; using compatible clean cuts...");
+      setStatus("Cinematic transitions are unavailable; joining clips with clean cuts...");
     }
   }
 
   setStatus("Joining finished clips (fast mode)...");
   const joinArgs = ["-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
-  let joinCode = await ffmpeg.exec(joinArgs);
+  let joinCode = -1;
+  try {
+    joinCode = await ffmpeg.exec(joinArgs);
+  } catch (error) {
+    state.ffmpegLogs.push("Fast concat join failed: " + (error?.message || error));
+  }
 
   // Some Android decoders produce segment timestamps that cannot be stream-copied.
   // Retry by re-encoding the joined stream with consistent output settings.
@@ -996,7 +1009,12 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
     else retryArgs.push("-an");
     retryArgs.push("-movflags", "+faststart", outputName);
-    joinCode = await ffmpeg.exec(retryArgs);
+    try {
+      joinCode = await ffmpeg.exec(retryArgs);
+    } catch (error) {
+      state.ffmpegLogs.push("Re-encoded concat join failed: " + (error?.message || error));
+      joinCode = -1;
+    }
   }
 
   if (joinCode !== 0) {
@@ -1026,7 +1044,12 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     else finalArgs.push("-an");
     finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", String(Math.min(26, videoCrf + 2)),
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
-    joinCode = await ffmpeg.exec(finalArgs);
+    try {
+      joinCode = await ffmpeg.exec(finalArgs);
+    } catch (error) {
+      state.ffmpegLogs.push("Concat-filter join failed: " + (error?.message || error));
+      joinCode = -1;
+    }
   }
 
   if (joinCode !== 0) {

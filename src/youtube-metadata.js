@@ -9,7 +9,7 @@ const STYLE_LABELS = {
 const STOP_WORDS = new Set(["video", "movie", "final", "export", "edited", "edit", "output", "friday", "copy"]);
 
 function cleanSourceName(value) {
-  const raw = String(value || "").replace(/\\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/\\s+/g, " ").trim();
+  const raw = String(value || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!raw || /^(video|movie|screen recording|untitled|new video|friday highlights)$/i.test(raw)) return "";
   return raw.slice(0, 55);
 }
@@ -32,7 +32,7 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     : STYLE_LABELS[selectedStyle];
   const source = cleanSourceName(sourceName);
   const title = (source ? source + " | " + styleLabel + " Highlights" : styleLabel + " Highlights | Friday AI")
-    .replace(/\\s+/g, " ").slice(0, 100);
+    .replace(/\s+/g, " ").slice(0, 100);
 
   const rankingLine = ranked.slice(0, 3)
     .map(item => item.category + " visual match " + Math.max(0, Math.min(100, Math.round(Number(item.score) || 0))) + "%")
@@ -48,7 +48,7 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
     "Subscribe for more edits and highlights.",
     "#FridayAI #" + (dominant === "fight" ? "AnimeFight" : dominant === "romantic" ? "AnimeRomance" : dominant === "sad" ? "AnimeEmotional" : dominant === "comedy" ? "AnimeComedy" : "VideoHighlights"),
     "#AnimeEdit #Highlights"
-  ].filter(Boolean).join("\\n").slice(0, 5000);
+  ].filter(Boolean).join("\n").slice(0, 5000);
 
   const tags = [...new Set([
     "Friday AI", "video highlights", "video edit", "anime edit",

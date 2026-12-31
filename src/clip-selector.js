@@ -83,7 +83,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       return {
         category,
         visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
+        start: Math.max(segmentStart, Math.min(Math.max(segmentStart, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.
         // Strong shot boundaries are penalized so a chosen clip is less likely

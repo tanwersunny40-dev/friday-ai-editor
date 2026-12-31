@@ -6,10 +6,43 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     0,
     Math.min(videoDuration, Number(sourceTargetDuration) || 0)
   );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const validCategories = new Set(["romantic", "sad", "fight", "comedy"]);
+  if (style !== "mixed" && !validCategories.has(style)) {
+    throw new Error("Unknown editing style. Choose romantic, sad, fight, comedy or mixed.");
+  }
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : [style];
+  // Treat analyzer output as untrusted: malformed timestamps, scores and
+  // categories must never become clips or poison the candidate sort order.
+  const allScenes = (Array.isArray(result?.scenes) ? result.scenes : [])
+    .filter((scene) => scene && typeof scene === "object")
+    .map((scene) => {
+      const time = Number(scene.time);
+      const score = Number(scene.score);
+      const rawPredictions = Array.isArray(scene.predictions) ? scene.predictions : [];
+      const predictions = rawPredictions
+        .filter((item) => item && typeof item.category === "string")
+        .map((item) => ({ category: item.category, score: Number(item.score) }))
+        .filter((item) => Number.isFinite(item.score) && item.score >= 0 && item.score <= 1);
+      const segmentStart = scene.segmentStart == null ? NaN : Number(scene.segmentStart);
+      const segmentEnd = scene.segmentEnd == null ? NaN : Number(scene.segmentEnd);
+      if (!Number.isFinite(time) || time < 0 || time > videoDuration ||
+          !Number.isFinite(score) || score < 0 || score > 1) return null;
+      if (Number.isFinite(segmentStart) && Number.isFinite(segmentEnd) &&
+          (segmentStart < 0 || segmentEnd <= segmentStart || time < segmentStart - 0.05 ||
+           time > segmentEnd + 0.05)) return null;
+      return {
+        ...scene,
+        time,
+        score,
+        predictions,
+        segmentStart: Number.isFinite(segmentStart) ? segmentStart : undefined,
+        segmentEnd: Number.isFinite(segmentEnd) ? segmentEnd : undefined
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.time - b.time);
   // Prefer the analyzer's final label, but retain a narrowly gated
   // prediction fallback for borderline frames. This prevents a style from
   // failing merely because its top score narrowly missed the global label
@@ -19,7 +52,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     categories.map((category) => [
       category,
       allScenes.filter((scene) => {
-        if (scene.category === category) return true;
+        if (scene.category === category) return scene.score >= 0.14;
         const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
         const requested = predictions.find((item) => item.category === category);
         if (!requested || Number(requested.score) < 0.16) return false;

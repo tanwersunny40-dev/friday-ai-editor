@@ -78,6 +78,33 @@ test("does not retry permanent client errors", async () => {
   assert.equal(calls, 1);
 });
 
+test("retries a transient failure while checking the resumable session", async () => {
+  const blob = new Blob([new Uint8Array(256 * 1024)]);
+  let sessionCalls = 0;
+  let chunkCalls = 0;
+  const fetchImpl = async (_url, options) => {
+    if (options.headers["Content-Range"] === "bytes */262144") {
+      sessionCalls += 1;
+      if (sessionCalls === 1) throw new TypeError("network disconnected");
+      if (sessionCalls === 2) return new Response("server busy", { status: 503 });
+      if (sessionCalls === 3) return new Response(null, { status: 308 });
+      return new Response(JSON.stringify({ id: "video-session-retry" }), { status: 201 });
+    }
+    chunkCalls += 1;
+    return new Response(JSON.stringify({ id: "video-session-retry" }), { status: 201 });
+  };
+  const result = await uploadResumableVideo({
+    uploadUrl: "https://upload.example/session",
+    videoBlob: blob,
+    fetchImpl,
+    chunkSize: 256 * 1024,
+    maxRetries: 2
+  });
+  assert.equal(result.id, "video-session-retry");
+  assert.equal(sessionCalls, 4);
+  assert.equal(chunkCalls, 1);
+});
+
 test("rejects invalid chunk sizes before network requests", async () => {
   let called = false;
   await assert.rejects(

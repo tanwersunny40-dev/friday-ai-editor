@@ -2,7 +2,6 @@ package com.friday.aieditor;
 
 import android.app.Activity;
 import android.content.ContentValues;
-import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -15,7 +14,6 @@ import java.nio.ByteBuffer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.StatFs;
-import android.util.Base64;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 
@@ -146,131 +144,6 @@ public class FridayNativeEditorPlugin extends Plugin {
         // Keep the executor available for an in-flight export completion callback.
         // Its single worker thread is idle when no tasks are queued.
         super.handleOnDestroy();
-    }
-
-    @PluginMethod
-    public void shareVideoToYouTube(PluginCall call) {
-        String uriText = call.getString("uri");
-        String title = call.getString("title", "").trim();
-        String description = call.getString("description", "");
-        if (uriText == null || uriText.trim().isEmpty()) {
-            call.reject("Friday's finished video URI is missing. Export the video again.");
-            return;
-        }
-        if (title.isEmpty() || title.length() > 100) {
-            call.reject("A YouTube title between 1 and 100 characters is required.");
-            return;
-        }
-        Uri videoUri = Uri.parse(uriText);
-        try (android.os.ParcelFileDescriptor descriptor =
-                 getContext().getContentResolver().openFileDescriptor(videoUri, "r")) {
-            if (descriptor == null) throw new IllegalStateException("Android could not read the finished video.");
-        } catch (Exception error) {
-            call.reject("The finished video is not readable by YouTube: " + error.getMessage(), error);
-            return;
-        }
-
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("video/mp4");
-        share.putExtra(Intent.EXTRA_STREAM, videoUri);
-        share.putExtra(Intent.EXTRA_TITLE, title);
-        share.putExtra(Intent.EXTRA_SUBJECT, title);
-        if (!description.trim().isEmpty()) share.putExtra(Intent.EXTRA_TEXT, description);
-        share.setClipData(ClipData.newUri(getContext().getContentResolver(), "Friday edited video", videoUri));
-        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-        getActivity().runOnUiThread(() -> {
-            try {
-                Intent youtube = new Intent(share);
-                youtube.setPackage("com.google.android.youtube");
-                try {
-                    getActivity().startActivity(youtube);
-                    JSObject result = new JSObject();
-                    result.put("opened", true);
-                    result.put("target", "youtube");
-                    result.put("message", "YouTube upload screen opened. Finish and confirm the upload in YouTube.");
-                    call.resolve(result);
-                } catch (android.content.ActivityNotFoundException notInstalled) {
-                    Intent chooser = Intent.createChooser(share, "Choose YouTube to upload your Friday video");
-                    getActivity().startActivity(chooser);
-                    JSObject result = new JSObject();
-                    result.put("opened", true);
-                    result.put("target", "chooser");
-                    result.put("message", "Android sharing opened. Choose YouTube to continue the upload.");
-                    call.resolve(result);
-                }
-            } catch (Exception error) {
-                call.reject("Could not open YouTube's video upload screen: " + error.getMessage(), error);
-            }
-        });
-    }
-
-    @PluginMethod
-    public void saveYoutubeThumbnail(PluginCall call) {
-        String encoded = call.getString("base64");
-        String requestedName = call.getString("fileName", "Friday-YouTube-Thumbnail.jpg");
-        if (encoded == null || encoded.trim().isEmpty()) {
-            call.reject("Thumbnail image data is missing.");
-            return;
-        }
-        byte[] imageBytes;
-        try {
-            imageBytes = Base64.decode(encoded, Base64.DEFAULT);
-        } catch (Exception error) {
-            call.reject("Thumbnail data is not valid Base64.", error);
-            return;
-        }
-        if (imageBytes.length < 4 || imageBytes.length > 2 * 1024 * 1024 ||
-            (imageBytes[0] & 0xff) != 0xff || (imageBytes[1] & 0xff) != 0xd8 ||
-            (imageBytes[2] & 0xff) != 0xff) {
-            call.reject("Thumbnail must be a valid JPEG no larger than 2 MB.");
-            return;
-        }
-        String safeName = requestedName.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (!safeName.toLowerCase().endsWith(".jpg")) safeName += ".jpg";
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
-        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-        if (Build.VERSION.SDK_INT >= 29) {
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Friday");
-            values.put(MediaStore.Images.Media.IS_PENDING, 1);
-        }
-        Uri collection = Build.VERSION.SDK_INT >= 29
-            ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-        Uri destination = getContext().getContentResolver().insert(collection, values);
-        if (destination == null) {
-            call.reject("Android could not create the Friday thumbnail image.");
-            return;
-        }
-        boolean published = false;
-        try {
-            try (OutputStream output = getContext().getContentResolver().openOutputStream(destination)) {
-                if (output == null) throw new IllegalStateException("Could not open the thumbnail image file.");
-                output.write(imageBytes);
-                output.flush();
-            }
-            if (Build.VERSION.SDK_INT >= 29) {
-                ContentValues ready = new ContentValues();
-                ready.put(MediaStore.Images.Media.IS_PENDING, 0);
-                if (getContext().getContentResolver().update(destination, ready, null, null) < 1) {
-                    throw new IllegalStateException("Android could not publish the saved thumbnail.");
-                }
-            }
-            published = true;
-            JSObject result = new JSObject();
-            result.put("uri", destination.toString());
-            result.put("fileName", safeName);
-            result.put("folder", "Pictures/Friday");
-            call.resolve(result);
-        } catch (Exception error) {
-            call.reject("Could not save the YouTube thumbnail: " + error.getMessage(), error);
-        } finally {
-            if (!published) {
-                try { getContext().getContentResolver().delete(destination, null, null); }
-                catch (Exception ignored) {}
-            }
-        }
     }
 
     @PluginMethod

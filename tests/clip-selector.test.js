@@ -64,7 +64,7 @@ test("selected clips never start before their detected sample window", () => {
     framesAnalyzed: 20,
     ranking: []
   };
-  const selected = chooseStyleClips(result, 16, 200, "romantic");
+  const selected = chooseStyleClips(result, 24, 200, "romantic");
   assert.ok(selected.clips.length > 0);
   for (const clip of selected.clips) {
     assert.ok(clip.start >= 100, "clip starts before its detected sample window");

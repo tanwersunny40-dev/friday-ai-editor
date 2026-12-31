@@ -60,12 +60,14 @@ export async function uploadResumableVideo({
   onProgress(offset, total);
 
   while (offset < total && !completedResponse) {
-    const endExclusive = Math.min(offset + chunkSize, total);
-    const chunk = videoBlob.slice(offset, endExclusive);
+    const chunkStart = offset;
+    const endExclusive = Math.min(chunkStart + chunkSize, total);
     let attempt = 0;
-    let accepted = false;
+    let chunkAccepted = false;
 
-    while (!accepted && !completedResponse) {
+    while (!chunkAccepted && !completedResponse) {
+      const chunk = videoBlob.slice(offset, endExclusive);
+      if (!chunk.size) throw new Error("YouTube upload made no progress; the next chunk is empty.");
       try {
         const response = await fetchImpl(uploadUrl, {
           method: "PUT",
@@ -79,7 +81,7 @@ export async function uploadResumableVideo({
         if (response.status === 200 || response.status === 201) {
           completedResponse = response;
           offset = total;
-          accepted = true;
+          chunkAccepted = true;
           onProgress(total, total);
           break;
         }
@@ -94,7 +96,7 @@ export async function uploadResumableVideo({
             throw error;
           }
           offset = nextOffset;
-          accepted = true;
+          chunkAccepted = true;
           onProgress(offset, total);
           break;
         }
@@ -104,10 +106,15 @@ export async function uploadResumableVideo({
         if (!retryable || attempt >= maxRetries) throw error;
         attempt += 1;
         await wait(Math.min(1000 * (2 ** (attempt - 1)), 8000));
-        offset = await querySession();
-        if (offset > total) throw new Error("YouTube reported more uploaded bytes than the file contains.");
+        const serverOffset = await querySession();
+        if (serverOffset > total || serverOffset < offset) {
+          throw new Error("YouTube returned an invalid upload offset while recovering the session.");
+        }
+        offset = serverOffset;
         onProgress(offset, total);
-        accepted = offset >= endExclusive;
+        // If the server accepted part or all of the chunk before the connection
+        // failed, rebuild the next body from the acknowledged byte offset.
+        if (offset > chunkStart) chunkAccepted = true;
       }
     }
   }

@@ -22,3 +22,23 @@ test("editing controls retain manual/automatic filters and subtitle languages", 
 test("Android export exposes the current native transition limitation honestly", () => {
   assert.match(main, /Android native currently uses clean cuts/);
 });
+
+test("Android CI runs for every web build input on pull requests", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/build-android.yml", import.meta.url), "utf8");
+  const pullRequestBlock = workflow.split("  pull_request:\n")[1]?.split("  push:\n")[0] || "";
+  for (const requiredPath of [
+    '"src/**"',
+    '"android-native/**"',
+    '"scripts/**"',
+    '"tests/**"',
+    '"public/**"',
+    '"index.html"',
+    '"package.json"',
+    '"package-lock.json"',
+    '"vite.config.js"',
+    '"capacitor.config.json"',
+    '".github/workflows/build-android.yml"'
+  ]) {
+    assert.ok(pullRequestBlock.includes(requiredPath), `Android pull request workflow is missing path filter ${requiredPath}`);
+  }
+});

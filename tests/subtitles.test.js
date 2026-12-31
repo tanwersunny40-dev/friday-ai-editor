@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeChunks, toSRT } from "../src/subtitles.js";
+import { normalizeChunks, resolveTranslationRoute, toSRT } from "../src/subtitles.js";
 
 test("normalizeChunks clamps timestamps and rejects malformed ranges", () => {
   const result = normalizeChunks({
@@ -37,4 +37,16 @@ test("toSRT emits standard line breaks and non-overlapping cues", () => {
 test("toSRT handles empty input", () => {
   assert.equal(toSRT([]), "");
   assert.equal(toSRT(null), "");
+});
+
+test("explicit Japanese modes preserve the Japanese route for kanji-only text", () => {
+  assert.deepEqual(resolveTranslationRoute("私の名前", "ja-en"), { source: "ja", target: "en" });
+  assert.deepEqual(resolveTranslationRoute("私の名前", "ja-hi"), { source: "ja", target: "hi" });
+});
+
+test("automatic translation route distinguishes Hindi, English and Japanese", () => {
+  assert.deepEqual(resolveTranslationRoute("こんにちは", "en"), { source: "ja", target: "en" });
+  assert.deepEqual(resolveTranslationRoute("यह हिंदी है", "en"), { source: "hi", target: "en" });
+  assert.deepEqual(resolveTranslationRoute("Hello there", "hi"), { source: "en", target: "hi" });
+  assert.deepEqual(resolveTranslationRoute("Hello there", "en"), { source: "identity", target: "en" });
 });

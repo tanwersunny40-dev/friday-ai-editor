@@ -47,16 +47,28 @@ export function isHindiOnly(text) { return hasHindi(text) && !hasLatin(text); }
 // the Japanese-to-English translation model.
 function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 
-async function translateText(text, target, onProgress) {
+// Resolve translation using the user's explicit Japanese mode as well as
+// script detection. Japanese can be written entirely in kanji, so checking
+// only Hiragana/Katakana incorrectly treated some Japanese lines as English.
+export function resolveTranslationRoute(text, target) {
+  const japaneseMode = target === "ja-en" || target === "ja-hi";
   const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
-  if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  // Mixed Hindi/English dialogue still needs translation; only skip a sentence
-  // when it is entirely written in Hindi.
-  if (requestedTarget === "hi" && isHindiOnly(text)) return text;
+  return {
+    requestedTarget,
+    japanese: japaneseMode || hasJapanese(String(text || "")),
+    skip: (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text) && !japaneseMode) ||
+      (requestedTarget === "hi" && isHindiOnly(text) && !japaneseMode)
+  };
+}
+
+async function translateText(text, target, onProgress) {
+  const route = resolveTranslationRoute(text, target);
+  const requestedTarget = route.requestedTarget;
+  if (route.skip) return text;
 
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.
-  if (hasJapanese(text)) {
+  if (route.japanese) {
     const japaneseToEnglish = await getTranslator("Xenova/opus-mt-ja-en", onProgress);
     const englishResult = await japaneseToEnglish(text, { max_new_tokens: 256 });
     const englishText = Array.isArray(englishResult)

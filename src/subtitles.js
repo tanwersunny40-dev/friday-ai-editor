@@ -190,7 +190,17 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   const asr = await getASR(onProgress);
   checkCancelled();
   onProgress({ stage: "transcribe" });
+  // Give Whisper an explicit language hint when the user selected a single
+  // language. Bilingual mode remains automatic so Hindi/English code-switching
+  // is not forced into one language. Japanese modes need Japanese recognition
+  // before the separate ja->en / ja->hi translation stage.
+  const recognitionLanguage = target === "hi" ? "hindi"
+    : target === "en" ? "english"
+    : target === "ja-en" || target === "ja-hi" ? "japanese"
+    : undefined;
   const result = await asr(audioData, {
+    ...(recognitionLanguage ? { language: recognitionLanguage } : {}),
+    task: "transcribe",
     chunk_length_s: 30,
     stride_length_s: 5,
     return_timestamps: true

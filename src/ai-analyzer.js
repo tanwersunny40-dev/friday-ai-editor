@@ -8,47 +8,21 @@ env.useBrowserCache = true;
 // Multiple visual descriptions per style reduce dependence on one wording.
 // This is still image classification, not full story or motion understanding.
 const LABELS = [
-  // Romantic: include subtle affection as well as obvious couple moments.
   { key: "romantic", text: "anime or live-action romance scene with two characters showing love, affection or a tender intimate moment" },
   { key: "romantic", text: "anime or live-action couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
-  { key: "romantic", text: "anime or live-action romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
-  { key: "romantic", text: "anime or live-action scene with a couple protecting each other, sharing a meaningful gaze or a heartfelt reunion" },
-  { key: "romantic", text: "anime or live-action characters expressing affection through a gentle touch, caring gesture, intimate conversation or joyful reunion" },
-  { key: "romantic", text: "anime or live-action romantic moment focused on a couple, mutual affection, a date, a proposal or a tender embrace" },
-  // Sad: detect visual grief cues, not only visible tears.
+  { key: "romantic", text: "anime or live-action romantic confession, gentle embrace, almost-kiss or heartfelt reunion" },
   { key: "sad", text: "sad emotional anime or live-action moment with tears, crying, grief, heartbreak or visible loneliness" },
   { key: "sad", text: "anime or live-action character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
-  { key: "sad", text: "heartbreaking anime or live-action scene showing loss, despair, emotional pain or a character crying" },
-  { key: "sad", text: "melancholy anime or live-action scene with a lonely character, rain, a farewell, regret or a painful memory" },
-  { key: "sad", text: "anime or live-action character grieving after a loss, sitting alone, hiding tears or looking emotionally broken" },
-  { key: "sad", text: "anime or live-action farewell scene with separation, mourning, regret, hopelessness or a character comforting someone in pain" },
-  // Fight: distinguish active combat poses and impacts from ordinary dramatic close-ups.
+  { key: "sad", text: "melancholy anime or live-action scene with a lonely character, regret or a painful memory" },
   { key: "fight", text: "anime or live-action battle with characters punching, kicking, clashing, attacking or defending" },
   { key: "fight", text: "high energy anime or live-action combat scene with weapons, superpowers, explosions or action movement" },
-  { key: "fight", text: "dynamic anime or live-action fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
-  { key: "fight", text: "anime or live-action action battle with speed lines, energy blasts, sword clashes, martial arts or a visible attack impact" },
-  { key: "fight", text: "anime or live-action characters in active hand to hand combat, exchanging blows, blocking, kicking or grappling" },
-  { key: "fight", text: "anime or live-action battlefield with a clear attack, defensive move, weapon strike, magical projectile or physical collision" },
-  // Comedy: include chibi reactions and slapstick visual gags.
+  { key: "fight", text: "dynamic anime or live-action fight scene showing a physical clash, impact or characters dodging attacks" },
   { key: "comedy", text: "funny anime or live-action moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
   { key: "comedy", text: "anime or live-action comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
-  { key: "comedy", text: "humorous anime or live-action scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
   { key: "comedy", text: "anime or live-action gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
-  { key: "comedy", text: "anime or live-action character making a silly face, being flustered, embarrassed, confused or caught in a funny situation" },
-  { key: "comedy", text: "anime or live-action slapstick scene with a harmless mishap, playful argument, comic surprise or humorous misunderstanding" },
   { key: "other", text: "ordinary anime or live-action dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime or live-action character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
-  { key: "other", text: "calm anime or live-action landscape, background scenery or everyday moment with no clear emotional or action event" },
-  { key: "other", text: "anime or live-action scene with neutral conversation, routine activity or a character posing without a clear emotional action" },
-  { key: "other", text: "anime or live-action scene showing ordinary exposition, a quiet establishing shot or characters talking calmly" },
-  { key: "other", text: "anime or live-action scenery, walking, travel, school or daily life without a clear emotional or action highlight" },
-  // Normal footage prompts broaden the neutral category beyond anime.
-  { key: "other", text: "ordinary live-action video showing people talking, walking, working or everyday activity without a strong emotional event" },
-  { key: "other", text: "live-action scenery, travel, nature, city streets or establishing shots without a clear emotional or action highlight" },
-  { key: "other", text: "live-action video of a calm conversation, routine activity, family gathering or ordinary moment" },
-  { key: "other", text: "neutral live-action scene with people standing, sitting, walking or looking at the camera" },
-  { key: "other", text: "ordinary sports, cooking, education, travel or documentary footage without a clear dramatic highlight" },
-  { key: "other", text: "live-action video showing a general scene, background, location or daily life moment" }
+  { key: "other", text: "calm scenery, daily life or routine activity without a clear emotional or action highlight" }
 ];
 
 let classifierPromise;
@@ -306,14 +280,14 @@ export async function analyzeScenes(file, options = {}) {
     // estimate, not free RAM; therefore the increase is deliberately modest.
     // Each frame evaluates multiple descriptions and is classified serially.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 48 : 56)
-      : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
+      ? (memory <= 2 ? 8 : memory <= 4 ? 32 : 36)
+      : (memory <= 2 ? 10 : memory <= 4 ? 20 : 28);
     // The user's Android target has 8 GB physical RAM, but WebView commonly
     // reports a 4 GB deviceMemory tier. Raise that tier modestly to 40 frames:
     // inference is serial and each decoded frame is released after scoring,
     // so this improves long-video coverage without retaining a large frame batch.
     // Lower-memory phones keep the conservative 10-frame cap.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 36 : memory <= 6 ? 36 : 30;
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 50 : memory <= 6 ? 45 : 40;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -562,7 +536,7 @@ export async function analyzeScenes(file, options = {}) {
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using multiple descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–56 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 48 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images from anime and live-action video: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using three balanced descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 8–36 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 32 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images from anime and live-action video: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

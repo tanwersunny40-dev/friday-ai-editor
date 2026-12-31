@@ -41,3 +41,10 @@ test("respects YouTube metadata field limits", () => {
   assert.ok(result.tags.split(", ").every(tag => tag.length <= 30));
   assert.ok(result.tags.length <= 500);
 });
+
+
+test("supports normal video metadata without labelling it as anime", () => {
+  const result = buildYoutubeMetadata({ sourceName: "Family_Event.mp4", style: "normal", analysis: null });
+  assert.match(result.title, /Normal Video Highlights/);
+  assert.doesNotMatch(result.title, /Anime/);
+});

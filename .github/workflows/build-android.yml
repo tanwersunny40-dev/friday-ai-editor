@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -79,7 +79,7 @@ jobs:
         run: git archive --format=zip --output Friday-AI-Editor-Full-Project.zip HEAD
 
       - name: Upload complete source project
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: friday-ai-editor-full-project
           path: Friday-AI-Editor-Full-Project.zip

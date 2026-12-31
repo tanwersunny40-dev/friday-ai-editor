@@ -1,4 +1,5 @@
 import { pipeline, env } from "@huggingface/transformers";
+import { validateJpegBase64 } from "./frame-utils.js";
 
 // Cache downloaded model files for later runs.
 env.allowLocalModels = false;
@@ -215,9 +216,14 @@ function measureVisualStats(pixels, width, height) {
   return { brightness: Number(mean.toFixed(4)), saturation: Number((count ? saturation / count : 0.3).toFixed(4)), contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)), warmth: Number((count ? warmth / count : 0).toFixed(4)) };
 }
 async function captureNativeFrame(base64) {
+  const validBase64 = validateJpegBase64(base64);
   const image = new Image();
-  image.src = "data:image/jpeg;base64," + base64;
-  await image.decode();
+  image.src = "data:image/jpeg;base64," + validBase64;
+  try {
+    await image.decode();
+  } catch (error) {
+    throw new Error("Android returned JPEG data that the WebView could not decode: " + (error?.message || error));
+  }
   const scale = Math.min(1, 320 / image.naturalWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -232,7 +238,7 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+  return { image: "data:image/jpeg;base64," + validBase64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
 }
 
 export async function analyzeScenes(file, options = {}) {

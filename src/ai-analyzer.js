@@ -238,7 +238,7 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+  return { image: "data:image/jpeg;base64," + validBase64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
 }
 
 export async function analyzeScenes(file, options = {}) {

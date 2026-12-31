@@ -10,7 +10,11 @@ on:
       - "android-native/**"
       - "scripts/**"
       - "tests/**"
+      - "public/**"
+      - "index.html"
       - "package.json"
+      - "package-lock.json"
+      - "vite.config.js"
       - "capacitor.config.json"
       - ".github/workflows/build-android.yml"
   push:

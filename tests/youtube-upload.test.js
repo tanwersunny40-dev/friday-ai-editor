@@ -9,7 +9,7 @@ test("parses resumable upload Range headers safely", () => {
   assert.equal(getUploadedByteCount("invalid"), 0);
 });
 
-test("uploads in 256 KB aligned chunks and reports progress", async () => {
+test("uploads in aligned chunks and reports progress", async () => {
   const size = 512 * 1024;
   const blob = new Blob([new Uint8Array(size)]);
   const requests = [];
@@ -20,7 +20,7 @@ test("uploads in 256 KB aligned chunks and reports progress", async () => {
     if (range === "bytes 0-262143/524288") {
       return new Response(null, { status: 308, headers: { Range: "bytes=0-262143" } });
     }
-    return new Response(JSON.stringify({ id: "video-123" }), { status: 201, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ id: "video-123" }), { status: 201 });
   };
   const result = await uploadResumableVideo({
     uploadUrl: "https://upload.example/session",
@@ -32,6 +32,47 @@ test("uploads in 256 KB aligned chunks and reports progress", async () => {
   assert.equal(result.id, "video-123");
   assert.equal(requests.length, 2);
   assert.deepEqual(progress.at(-1), [size, size]);
+});
+
+test("retries transient failures by checking the server upload offset", async () => {
+  const blob = new Blob([new Uint8Array(256 * 1024)]);
+  let chunkCalls = 0;
+  let sessionQueries = 0;
+  const fetchImpl = async (_url, options) => {
+    if (options.headers["Content-Range"] === "bytes */262144") {
+      sessionQueries += 1;
+      return new Response(null, { status: 308, headers: { Range: "bytes=0-131071" } });
+    }
+    chunkCalls += 1;
+    if (chunkCalls === 1) return new Response("temporary", { status: 503 });
+    return new Response(JSON.stringify({ id: "video-retry" }), { status: 201 });
+  };
+  const result = await uploadResumableVideo({
+    uploadUrl: "https://upload.example/session",
+    videoBlob: blob,
+    fetchImpl,
+    chunkSize: 256 * 1024,
+    maxRetries: 1
+  });
+  assert.equal(result.id, "video-retry");
+  assert.equal(sessionQueries, 1);
+  assert.equal(chunkCalls, 2);
+});
+
+test("does not retry permanent client errors", async () => {
+  const blob = new Blob([new Uint8Array(256 * 1024)]);
+  let calls = 0;
+  await assert.rejects(
+    uploadResumableVideo({
+      uploadUrl: "https://upload.example/session",
+      videoBlob: blob,
+      chunkSize: 256 * 1024,
+      maxRetries: 3,
+      fetchImpl: async () => { calls += 1; return new Response("bad request", { status: 400 }); }
+    }),
+    /400/
+  );
+  assert.equal(calls, 1);
 });
 
 test("rejects invalid chunk sizes before network requests", async () => {

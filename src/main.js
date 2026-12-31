@@ -6,7 +6,6 @@ import { analyzeScenes } from "./ai-analyzer.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 import { createSubtitles, toSRT } from "./subtitles.js";
 import { chooseStyleClips } from "./clip-selector.js";
-import { mountYoutubeCreator } from "./youtube-creator.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
@@ -17,8 +16,6 @@ const state = {
   videoUrl: null,
   nativeVideoUri: null,
   nativeMetadata: null,
-  nativeOutputUri: null,
-  nativeOutputFileName: null,
   nativeMusicUri: null,
   music: null,
   musicUrl: null,
@@ -268,8 +265,6 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     if (state.outputUrl) URL.revokeObjectURL(state.outputUrl);
     state.outputUrl = null;
     state.nativeVideoUri = picked.uri;
-    state.nativeOutputUri = null;
-    state.nativeOutputFileName = null;
     state.nativeMetadata = {
       duration: picked.durationMs / 1000,
       name: picked.name,
@@ -379,8 +374,6 @@ $("videoInput").addEventListener("change", (event) => {
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
-  state.nativeOutputUri = null;
-  state.nativeOutputFileName = null;
   if (state.nativeMusicUri) {
     state.nativeMusicUri = null;
     $("musicInfo").textContent = "Optional music: select a file if desired.";
@@ -1229,8 +1222,6 @@ async function exportVideo() {
         $("cancelExportBtn").disabled = false;
       }
       setProgress(100);
-      state.nativeOutputUri = saved.uri || null;
-      state.nativeOutputFileName = saved.fileName || "Friday edited video.mp4";
       const nativeWarning = saved.warning ? " " + saved.warning : "";
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone." +
@@ -1541,68 +1532,6 @@ window.addEventListener("beforeunload", () => {
 });
 
 setStatus("Friday is ready. Select a video to begin.");
-
-let youtubeOutputCacheUrl = "";
-let youtubeOutputCacheBlob = null;
-mountYoutubeCreator({
-  nativeUpload: Capacitor.isNativePlatform() ? {
-    shareVideo: async (payload) => NativeEditor.shareVideoToYouTube(payload),
-    saveThumbnail: async (payload) => NativeEditor.saveYoutubeThumbnail(payload),
-    getThumbnailSource: async () => {
-      const outputUri = state.nativeOutputUri;
-      if (!outputUri) throw new Error("Friday's finished Android video is not ready.");
-      const frame = await NativeEditor.extractFrame({ uri: outputUri, time: Math.max(0.1, (state.nativeMetadata?.duration || 1) * 0.35), maxWidth: 1920 });
-      if (!frame?.base64) throw new Error("Android could not extract a thumbnail from the finished video.");
-      return frame;
-    },
-    getOutputUri: () => state.nativeOutputUri,
-    getOutputName: () => state.nativeOutputFileName,
-    getThumbnailSource: async () => {
-      const uri = state.nativeOutputUri;
-      if (!uri) throw new Error("Export the edited video before creating its thumbnail.");
-      const frame = await NativeEditor.extractFrame({ uri, time: 1, maxWidth: 1280 });
-      if (!frame?.base64) throw new Error("Android could not extract a frame from the finished video.");
-      return frame;
-    }
-  } : null,
-  getOutputBlob: async () => {
-    if (!state.outputUrl) return null;
-    // Keep one Blob instance per export URL so the thumbnail and upload are
-    // guaranteed to refer to the same rendered MP4.
-    if (youtubeOutputCacheUrl !== state.outputUrl || !youtubeOutputCacheBlob) {
-      const response = await fetch(state.outputUrl);
-      if (!response.ok) throw new Error("Friday could not read the exported MP4.");
-      youtubeOutputCacheBlob = await response.blob();
-      youtubeOutputCacheUrl = state.outputUrl;
-    }
-    return youtubeOutputCacheBlob;
-  },
-  getThumbnailSource: async () => {
-    if (state.nativeVideoUri) {
-      const frameTime = Math.max(0, Math.min(
-        (state.nativeMetadata?.duration || 1) * 0.35,
-        Math.max(0, (state.nativeMetadata?.duration || 1) - 0.5)
-      ));
-      const thumbnailUri = state.nativeOutputUri || state.nativeVideoUri;
-      if (!thumbnailUri) throw new Error("Export the edited video before creating its YouTube thumbnail.");
-      const frame = await NativeEditor.extractFrame({
-        uri: thumbnailUri,
-        time: state.nativeOutputUri ? Math.min(1, frameTime) : frameTime,
-        maxWidth: 1280
-      });
-      if (!frame?.base64) throw new Error("Android did not return a thumbnail frame.");
-      return frame;
-    }
-    const preview = $("preview");
-    if (!state.video || !preview || !preview.videoWidth || !preview.videoHeight) {
-      throw new Error("Select a browser video and wait for its preview to load before creating the thumbnail.");
-    }
-    return preview;
-  },
-  getSourceName: () => state.video?.name || state.nativeMetadata?.name || "Friday Highlights",
-  getStyle: () => state.style,
-  getAnalysis: () => state.analysisResult
-});
 
 
 // Register the Vite-packaged service worker. Root-level sw.js is not copied

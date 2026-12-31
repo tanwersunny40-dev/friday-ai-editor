@@ -129,9 +129,10 @@ export async function uploadResumableVideo({
         }
         offset = serverOffset;
         onProgress(offset, total);
-        // If the server accepted part or all of the chunk before the connection
-        // failed, rebuild the next body from the acknowledged byte offset.
-        if (offset > chunkStart) chunkAccepted = true;
+        // If only part of this chunk was accepted, retry the remainder of
+        // the same chunk up to its original end. Start a new chunk only after
+        // the server has acknowledged the whole current range.
+        if (offset >= endExclusive) chunkAccepted = true;
       }
     }
   }

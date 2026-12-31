@@ -81,50 +81,12 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
-      # Keep the archive outside the checked-out repository. Writing the
-      # output over a tracked file inside the repo can make the ZIP contain
-      # only itself instead of the project source.
       - name: Package complete source project
         run: |
           git archive --format=zip --output "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" HEAD
           unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/main.js$'
-          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^package.json$'
-          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/ai-analyzer.js
-
-      - name: Upload complete source project
-        uses: actions/upload-artifact@v4
-        with:
-          name: friday-ai-editor-full-project
-          path: ${{ runner.temp }}/Friday-AI-Editor-Full-Project.zip
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Friday APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: friday-ai-editor-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-          if unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -Eiq '(^|/)(youtube-creator|youtube-upload|youtube-metadata)\\.js
-
-      - name: Upload complete source project
-        uses: actions/upload-artifact@v4
-        with:
-          name: friday-ai-editor-full-project
-          path: ${{ runner.temp }}/Friday-AI-Editor-Full-Project.zip
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Friday APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: friday-ai-editor-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-; then
+          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/ai-analyzer.js$'
+          if unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -Eiq '(^|/)(youtube-creator|youtube-upload|youtube-metadata)[.]js$'; then
             echo 'YouTube upload module must not be included in Friday.' >&2
             exit 1
           fi

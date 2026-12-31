@@ -9,7 +9,9 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
   const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
-    : [style];
+    : style === "normal"
+      ? [...new Set(allScenes.map((scene) => scene.category).filter((category) => ["romantic", "sad", "fight", "comedy", "other"].includes(category)))]
+      : [style];
   // Prefer the analyzer's final label, but retain a narrowly gated
   // prediction fallback for borderline frames. This prevents a style from
   // failing merely because its top score narrowly missed the global label
@@ -46,7 +48,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
   const availableCategories = categories.filter((category) => matchingByCategory[category].length);
   if (!availableCategories.length) {
     const best = (result.ranking || []).slice(0, 3).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${style === "mixed" ? "romantic, sad, fight or comedy" : style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
+    throw new Error(`No clear ${style === "mixed" ? "romantic, sad, fight or comedy" : style === "normal" ? "usable highlight" : style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
   }
 
   const allMatching = availableCategories.flatMap((category) =>
@@ -166,7 +168,11 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${label} footage. Try another video or a shorter duration.`);
   }
   const missing = categories.filter((category) => !selectedCounts[category]);
-  if (style === "mixed") {
+  if (style === "normal") {
+    outputNotice = total < boundedSourceTargetDuration * 0.85
+      ? `Only about ${Math.floor(total)} seconds of distinct highlight footage were found. Requested: ${Math.floor(boundedSourceTargetDuration)} seconds.`
+      : "Normal video highlight mode uses a mix of detected scene types without restricting the edit to one emotion.";
+  } else if (style === "mixed") {
     const found = categories.filter((category) => selectedCounts[category]).join(", ");
     outputNotice = missing.length
       ? `Mixed edit used: ${found}. No reliable ${missing.join(", ")} moments were detected, so Friday did not invent or add unrelated clips.`

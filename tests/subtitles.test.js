@@ -66,3 +66,20 @@ test("toSRT strips invalid cues and formats long durations", () => {
   ]);
   assert.equal(srt, "1\n01:01:01,250 --> 01:01:02,500\nOne hour\n");
 });
+
+test("explicit Japanese subtitle modes translate kanji-only text", async () => {
+  const { resolveTranslationRoute } = await import("../src/subtitles.js");
+  assert.deepEqual(resolveTranslationRoute("東京", "ja-en"), {
+    requestedTarget: "en", japanese: true, skip: false
+  });
+  assert.deepEqual(resolveTranslationRoute("東京", "ja-hi"), {
+    requestedTarget: "hi", japanese: true, skip: false
+  });
+});
+
+test("automatic English mode leaves ordinary English unchanged", async () => {
+  const { resolveTranslationRoute } = await import("../src/subtitles.js");
+  assert.deepEqual(resolveTranslationRoute("Hello there", "en"), {
+    requestedTarget: "en", japanese: false, skip: true
+  });
+});

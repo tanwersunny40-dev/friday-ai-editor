@@ -1,12 +1,38 @@
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
   // Callers convert the requested output duration into source-time once,
-  // accounting for playback speed. Do not multiply here again: doing so
-  // doubled the footage budget at 2x and halved it at 0.5x.
-  const boundedSourceTargetDuration = Math.max(
-    0,
-    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
-  );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  // accounting for playback speed. Do not multiply here again.
+  const safeVideoDuration = Number(videoDuration);
+  if (!Number.isFinite(safeVideoDuration) || safeVideoDuration <= 0) {
+    throw new Error("Video duration must be a positive finite number.");
+  }
+  const requestedDuration = Number(sourceTargetDuration);
+  const boundedSourceTargetDuration = Number.isFinite(requestedDuration)
+    ? Math.max(0, Math.min(safeVideoDuration, requestedDuration))
+    : 0;
+  const allowedCategories = ["romantic", "sad", "fight", "comedy", "other"];
+  const allScenes = (Array.isArray(result?.scenes) ? result.scenes : [])
+    .filter((scene) => scene && Number.isFinite(Number(scene.time)) &&
+      Number(scene.time) >= 0 && Number(scene.time) <= safeVideoDuration &&
+      allowedCategories.includes(scene.category) &&
+      Number.isFinite(Number(scene.score)))
+    .map((scene) => {
+      const time = Number(scene.time);
+      const rawStart = Number(scene.segmentStart);
+      const rawEnd = Number(scene.segmentEnd);
+      const segmentStart = Number.isFinite(rawStart)
+        ? Math.max(0, Math.min(safeVideoDuration, rawStart)) : time;
+      const segmentEnd = Number.isFinite(rawEnd)
+        ? Math.max(segmentStart, Math.min(safeVideoDuration, rawEnd)) : time;
+      return { ...scene, time, score: Math.max(0, Math.min(1, Number(scene.score))), segmentStart, segmentEnd };
+    })
+    .filter((scene) => scene.segmentEnd > scene.segmentStart)
+    .sort((a, b) => a.time - b.time);
+  if (boundedSourceTargetDuration <= 0) {
+    throw new Error("Requested output duration must be greater than zero.");
+  }
+  if (!["mixed", "normal", ...allowedCategories.filter((category) => category !== "other")].includes(style)) {
+    throw new Error("Unknown editing style. Choose romantic, sad, fight, comedy, mixed or normal.");
+  }
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : style === "normal"
@@ -77,13 +103,13 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
       const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(safeVideoDuration, scene.time + clipLength / 2);
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {
         category,
         visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(segmentStart, Math.min(Math.max(segmentStart, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
+        start: Math.max(segmentStart, Math.min(Math.max(segmentStart, safeVideoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.
         // Strong shot boundaries are penalized so a chosen clip is less likely
@@ -93,7 +119,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
           // Only count genuinely neighboring samples as continuity evidence.
           // The old videoDuration/24 window could span 75 seconds in a 30-minute
           // video and incorrectly reward unrelated scenes far apart in time.
-          const sampleSpacing = videoDuration / Math.max(1, Number(result.framesAnalyzed) || allScenes.length);
+          const sampleSpacing = safeVideoDuration / Math.max(1, Number(result?.framesAnalyzed) || allScenes.length);
           const continuityWindow = Math.max(1, sampleSpacing * 1.6);
           const nearby = matchingByCategory[category].filter((other) =>
             other !== scene && Math.abs(other.time - scene.time) <= continuityWindow
@@ -143,7 +169,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       let candidate = null;
       while (cursor[category] < candidates.length) {
         const next = candidates[cursor[category]++];
-        const length = Math.min(next.duration, boundedSourceTargetDuration - total, videoDuration - next.start);
+        const length = Math.min(next.duration, boundedSourceTargetDuration - total, safeVideoDuration - next.start);
         const end = next.start + length;
         const overlaps = chosen.some((clip) =>
           next.start < clip.start + clip.duration + 0.25 &&

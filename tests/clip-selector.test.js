@@ -84,7 +84,7 @@ test("malformed scenes are ignored and valid scene windows are clamped", () => {
     framesAnalyzed: 20,
     ranking: []
   };
-  const selected = chooseStyleClips(result, 8, 20, "romantic");
+  const selected = chooseStyleClips(result, 12, 20, "romantic");
   assert.ok(selected.clips.length > 0);
   assert.ok(selected.clips.every((clip) => clip.start >= 0 && clip.start + clip.duration <= 20));
 });

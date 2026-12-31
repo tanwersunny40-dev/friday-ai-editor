@@ -68,3 +68,4 @@ export function buildYoutubeMetadata({ sourceName, style, analysis }) {
   }
   return { title, description, tags: safeTags.join(", "), dominantStyle: dominant, styleLabel };
 }
+\n\nexport function parseYoutubeTags(value) {\n  const tags = String(value || "").split(",").map(tag => tag.trim()).filter(Boolean);\n  if (tags.length > 30) throw new Error("YouTube allows up to 30 tags per video.");\n  if (tags.some(tag => tag.length > 30)) throw new Error("Each YouTube tag must be 30 characters or fewer.");\n  if (tags.join(",").length > 500) throw new Error("All YouTube tags combined must be 500 characters or fewer.");\n  return tags;\n}\n

@@ -1,8 +1,8 @@
 import { uploadResumableVideo } from "./youtube-upload.js";
-import { buildYoutubeMetadata } from "./youtube-metadata.js";
+import { buildYoutubeMetadata, parseYoutubeTags } from "./youtube-metadata.js";
 
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
-const REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube";
+// Upload videos and update visibility using the narrower video-management scope.\nconst REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl";
 let accessToken = "";
 let tokenClient = null;
 let thumbnailBlob = null;
@@ -197,7 +197,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
   const clientId = make("input", { id: "fridayYoutubeClientId", type: "text", placeholder: "Google OAuth Web Client ID", autocomplete: "off" });
   const title = make("input", { id: "fridayYoutubeTitle", type: "text", maxlength: "100", placeholder: "YouTube title (max 100 characters)" });
   const description = make("textarea", { id: "fridayYoutubeDescription", rows: "4", maxlength: "5000", placeholder: "Video description (max 5,000 characters)" });
-  const tags = make("input", { id: "fridayYoutubeTags", type: "text", placeholder: "anime, highlights, edit (comma separated)" });
+  const tags = make("input", { id: "fridayYoutubeTags", type: "text", maxlength: "500", placeholder: "anime, highlights, edit (comma separated)" });
   const category = make("select", { id: "fridayYoutubeCategory" });
   [["1","Film & Animation"],["20","Gaming"],["22","People & Blogs"],["23","Comedy"],["24","Entertainment"],["10","Music"]].forEach(([value, label]) => category.append(make("option", { value }, label)));
   const visibility = make("select", { id: "fridayYoutubeVisibility" });

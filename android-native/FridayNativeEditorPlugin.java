@@ -142,19 +142,34 @@ public class FridayNativeEditorPlugin extends Plugin {
         if (normalized.isEmpty()) return "";
         String[] paragraphs = normalized.split("\\n+");
         StringBuilder result = new StringBuilder();
+        final int maxChars = 32;
         for (String paragraph : paragraphs) {
             String[] words = paragraph.trim().split("\\s+");
             StringBuilder line = new StringBuilder();
-            int maxChars = 34;
             for (String word : words) {
                 if (word.isEmpty()) continue;
-                if (line.length() > 0 && line.length() + 1 + word.length() > maxChars) {
-                    if (result.length() > 0) result.append((char) 10);
-                    result.append(line);
-                    line.setLength(0);
+                int offset = 0;
+                while (offset < word.length()) {
+                    int remaining = word.codePointCount(offset, word.length());
+                    int available = maxChars - line.codePointCount(0, line.length()) -
+                        (line.length() > 0 ? 1 : 0);
+                    if (available <= 0) {
+                        if (result.length() > 0) result.append((char) 10);
+                        result.append(line);
+                        line.setLength(0);
+                        available = maxChars;
+                    }
+                    int take = Math.min(remaining, available);
+                    int next = word.offsetByCodePoints(offset, take);
+                    if (line.length() > 0) line.append(' ');
+                    line.append(word, offset, next);
+                    offset = next;
+                    if (offset < word.length()) {
+                        if (result.length() > 0) result.append((char) 10);
+                        result.append(line);
+                        line.setLength(0);
+                    }
                 }
-                if (line.length() > 0) line.append(' ');
-                line.append(word);
             }
             if (line.length() > 0) {
                 if (result.length() > 0) result.append((char) 10);

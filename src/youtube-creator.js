@@ -305,6 +305,9 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       if (!accessToken) throw new Error("Connect your YouTube account first.");
       const videoBlob = uploadedBlob || await getOutputBlob();
       if (!videoBlob) throw new Error("Edited MP4 not found. Export in Friday first. After Android native export, choose the saved MP4 above.");
+      // Keep the exact Blob object while a resumable session is active so a
+      // retry can continue the same file instead of accidentally restarting it.
+      if (!uploadedBlob) uploadedBlob = videoBlob;
       if (uploadedVideoId) throw new Error("This video was already uploaded privately. Use Retry Thumbnail Upload or check YouTube Studio; do not upload it again.");
       if (!thumbnailBlob) throw new Error("Create and review the thumbnail first.");
       const videoTitle = title.value.trim();

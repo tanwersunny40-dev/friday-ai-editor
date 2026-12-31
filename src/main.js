@@ -1548,6 +1548,13 @@ mountYoutubeCreator({
   nativeUpload: Capacitor.isNativePlatform() ? {
     shareVideo: async (payload) => NativeEditor.shareVideoToYouTube(payload),
     saveThumbnail: async (payload) => NativeEditor.saveYoutubeThumbnail(payload),
+    getThumbnailSource: async () => {
+      const outputUri = state.nativeOutputUri;
+      if (!outputUri) throw new Error("Friday's finished Android video is not ready.");
+      const frame = await NativeEditor.extractFrame({ uri: outputUri, time: Math.max(0.1, (state.nativeMetadata?.duration || 1) * 0.35), maxWidth: 1920 });
+      if (!frame?.base64) throw new Error("Android could not extract a thumbnail from the finished video.");
+      return frame;
+    },
     getOutputUri: () => state.nativeOutputUri,
     getOutputName: () => state.nativeOutputFileName
   } : null,

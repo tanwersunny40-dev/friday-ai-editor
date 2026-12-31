@@ -221,7 +221,7 @@ export function validateNativeJpegBase64(payload) {
   if (typeof payload !== "string" || !payload.trim()) {
     throw new Error("Android returned an empty frame. Try selecting the video again.");
   }
-  const value = payload.trim().replace(/^data:image\\/jpeg;base64,/i, "");
+  const value = payload.trim().replace(/^data:image\/jpeg;base64,/i, "");
   if (value.length > 20 * 1024 * 1024) {
     throw new Error("Android returned an unusually large frame. Frame analysis was stopped to protect phone memory.");
   }

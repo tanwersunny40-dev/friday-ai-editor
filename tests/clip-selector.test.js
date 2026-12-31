@@ -71,3 +71,40 @@ test("selected clips never start before their detected sample window", () => {
     assert.ok(clip.start + clip.duration <= 120, "clip ends after its detected sample window");
   }
 });
+
+
+test("malformed scenes are ignored and valid scene windows are clamped", () => {
+  const result = {
+    scenes: [
+      scene(5, "romantic", 0.9, { segmentStart: -20, segmentEnd: 999 }),
+      scene(8, "sad", 0.8, { segmentStart: 8, segmentEnd: 8 }),
+      { time: NaN, category: "romantic", score: 0.99, segmentStart: 0, segmentEnd: 20 },
+      { time: 12, category: "unknown", score: 1, segmentStart: 10, segmentEnd: 14 }
+    ],
+    framesAnalyzed: 20,
+    ranking: []
+  };
+  const selected = chooseStyleClips(result, 8, 20, "romantic");
+  assert.ok(selected.clips.length > 0);
+  assert.ok(selected.clips.every((clip) => clip.start >= 0 && clip.start + clip.duration <= 20));
+});
+
+test("invalid duration and unknown style fail with actionable errors", () => {
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, NaN, "fight"), /Video duration must be a positive finite number/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 30, "thriller"), /Unknown editing style/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 0, 30, "fight"), /Requested output duration must be greater than zero/);
+});
+
+test("non-finite and out-of-range prediction scores cannot recover a scene", () => {
+  const result = {
+    scenes: [scene(10, "other", 0.2, {
+      predictions: [
+        { category: "romantic", score: 9 },
+        { category: "other", score: 0.1 }
+      ]
+    })],
+    framesAnalyzed: 10,
+    ranking: []
+  };
+  assert.throws(() => chooseStyleClips(result, 10, 30, "romantic"), /No clear romantic moments/);
+});

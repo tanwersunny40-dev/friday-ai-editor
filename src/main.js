@@ -75,6 +75,7 @@ app.innerHTML = `
         <option value="fight">Anime Fight</option>
         <option value="comedy">Comedy</option>
         <option value="mixed">Mixed Emotions (Romantic + Sad + Fight + Comedy)</option>
+        <option value="normal">Normal Video Highlights (Any Content)</option>
       </select>
     </section>
 
@@ -267,6 +268,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     state.nativeVideoUri = picked.uri;
     state.nativeMetadata = {
       duration: picked.durationMs / 1000,
+      name: picked.name,
       width: picked.width,
       height: picked.height
     };

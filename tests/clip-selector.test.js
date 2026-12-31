@@ -43,3 +43,16 @@ test("mixed mode only uses detected styles and reports missing categories", () =
 test("invalid or empty scenes fail clearly", () => {
   assert.throws(() => chooseStyleClips({ scenes: [], ranking: [] }, 10, 30, "fight"), /No clear fight moments/);
 });
+
+
+test("normal mode can select general highlights from any detected scene category", () => {
+  const result = {
+    scenes: [scene(5, "other"), scene(15, "fight"), scene(25, "other"), scene(35, "romantic")],
+    framesAnalyzed: 40,
+    ranking: []
+  };
+  const selected = chooseStyleClips(result, 16, 45, "normal");
+  assert.ok(selected.clips.length > 0);
+  assert.ok(selected.clips.every((clip) => ["other", "fight", "romantic"].includes(clip.category)));
+  assert.match(selected.outputNotice, /Normal video highlight mode/);
+});

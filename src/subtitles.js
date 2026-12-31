@@ -50,7 +50,9 @@ function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 async function translateText(text, target, onProgress) {
   const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
   if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  // Do not skip Hindi translation for mixed Hindi/English dialogue.\n  // A Devanagari character anywhere in a sentence is not proof that the\n  // entire sentence is already Hindi.\n  if (requestedTarget === "hi" && isHindiOnly(text)) return text;
+  // Mixed Hindi/English dialogue still needs translation; only skip a sentence
+  // when it is entirely written in Hindi.
+  if (requestedTarget === "hi" && isHindiOnly(text)) return text;
 
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.
@@ -143,9 +145,8 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   } finally {
     try { await audioContext.close(); } catch {}
   }
-  // Whisper expects mono 16 kHz PCM. Downmix every channel instead of
-  // taking only the left channel: dialogue or narration may exist primarily
-  // on the right channel in stereo anime/video sources.
+  // Whisper expects mono 16 kHz PCM. Average all channels, ignore invalid
+  // samples, and normalize quiet dialogue without excessive gain.
   const channelCount = Math.max(1, audioBuffer.numberOfChannels || 1);
   const sourceLength = audioBuffer.length;
   if (!sourceLength || !Number.isFinite(audioBuffer.sampleRate) || audioBuffer.sampleRate <= 0) {
@@ -155,7 +156,19 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   for (let channel = 0; channel < channelCount; channel++) {
     const samples = audioBuffer.getChannelData(channel);
     const gain = 1 / channelCount;
-    for (let i = 0; i < sourceLength; i++) sourceAudio[i] += samples[i] * gain;
+    for (let i = 0; i < sourceLength; i++) {
+      const sample = Number(samples[i]);
+      if (Number.isFinite(sample)) sourceAudio[i] += sample * gain;
+    }
+  }
+  let peak = 0;
+  for (let i = 0; i < sourceLength; i++) peak = Math.max(peak, Math.abs(sourceAudio[i]));
+  if (peak < 0.00001) {
+    throw new Error("The selected highlight audio is silent; Friday cannot create speech subtitles from it.");
+  }
+  const normalizationGain = Math.min(8, 0.95 / peak);
+  if (normalizationGain > 1.05) {
+    for (let i = 0; i < sourceLength; i++) sourceAudio[i] *= normalizationGain;
   }
   // AudioContext decodes at the device's native rate (commonly 44.1 or
   // 48 kHz), so resample explicitly with linear interpolation.
@@ -194,12 +207,16 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       const sourceText = chunks[i].text;
       let hindiText;
       let englishText;
-      if (hasHindi(sourceText)) {
-        hindiText = sourceText;
-        englishText = await translateText(sourceText, "en", onProgress);
-      } else if (hasJapanese(sourceText)) {
+      if (hasJapanese(sourceText)) {
         englishText = await translateText(sourceText, "en", onProgress);
         hindiText = await translateText(englishText, "hi", onProgress);
+      } else if (hasHindi(sourceText)) {
+        // Preserve Hindi-only dialogue, but translate mixed Hindi/English
+        // dialogue so the Hindi line is not left half in English.
+        hindiText = isHindiOnly(sourceText)
+          ? sourceText
+          : await translateText(sourceText, "hi", onProgress);
+        englishText = await translateText(sourceText, "en", onProgress);
       } else {
         englishText = sourceText;
         hindiText = await translateText(sourceText, "hi", onProgress);

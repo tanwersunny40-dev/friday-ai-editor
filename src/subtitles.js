@@ -196,10 +196,8 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
         hindiText = sourceText;
         englishText = await translateText(sourceText, "en", onProgress);
       } else if (hasJapanese(sourceText)) {
-        try {
-          englishText = await translateText(sourceText, "en", onProgress);
-          hindiText = await translateText(englishText, "hi", onProgress);
-        }
+        englishText = await translateText(sourceText, "en", onProgress);
+        hindiText = await translateText(englishText, "hi", onProgress);
       } else {
         englishText = sourceText;
         hindiText = await translateText(sourceText, "hi", onProgress);

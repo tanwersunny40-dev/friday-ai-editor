@@ -1,3 +1,5 @@
+import { uploadResumableVideo } from "./youtube-upload.js";
+
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 const REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube";
 let accessToken = "";
@@ -6,6 +8,8 @@ let thumbnailBlob = null;
 let thumbnailUrl = "";
 let uploadedVideoId = "";
 let uploadedBlob = null;
+let uploadSessionUrl = "";
+let uploadSessionBlob = null;
 
 const byId = (id) => document.getElementById(id);
 const make = (tag, attributes = {}, text = "") => {
@@ -276,26 +280,35 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
         },
         status: { privacyStatus: "private" }
       };
-      const init = await apiRequest("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json; charset=UTF-8",
-          "X-Upload-Content-Type": "video/mp4",
-          "X-Upload-Content-Length": String(videoBlob.size)
-        },
-        body: JSON.stringify(metadata)
+      if (uploadSessionUrl && uploadSessionBlob !== videoBlob) {
+        throw new Error("A previous upload session is still active for a different file. Reload Friday before starting a new upload.");
+      }
+      if (!uploadSessionUrl) {
+        const init = await apiRequest("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": "video/mp4",
+            "X-Upload-Content-Length": String(videoBlob.size)
+          },
+          body: JSON.stringify(metadata)
+        });
+        uploadSessionUrl = init.headers.get("Location") || "";
+        uploadSessionBlob = videoBlob;
+        if (!uploadSessionUrl) throw new Error("YouTube did not return a resumable upload URL.");
+      }
+      const result = await uploadResumableVideo({
+        uploadUrl: uploadSessionUrl,
+        videoBlob,
+        onProgress: (sent, total) => {
+          const percent = Math.floor((sent / total) * 100);
+          setStatus("Uploading as PRIVATE: " + percent + "% (" + Math.ceil(sent / 1024 / 1024) + " / " + Math.ceil(total / 1024 / 1024) + " MB). Keep Friday open.");
+        }
       });
-      const uploadUrl = init.headers.get("Location");
-      if (!uploadUrl) throw new Error("YouTube did not return a resumable upload URL.");
-      const resultResponse = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": "video/mp4" },
-        body: videoBlob
-      });
-      if (!resultResponse.ok) throw new Error("Video upload failed (" + resultResponse.status + "): " + (await resultResponse.text()).slice(0, 500));
-      const result = await resultResponse.json();
       if (!result.id) throw new Error("YouTube upload response did not contain a video ID.");
       uploadedVideoId = result.id;
+      uploadSessionUrl = "";
+      uploadSessionBlob = null;
       upload.disabled = true;
       publish.disabled = false;
       retryThumbnail.disabled = false;

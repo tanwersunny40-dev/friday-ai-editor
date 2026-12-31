@@ -45,21 +45,31 @@ function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
 // the Japanese-to-English translation model.
 function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 
+export function resolveTranslationRoute(text, target) {
+  // Explicit Japanese modes must stay Japanese even when the transcript
+  // contains kanji only (without hiragana or katakana).
+  if (target === "ja-en") return { source: "ja", target: "en" };
+  if (target === "ja-hi") return { source: "ja", target: "hi" };
+  if (hasJapanese(text)) return { source: "ja", target: target === "hi" ? "hi" : "en" };
+  if (target === "en" && !hasHindi(text)) return { source: "identity", target: "en" };
+  if (target === "hi" && hasHindi(text)) return { source: "identity", target: "hi" };
+  return { source: hasHindi(text) ? "hi" : "en", target };
+}
+
 async function translateText(text, target, onProgress) {
-  const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
-  if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  if (requestedTarget === "hi" && hasHindi(text)) return text;
+  const route = resolveTranslationRoute(text, target);
+  if (route.source === "identity") return text;
 
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.
-  if (hasJapanese(text)) {
+  if (route.source === "ja") {
     const japaneseToEnglish = await getTranslator("Xenova/opus-mt-ja-en", onProgress);
     const englishResult = await japaneseToEnglish(text, { max_new_tokens: 256 });
     const englishText = Array.isArray(englishResult)
       ? englishResult[0]?.translation_text
       : englishResult?.translation_text;
     if (!englishText) throw new Error("Japanese-to-English model returned no translated text.");
-    if (requestedTarget === "en") return englishText;
+    if (route.target === "en") return englishText;
     const englishToHindi = await getTranslator("Xenova/opus-mt-en-hi", onProgress);
     const hindiResult = await englishToHindi(englishText, { max_new_tokens: 256 });
     const hindiText = Array.isArray(hindiResult)
@@ -69,7 +79,7 @@ async function translateText(text, target, onProgress) {
     return hindiText;
   }
 
-  const model = requestedTarget === "en"
+  const model = route.target === "en"
     ? "Xenova/opus-mt-hi-en"
     : "Xenova/opus-mt-en-hi";
   const translator = await getTranslator(model, onProgress);

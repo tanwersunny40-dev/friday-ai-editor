@@ -1,4 +1,5 @@
 import { pipeline, env } from "@huggingface/transformers";
+import { validateJpegBase64, getAdaptiveFrameCount } from "./frame-utils.js";
 
 // Cache downloaded model files for later runs.
 env.allowLocalModels = false;
@@ -215,9 +216,14 @@ function measureVisualStats(pixels, width, height) {
   return { brightness: Number(mean.toFixed(4)), saturation: Number((count ? saturation / count : 0.3).toFixed(4)), contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)), warmth: Number((count ? warmth / count : 0).toFixed(4)) };
 }
 async function captureNativeFrame(base64) {
+  const validBase64 = validateJpegBase64(base64);
   const image = new Image();
-  image.src = "data:image/jpeg;base64," + base64;
-  await image.decode();
+  image.src = "data:image/jpeg;base64," + validBase64;
+  try {
+    await image.decode();
+  } catch (error) {
+    throw new Error("Android returned JPEG data that the WebView could not decode: " + (error?.message || error));
+  }
   const scale = Math.min(1, 320 / image.naturalWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -232,7 +238,7 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+  return { image: "data:image/jpeg;base64," + validBase64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
 }
 
 export async function analyzeScenes(file, options = {}) {
@@ -297,16 +303,9 @@ export async function analyzeScenes(file, options = {}) {
     // devices with a reported 4 GB+ memory tier. deviceMemory is a browser
     // estimate, not free RAM; therefore the increase is deliberately modest.
     // Each frame evaluates multiple descriptions and is classified serially.
-    const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 48 : 56)
-      : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
-    // The user's Android target has 8 GB physical RAM, but WebView commonly
-    // reports a 4 GB deviceMemory tier. Raise that tier modestly to 40 frames:
-    // inference is serial and each decoded frame is released after scoring,
-    // so this improves long-video coverage without retaining a large frame batch.
-    // Lower-memory phones keep the conservative 10-frame cap.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 36 : memory <= 6 ? 36 : 30;
-    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
+    // Sample more densely on Android phones with a reported 4 GB+ tier.
+    // The count remains capped because CLIP inference runs serially in WebView.
+    const frameCount = getAdaptiveFrameCount(videoDuration, isAndroid, memory);
     const results = [];
     let previousSample = null;
 

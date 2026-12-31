@@ -347,8 +347,8 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
           fileName: "Friday-YouTube-Thumbnail.jpg"
         });
         setStatus("Thumbnail saved. Opening YouTube with the edited video...");
-        const tagsText = parseYoutubeTags(tags.value).map(tag => "#" + tag.replace(/\\s+/g, "")).join(" ");
-        const shareDescription = [description.value.trim(), tagsText].filter(Boolean).join("\\n\\n");
+        const tagsText = parseYoutubeTags(tags.value).map(tag => "#" + tag.replace(/\s+/g, "")).join(" ");
+        const shareDescription = [description.value.trim(), tagsText].filter(Boolean).join("\n\n");
         const opened = await nativeUpload.shareVideo({
           uri: videoUri,
           title: videoTitle,

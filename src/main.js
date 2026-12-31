@@ -50,7 +50,7 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">PRO VIDEO EDITOR 3.8.0</div>
+      <div class="version">PRO VIDEO EDITOR 3.8.1</div>
       <p>Professional AI editing · Scene selection · Color grading · Audio · Subtitles</p>
     </header>
 

@@ -1,10 +1,18 @@
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
+  const safeVideoDuration = Number(videoDuration);
+  const safeSourceTarget = Number(sourceTargetDuration);
+  if (!Number.isFinite(safeVideoDuration) || safeVideoDuration <= 0) {
+    throw new Error("Automatic editing needs a valid source video duration.");
+  }
+  if (!Number.isFinite(safeSourceTarget) || safeSourceTarget <= 0) {
+    throw new Error("Choose a valid output duration before automatic editing.");
+  }
   // Callers convert the requested output duration into source-time once,
   // accounting for playback speed. Do not multiply here again: doing so
   // doubled the footage budget at 2x and halved it at 0.5x.
   const boundedSourceTargetDuration = Math.max(
     0,
-    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
+    Math.min(safeVideoDuration, safeSourceTarget)
   );
   const validCategories = new Set(["romantic", "sad", "fight", "comedy"]);
   if (style !== "mixed" && !validCategories.has(style)) {
@@ -107,14 +115,14 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     category,
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const segmentStart = Number.isFinite(scene.segmentStart) ? Math.max(0, Math.min(safeVideoDuration, scene.segmentStart)) : Math.max(0, scene.time - clipLength / 2);
+      const segmentEnd = Number.isFinite(scene.segmentEnd) ? Math.max(0, Math.min(safeVideoDuration, scene.segmentEnd)) : Math.min(safeVideoDuration, scene.time + clipLength / 2);
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {
         category,
         visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
+        start: Math.max(0, Math.min(Math.max(0, safeVideoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.
         // Strong shot boundaries are penalized so a chosen clip is less likely
@@ -174,7 +182,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       let candidate = null;
       while (cursor[category] < candidates.length) {
         const next = candidates[cursor[category]++];
-        const length = Math.min(next.duration, boundedSourceTargetDuration - total, videoDuration - next.start);
+        const length = Math.min(next.duration, boundedSourceTargetDuration - total, safeVideoDuration - next.start);
         const end = next.start + length;
         const overlaps = chosen.some((clip) =>
           next.start < clip.start + clip.duration + 0.25 &&

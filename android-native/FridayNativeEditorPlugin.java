@@ -138,7 +138,7 @@ public class FridayNativeEditorPlugin extends Plugin {
     // at word boundaries so it does not run beyond the rendered frame.
     private String formatSubtitleForScreen(String raw) {
         if (raw == null) return "";
-        String normalized = raw.replace("\\r", "").trim();
+        String normalized = raw.replace("\r", "").trim();
         if (normalized.isEmpty()) return "";
         String[] paragraphs = normalized.split("\\n+");
         StringBuilder result = new StringBuilder();
@@ -149,7 +149,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             for (String word : words) {
                 if (word.isEmpty()) continue;
                 if (line.length() > 0 && line.length() + 1 + word.length() > maxChars) {
-                    if (result.length() > 0) result.append('\\n');
+                    if (result.length() > 0) result.append((char) 10);
                     result.append(line);
                     line.setLength(0);
                 }
@@ -157,7 +157,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 line.append(word);
             }
             if (line.length() > 0) {
-                if (result.length() > 0) result.append('\\n');
+                if (result.length() > 0) result.append((char) 10);
                 result.append(line);
             }
         }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeCategoryScores } from "../src/scene-scoring.js";
+import { normalizeCategoryScores, getAnalysisFrameBudget } from "../src/scene-scoring.js";
 
 test("normalizes categories with different prompt counts", () => {
   const scores = new Map([["romantic", 0.18], ["other", 0.36]]);
@@ -10,7 +10,34 @@ test("normalizes categories with different prompt counts", () => {
   assert.equal(balanced.get("other"), 0.18);
 });
 
-test("handles missing prompt counts without producing invalid numbers", () => {
-  const balanced = normalizeCategoryScores(new Map([["fight", 0.2]]), new Map());
+test("handles missing prompt counts and non-finite scores safely", () => {
+  const balanced = normalizeCategoryScores(
+    new Map([["fight", 0.2], ["sad", Number.NaN]]),
+    new Map([["sad", 3]])
+  );
   assert.equal(balanced.get("fight"), 0);
+  assert.equal(balanced.get("sad"), 0);
+});
+
+test("Android 8 GB-class WebView tier receives the intended 40-frame long-video budget", () => {
+  const budget = getAnalysisFrameBudget(30 * 60, 4, true);
+  assert.equal(budget.frameLimit, 40);
+  assert.equal(budget.frameCount, 40);
+  assert.equal(budget.targetInterval, 45);
+});
+
+test("low-memory Android devices retain a conservative frame cap", () => {
+  const budget = getAnalysisFrameBudget(30 * 60, 2, true);
+  assert.equal(budget.frameLimit, 8);
+  assert.equal(budget.frameCount, 8);
+});
+
+test("short videos still receive at least eight analysis samples", () => {
+  const budget = getAnalysisFrameBudget(60, 4, true);
+  assert.equal(budget.frameCount, 8);
+});
+
+test("invalid video durations are rejected before model work starts", () => {
+  assert.throws(() => getAnalysisFrameBudget(0, 4, true), /positive finite number/);
+  assert.throws(() => getAnalysisFrameBudget(Number.NaN, 4, true), /positive finite number/);
 });

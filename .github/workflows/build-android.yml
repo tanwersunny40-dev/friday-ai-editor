@@ -45,7 +45,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Set up Java
@@ -61,7 +61,18 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Dependency installation failed; retrying ($attempt/3)..."
+              sleep 15
+            fi
+          done
+          echo "Dependency installation failed after three attempts." >&2
+          exit 1
 
       - name: Report dependency audit findings
         run: npm audit --json

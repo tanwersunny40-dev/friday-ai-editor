@@ -2,18 +2,18 @@ export const YOUTUBE_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
 
 export function getUploadedByteCount(rangeHeader) {
   if (!rangeHeader) return 0;
-  const match = /^bytes=0-(\\d+)$/i.exec(String(rangeHeader).trim());
+  const match = /^bytes=0-(\d+)$/i.exec(String(rangeHeader).trim());
   return match ? Number(match[1]) + 1 : 0;
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function readFailure(response) {
   let detail = "";
   try { detail = (await response.text()).slice(0, 500); } catch {}
-  return new Error("YouTube chunk upload failed (" + response.status + ")" + (detail ? ": " + detail : ""));
+  const error = new Error("YouTube chunk upload failed (" + response.status + ")" + (detail ? ": " + detail : ""));
+  error.retryable = response.status >= 500 || response.status === 429;
+  return error;
 }
 
 export async function uploadResumableVideo({
@@ -29,6 +29,9 @@ export async function uploadResumableVideo({
   }
   if (!Number.isInteger(chunkSize) || chunkSize < 256 * 1024 || chunkSize % (256 * 1024) !== 0) {
     throw new Error("YouTube upload chunk size must be a multiple of 256 KB.");
+  }
+  if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 8) {
+    throw new Error("Upload retry count must be between 0 and 8.");
   }
 
   const total = videoBlob.size;
@@ -78,23 +81,27 @@ export async function uploadResumableVideo({
         }
         if (response.status === 308) {
           const nextOffset = getUploadedByteCount(response.headers.get("Range"));
-          if (nextOffset <= offset || nextOffset > endExclusive) {
-            throw new Error("YouTube returned an invalid upload range. The upload session may be inconsistent.");
+          if (nextOffset > endExclusive) {
+            throw new Error("YouTube returned an upload range beyond the current chunk.");
+          }
+          if (nextOffset === offset) {
+            const error = new Error("YouTube has not acknowledged this upload chunk yet.");
+            error.retryable = true;
+            throw error;
           }
           offset = nextOffset;
           accepted = true;
           onProgress(offset, total);
           break;
         }
-        if (response.status >= 500 || response.status === 429) {
-          throw await readFailure(response);
-        }
         throw await readFailure(response);
       } catch (error) {
-        if (attempt >= maxRetries) throw error;
+        const retryable = error?.retryable === true || error instanceof TypeError;
+        if (!retryable || attempt >= maxRetries) throw error;
         attempt += 1;
         await wait(Math.min(1000 * (2 ** (attempt - 1)), 8000));
         offset = await querySession();
+        if (offset > total) throw new Error("YouTube reported more uploaded bytes than the file contains.");
         onProgress(offset, total);
         accepted = offset >= endExclusive;
       }
@@ -107,7 +114,6 @@ export async function uploadResumableVideo({
     return result;
   }
 
-  // A final 308 is not success. Confirm completion through the resumable session.
   const finalOffset = await querySession();
   if (completedResponse) {
     const result = await completedResponse.json();

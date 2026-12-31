@@ -55,7 +55,24 @@ export async function uploadResumableVideo({
     return getUploadedByteCount(response.headers.get("Range"));
   };
 
-  offset = await querySession();
+  // Session-status requests can fail independently of chunk requests. Retry
+  // transient network/server failures too, otherwise a recoverable upload is
+  // abandoned before the next byte range can be determined.
+  const querySessionWithRetry = async () => {
+    let attempt = 0;
+    while (true) {
+      try {
+        return await querySession();
+      } catch (error) {
+        const retryable = error?.retryable === true || error instanceof TypeError;
+        if (!retryable || attempt >= maxRetries) throw error;
+        attempt += 1;
+        await wait(Math.min(1000 * (2 ** (attempt - 1)), 8000));
+      }
+    }
+  };
+
+  offset = await querySessionWithRetry();
   if (offset > total) throw new Error("YouTube reported more uploaded bytes than the file contains.");
   onProgress(offset, total);
 
@@ -106,7 +123,7 @@ export async function uploadResumableVideo({
         if (!retryable || attempt >= maxRetries) throw error;
         attempt += 1;
         await wait(Math.min(1000 * (2 ** (attempt - 1)), 8000));
-        const serverOffset = await querySession();
+        const serverOffset = await querySessionWithRetry();
         if (serverOffset > total || serverOffset < offset) {
           throw new Error("YouTube returned an invalid upload offset while recovering the session.");
         }
@@ -125,7 +142,7 @@ export async function uploadResumableVideo({
     return result;
   }
 
-  const finalOffset = await querySession();
+  const finalOffset = await querySessionWithRetry();
   if (completedResponse) {
     const result = await completedResponse.json();
     if (!result.id) throw new Error("YouTube upload response did not contain a video ID.");

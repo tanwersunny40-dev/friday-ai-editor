@@ -620,11 +620,17 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(endMs)
                         .build())
                     .build();
-                int outputWidth = outputHeight == 480 ? 854 : 1280;
-                int outputFrameHeight = outputHeight;
+                // Keep the requested portrait/landscape ratio exact. The
+                // previous 480p portrait path used 480x854 (not 9:16), and
+                // 720p portrait used 720x1280, which also drifted from 9:16.
+                int outputWidth;
+                int outputFrameHeight;
                 if ("9:16".equals(aspect)) {
-                    outputWidth = outputHeight;
+                    outputWidth = outputHeight == 480 ? 480 : 720;
                     outputFrameHeight = outputHeight == 480 ? 854 : 1280;
+                } else {
+                    outputWidth = outputHeight == 480 ? 854 : 1280;
+                    outputFrameHeight = outputHeight;
                 }
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);

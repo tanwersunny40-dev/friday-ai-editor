@@ -95,19 +95,24 @@ test("rejects invalid chunk sizes before network requests", async () => {
 test("resumes a partially accepted chunk from the acknowledged byte offset", async () => {
   const blob = new Blob([new Uint8Array(512 * 1024)]);
   const chunkRanges = [];
+  let serverOffset = 0;
   let firstChunk = true;
   const fetchImpl = async (_url, options) => {
     const range = options.headers["Content-Range"];
     if (range === "bytes */524288") {
-      return new Response(null, { status: 308, headers: { Range: "bytes=0-131071" } });
+      const headers = serverOffset ? { Range: "bytes=0-" + (serverOffset - 1) } : {};
+      return new Response(null, { status: 308, headers });
     }
     chunkRanges.push(range);
     if (firstChunk) {
       firstChunk = false;
+      // Simulate a connection failure after YouTube has stored the first 128 KB.
+      serverOffset = 131072;
       return new Response("temporary", { status: 503 });
     }
     if (range === "bytes 131072-262143/524288") {
       assert.equal(options.body.size, 131072);
+      serverOffset = 262144;
       return new Response(null, { status: 308, headers: { Range: "bytes=0-262143" } });
     }
     return new Response(JSON.stringify({ id: "video-partial-resume" }), { status: 201 });

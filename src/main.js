@@ -132,10 +132,10 @@ app.innerHTML = `
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
         <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
-        <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries (Browser Export)</label>
+        <label><input id="crossfadeTransitions" type="checkbox" checked> Smooth video + audio crossfades (Browser export only; Android native currently uses clean cuts)</label>
         <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
       </div>
-      <p class="hint">Professional finishing is applied during browser export. Android native export keeps its native color and audio pipeline.</p>
+      <p class="hint">Auto/manual color filters and subtitles are supported in Android export. Browser export can blend adjacent clips with short video crossfades; Android native currently uses clean cuts between clips.</p>
     </section>
 
     <section class="panel">
@@ -711,11 +711,11 @@ function updateFilterPreview() {
     none: "",
     cinematic: "saturate(" + (1 - 0.18 * intensity) + ") contrast(" + (1 + 0.18 * intensity) + ")",
     warm: "sepia(" + (0.22 * intensity) + ") saturate(" + (1 + 0.12 * intensity) + ")",
-    cool: "hue-rotate(" + (-10 * intensity) + "deg) saturate(1.05)",
-    vintage: "sepia(" + (0.45 * intensity) + ") saturate(" + (1 - 0.25 * intensity) + ") contrast(0.95)",
-    bw: "grayscale(1)",
-    vivid: "saturate(" + (1 + 0.65 * intensity) + ") contrast(1.08)",
-    dreamy: "saturate(1.1) brightness(" + (1 + 0.04 * intensity) + ") blur(" + (0.35 * intensity) + "px)"
+    cool: "hue-rotate(" + (-10 * intensity) + "deg) saturate(" + (1 + 0.05 * intensity) + ")",
+    vintage: "sepia(" + (0.45 * intensity) + ") saturate(" + (1 - 0.25 * intensity) + ") contrast(" + (1 - 0.05 * intensity) + ")",
+    bw: "grayscale(" + intensity + ")",
+    vivid: "saturate(" + (1 + 0.65 * intensity) + ") contrast(" + (1 + 0.08 * intensity) + ")",
+    dreamy: "saturate(" + (1 + 0.1 * intensity) + ") brightness(" + (1 + 0.04 * intensity) + ") blur(" + (0.35 * intensity) + "px)"
   };
   if (state.filterPreset === "auto") {
     const stats = getPreviewVisualStats($("preview"));

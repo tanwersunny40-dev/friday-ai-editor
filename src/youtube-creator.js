@@ -143,6 +143,9 @@ function makeThumbnail(source, title) {
 
 function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle }) {
   if (byId("fridayYoutubeCreator")) return;
+  // Preload the GIS script before the user taps Connect, reducing popup-blocker
+  // risk from loading an external script inside the click handler.
+  loadGoogleIdentity().catch((error) => console.warn("Google sign-in preload:", error));
   const anchor = byId("download")?.closest(".panel");
   if (!anchor) throw new Error("Friday export panel was not found; YouTube Creator was not mounted.");
 

@@ -17,6 +17,8 @@ const state = {
   videoUrl: null,
   nativeVideoUri: null,
   nativeMetadata: null,
+  nativeOutputUri: null,
+  nativeOutputFileName: null,
   nativeMusicUri: null,
   music: null,
   musicUrl: null,
@@ -266,6 +268,8 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     if (state.outputUrl) URL.revokeObjectURL(state.outputUrl);
     state.outputUrl = null;
     state.nativeVideoUri = picked.uri;
+    state.nativeOutputUri = null;
+    state.nativeOutputFileName = null;
     state.nativeMetadata = {
       duration: picked.durationMs / 1000,
       name: picked.name,
@@ -375,6 +379,8 @@ $("videoInput").addEventListener("change", (event) => {
 
   state.nativeVideoUri = null;
   state.nativeMetadata = null;
+  state.nativeOutputUri = null;
+  state.nativeOutputFileName = null;
   if (state.nativeMusicUri) {
     state.nativeMusicUri = null;
     $("musicInfo").textContent = "Optional music: select a file if desired.";
@@ -1223,6 +1229,8 @@ async function exportVideo() {
         $("cancelExportBtn").disabled = false;
       }
       setProgress(100);
+      state.nativeOutputUri = saved.uri || null;
+      state.nativeOutputFileName = saved.fileName || "Friday edited video.mp4";
       const nativeWarning = saved.warning ? " " + saved.warning : "";
       setStatus((state.outputNotice ? state.outputNotice + " " : "") +
         "Native export complete. Saved in Movies/Friday on your phone." +
@@ -1537,6 +1545,12 @@ setStatus("Friday is ready. Select a video to begin.");
 let youtubeOutputCacheUrl = "";
 let youtubeOutputCacheBlob = null;
 mountYoutubeCreator({
+  nativeUpload: Capacitor.isNativePlatform() ? {
+    shareVideo: async (payload) => NativeEditor.shareVideoToYouTube(payload),
+    saveThumbnail: async (payload) => NativeEditor.saveYoutubeThumbnail(payload),
+    getOutputUri: () => state.nativeOutputUri,
+    getOutputName: () => state.nativeOutputFileName
+  } : null,
   getOutputBlob: async () => {
     if (!state.outputUrl) return null;
     // Keep one Blob instance per export URL so the thumbnail and upload are

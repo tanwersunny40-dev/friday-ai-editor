@@ -208,3 +208,18 @@ progress {
   flex: 0 0 18px;
   accent-color: #9d8cff;
 }
+
+
+/* Friday YouTube Creator */
+#fridayYoutubeCreator .hint { color:#a9adc0; font-size:13px; line-height:1.55; }
+.friday-youtube-field { display:grid; gap:7px; margin:12px 0; }
+.friday-youtube-field label { color:#d4d8e7; font-size:13px; font-weight:700; }
+#fridayYoutubeCreator input:not([type="file"]), #fridayYoutubeCreator textarea, #fridayYoutubeCreator select {
+  width:100%; min-height:44px; padding:12px; border:1px solid #363d52; border-radius:9px;
+  background:#0e1220; color:#fff; font:inherit;
+}
+#fridayYoutubeCreator textarea { resize:vertical; }
+#fridayYoutubeCreator input[type="file"] { display:block; width:100%; margin-top:10px; color:#fff; }
+#fridayYoutubeCreator button { margin-top:10px; }
+#fridayYoutubeCreator #fridayYoutubePublish { background:#315b8d; }
+#fridayYoutubeStatus { color:#cbd2e5; font-size:13px; line-height:1.5; overflow-wrap:anywhere; }

@@ -120,11 +120,13 @@ function makeThumbnail(source, title) {
           context.fillStyle = "#fff";
           context.fillText(text, 640, y, 1120);
         });
-        canvas.toBlob((blob) => {
+        const encode = (quality) => canvas.toBlob((blob) => {
           if (!blob) reject(new Error("Thumbnail image could not be encoded."));
-          else if (blob.size > 2 * 1024 * 1024) reject(new Error("Thumbnail is larger than YouTube's 2 MB limit. Try a shorter title."));
+          else if (blob.size > 2 * 1024 * 1024 && quality > 0.55) encode(quality - 0.1);
+          else if (blob.size > 2 * 1024 * 1024) reject(new Error("Thumbnail is still larger than YouTube's 2 MB limit."));
           else resolve(blob);
-        }, "image/jpeg", 0.86);
+        }, "image/jpeg", quality);
+        encode(0.86);
       } catch (error) {
         reject(error);
       }
@@ -182,12 +184,14 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
   chooseFileLabel.append(chooseFile);
   const connect = make("button", { type: "button", id: "fridayYoutubeConnect" }, "Connect YouTube Account");
   const upload = make("button", { type: "button", id: "fridayYoutubeUpload" }, "I Approve — Upload as PRIVATE");
+  const retryThumbnail = make("button", { type: "button", id: "fridayYoutubeRetryThumbnail" }, "Retry Thumbnail Upload");
+  retryThumbnail.disabled = true;
   upload.disabled = true;
   const publish = make("button", { type: "button", id: "fridayYoutubePublish" }, "I Approve — Set Selected Visibility");
   publish.disabled = true;
   const status = make("p", { id: "fridayYoutubeStatus", role: "status", "aria-live": "polite" },
     "Connect your Google account to prepare YouTube upload. OAuth Client ID is created in Google Cloud Console.");
-  panel.append(suggestion, createThumbnail, thumbnail, downloadThumbnail, chooseFileLabel, connect, upload, publish, status);
+  panel.append(suggestion, createThumbnail, thumbnail, downloadThumbnail, chooseFileLabel, connect, upload, retryThumbnail, publish, status);
   anchor.insertAdjacentElement("afterend", panel);
 
   suggestion.addEventListener("click", () => {
@@ -196,7 +200,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
     const styleLabel = style === "mixed" ? "Highlights" : style.charAt(0).toUpperCase() + style.slice(1) + " Moments";
     title.value = (sourceName + " | " + styleLabel).slice(0, 100);
     description.value = "Watch " + styleLabel.toLowerCase() + " from " + sourceName + ".\n\nEdited with Friday AI.\n\nSubscribe for more videos.";
-    const baseTags = ["Friday AI", "video edit", "highlights", style, "anime", "video editing"];
+    const baseTags = ["Friday AI", "video edit", "highlights", style, "video editing"];
     tags.value = [...new Set(baseTags)].join(", ");
     setStatus("Draft metadata suggested from the source filename and selected edit style. Review and correct it before upload.");
   });
@@ -220,10 +224,10 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
 
   chooseFile.addEventListener("change", () => {
     uploadedBlob = chooseFile.files?.[0] || null;
-    if (uploadedBlob && uploadedBlob.type && !uploadedBlob.type.startsWith("video/")) {
+    if (uploadedBlob && !/\.mp4$/i.test(uploadedBlob.name || "") && uploadedBlob.type !== "video/mp4") {
       uploadedBlob = null;
       chooseFile.value = "";
-      setStatus("Please choose an edited video file.");
+      setStatus("Please choose an edited MP4 file. Friday uploads MP4 exports only.");
       return;
     }
     setStatus(uploadedBlob ? "Final video selected: " + uploadedBlob.name + " (" + Math.ceil(uploadedBlob.size / 1024 / 1024) + " MB)." : "No external final video selected.");
@@ -247,6 +251,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       if (!accessToken) throw new Error("Connect your YouTube account first.");
       const videoBlob = uploadedBlob || await getOutputBlob();
       if (!videoBlob) throw new Error("Edited MP4 not found. Export in Friday first. After Android native export, choose the saved MP4 above.");
+      if (uploadedVideoId) throw new Error("This video was already uploaded privately. Use Retry Thumbnail Upload or check YouTube Studio; do not upload it again.");
       if (!thumbnailBlob) throw new Error("Create and review the thumbnail first.");
       const videoTitle = title.value.trim();
       if (!videoTitle || videoTitle.length > 100) throw new Error("Enter a title between 1 and 100 characters.");
@@ -266,7 +271,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
           tags: videoTags.slice(0, 30),
           categoryId: category.value
         },
-        status: { privacyStatus: "private", selfDeclaredMadeForKids: false }
+        status: { privacyStatus: "private" }
       };
       const init = await apiRequest("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
         method: "POST",
@@ -288,17 +293,41 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
       const result = await resultResponse.json();
       if (!result.id) throw new Error("YouTube upload response did not contain a video ID.");
       uploadedVideoId = result.id;
-
-      await apiRequest("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(uploadedVideoId), {
-        method: "POST",
-        headers: { "Content-Type": "image/jpeg" },
-        body: thumbnailBlob
-      });
-      setStatus("Upload complete. The video is PRIVATE. Check it in YouTube Studio; publishing still needs your separate approval.");
+      upload.disabled = true;
       publish.disabled = false;
+      retryThumbnail.disabled = false;
+      setStatus("Video uploaded as PRIVATE. Uploading thumbnail separately...");
+      try {
+        await uploadThumbnail();
+        setStatus("Upload complete. The video is PRIVATE. Check it in YouTube Studio; publishing still needs your separate approval.");
+      } catch (thumbnailError) {
+        setStatus("The video is safely uploaded as PRIVATE, but thumbnail upload failed: " + (thumbnailError?.message || thumbnailError) + ". Retry the thumbnail; do not upload the video again.");
+      }
     } catch (error) {
-      upload.disabled = !accessToken;
+      upload.disabled = !accessToken || Boolean(uploadedVideoId);
+      retryThumbnail.disabled = !accessToken || !uploadedVideoId || !thumbnailBlob;
       setStatus("Upload failed: " + (error?.message || error));
+    }
+  });
+
+  async function uploadThumbnail() {
+    if (!uploadedVideoId || !thumbnailBlob) throw new Error("A private uploaded video and thumbnail are required.");
+    await apiRequest("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(uploadedVideoId), {
+      method: "POST",
+      headers: { "Content-Type": "image/jpeg" },
+      body: thumbnailBlob
+    });
+    retryThumbnail.disabled = true;
+  }
+
+  retryThumbnail.addEventListener("click", async () => {
+    try {
+      retryThumbnail.disabled = true;
+      await uploadThumbnail();
+      setStatus("Thumbnail uploaded successfully. The video remains PRIVATE until you separately approve publishing.");
+    } catch (error) {
+      retryThumbnail.disabled = false;
+      setStatus("Thumbnail upload failed: " + (error?.message || error));
     }
   });
 
@@ -313,7 +342,7 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: uploadedVideoId,
-          status: { privacyStatus: target, selfDeclaredMadeForKids: false }
+          status: { privacyStatus: target }
         })
       });
       setStatus("YouTube visibility changed to " + target.toUpperCase() + ".");

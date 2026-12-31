@@ -40,19 +40,35 @@ async function getTranslator(model, onProgress) {
 }
 
 function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
+function hasLatin(text) { return /[A-Za-z]/.test(text); }
+export function isHindiOnly(text) { return hasHindi(text) && !hasLatin(text); }
 // Hiragana and katakana are reliable Japanese-script signals. The old
 // range also classified Chinese-only text as Japanese and sent it through
 // the Japanese-to-English translation model.
 function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 
-async function translateText(text, target, onProgress) {
+// Resolve translation using the user's explicit Japanese mode as well as
+// script detection. Japanese can be written entirely in kanji, so checking
+// only Hiragana/Katakana incorrectly treated some Japanese lines as English.
+export function resolveTranslationRoute(text, target) {
+  const japaneseMode = target === "ja-en" || target === "ja-hi";
   const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
-  if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  if (requestedTarget === "hi" && hasHindi(text)) return text;
+  return {
+    requestedTarget,
+    japanese: japaneseMode || hasJapanese(String(text || "")),
+    skip: (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text) && !japaneseMode) ||
+      (requestedTarget === "hi" && isHindiOnly(text) && !japaneseMode)
+  };
+}
+
+async function translateText(text, target, onProgress) {
+  const route = resolveTranslationRoute(text, target);
+  const requestedTarget = route.requestedTarget;
+  if (route.skip) return text;
 
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.
-  if (hasJapanese(text)) {
+  if (route.japanese) {
     const japaneseToEnglish = await getTranslator("Xenova/opus-mt-ja-en", onProgress);
     const englishResult = await japaneseToEnglish(text, { max_new_tokens: 256 });
     const englishText = Array.isArray(englishResult)
@@ -115,6 +131,18 @@ export function normalizeChunks(result, duration) {
 }
 
 export async function createSubtitles(wavBytes, duration, target, onProgress = () => {}, shouldCancel = () => false) {
+  const supportedTargets = new Set(["hi", "en", "both", "ja-en", "ja-hi"]);
+  if (!supportedTargets.has(target)) {
+    throw new Error("Unsupported subtitle language. Choose Hindi, English, bilingual, Japanese-to-English, or Japanese-to-Hindi.");
+  }
+  const safeDuration = Number(duration);
+  if (!Number.isFinite(safeDuration) || safeDuration <= 0) {
+    throw new Error("Subtitle generation needs a valid video duration.");
+  }
+  const bytes = wavBytes instanceof Uint8Array ? wavBytes : new Uint8Array(wavBytes || 0);
+  if (bytes.byteLength < 128) {
+    throw new Error("Subtitle audio is empty or too short to decode.");
+  }
   const checkCancelled = () => {
     if (shouldCancel()) throw new Error("Subtitle generation cancelled by user.");
   };
@@ -124,22 +152,35 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   const audioContext = new AudioContextClass();
   let audioBuffer;
   try {
-    const bytes = wavBytes instanceof Uint8Array ? wavBytes : new Uint8Array(wavBytes);
     const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     audioBuffer = await audioContext.decodeAudioData(copy);
   } finally {
     try { await audioContext.close(); } catch {}
   }
-  // Whisper expects mono 16 kHz PCM. Downmix every channel instead of
-  // taking only the left channel: dialogue or narration may exist primarily
-  // on the right channel in stereo anime/video sources.
+  // Whisper expects mono 16 kHz PCM. Average all channels, ignore invalid
+  // samples, and normalize quiet dialogue without excessive gain.
   const channelCount = Math.max(1, audioBuffer.numberOfChannels || 1);
   const sourceLength = audioBuffer.length;
+  if (!sourceLength || !Number.isFinite(audioBuffer.sampleRate) || audioBuffer.sampleRate <= 0) {
+    throw new Error("The selected audio could not be decoded into usable samples.");
+  }
   const sourceAudio = new Float32Array(sourceLength);
   for (let channel = 0; channel < channelCount; channel++) {
     const samples = audioBuffer.getChannelData(channel);
     const gain = 1 / channelCount;
-    for (let i = 0; i < sourceLength; i++) sourceAudio[i] += samples[i] * gain;
+    for (let i = 0; i < sourceLength; i++) {
+      const sample = Number(samples[i]);
+      if (Number.isFinite(sample)) sourceAudio[i] += sample * gain;
+    }
+  }
+  let peak = 0;
+  for (let i = 0; i < sourceLength; i++) peak = Math.max(peak, Math.abs(sourceAudio[i]));
+  if (peak < 0.00001) {
+    throw new Error("The selected highlight audio is silent; Friday cannot create speech subtitles from it.");
+  }
+  const normalizationGain = Math.min(8, 0.95 / peak);
+  if (normalizationGain > 1.05) {
+    for (let i = 0; i < sourceLength; i++) sourceAudio[i] *= normalizationGain;
   }
   // AudioContext decodes at the device's native rate (commonly 44.1 or
   // 48 kHz), so resample explicitly with linear interpolation.
@@ -161,7 +202,17 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   const asr = await getASR(onProgress);
   checkCancelled();
   onProgress({ stage: "transcribe" });
+  // Give Whisper an explicit language hint when the user selected a single
+  // language. Bilingual mode remains automatic so Hindi/English code-switching
+  // is not forced into one language. Japanese modes need Japanese recognition
+  // before the separate ja->en / ja->hi translation stage.
+  const recognitionLanguage = target === "hi" ? "hindi"
+    : target === "en" ? "english"
+    : target === "ja-en" || target === "ja-hi" ? "japanese"
+    : undefined;
   const result = await asr(audioData, {
+    ...(recognitionLanguage ? { language: recognitionLanguage } : {}),
+    task: "transcribe",
     chunk_length_s: 30,
     stride_length_s: 5,
     return_timestamps: true
@@ -178,34 +229,26 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       const sourceText = chunks[i].text;
       let hindiText;
       let englishText;
-      if (hasHindi(sourceText)) {
-        hindiText = sourceText;
-        try { englishText = await translateText(sourceText, "en", onProgress); }
-        catch (error) { console.warn("Hindi-to-English subtitle fallback:", error); englishText = sourceText; }
-      } else if (hasJapanese(sourceText)) {
-        try {
-          englishText = await translateText(sourceText, "en", onProgress);
-          hindiText = await translateText(englishText, "hi", onProgress);
-        } catch (error) {
-          console.warn("Japanese subtitle translation fallback:", error);
-          englishText = englishText || sourceText;
-          hindiText = sourceText;
-        }
+      if (hasJapanese(sourceText)) {
+        englishText = await translateText(sourceText, "en", onProgress);
+        hindiText = await translateText(englishText, "hi", onProgress);
+      } else if (hasHindi(sourceText)) {
+        // Preserve Hindi-only dialogue, but translate mixed Hindi/English
+        // dialogue so the Hindi line is not left half in English.
+        hindiText = isHindiOnly(sourceText)
+          ? sourceText
+          : await translateText(sourceText, "hi", onProgress);
+        englishText = await translateText(sourceText, "en", onProgress);
       } else {
         englishText = sourceText;
-        try { hindiText = await translateText(sourceText, "hi", onProgress); }
-        catch (error) { console.warn("English-to-Hindi subtitle fallback:", error); hindiText = sourceText; }
+        hindiText = await translateText(sourceText, "hi", onProgress);
       }
       text = hindiText + "\n" + englishText;
     } else {
-      try {
-        text = await translateText(chunks[i].text, target, onProgress);
-      } catch (translationError) {
-        // A single unsupported name, noisy line, or failed model request must
-        // not discard every subtitle already recognized in this clip.
-        console.warn("Friday subtitle translation fallback:", translationError);
-        text = chunks[i].text;
-      }
+      // Do not silently label untranslated source text as Hindi or English.
+      // A failed translation is surfaced to the UI so the user can retry or
+      // choose the original language rather than receive misleading captions.
+      text = await translateText(chunks[i].text, target, onProgress);
     }
     checkCancelled();
     translated.push({ ...chunks[i], text });

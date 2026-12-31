@@ -219,8 +219,9 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void extractFrame(PluginCall call) {
         String uriText = call.getString("uri");
         double timeSeconds = call.getDouble("time", 0.0);
-        if (uriText == null || timeSeconds < 0) {
-            call.reject("A valid video URI and frame time are required.");
+        if (uriText == null || uriText.trim().isEmpty() ||
+            !Double.isFinite(timeSeconds) || timeSeconds < 0) {
+            call.reject("A valid video URI and finite, non-negative frame time are required.");
             return;
         }
         worker.execute(() -> {
@@ -250,16 +251,37 @@ public class FridayNativeEditorPlugin extends Plugin {
                     frame = analysisRetriever.getFrameAtTime(previousSyncUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 }
                 if (frame == null) throw new IllegalStateException("Android could not decode a frame near " + timeSeconds + " seconds. This video's codec may not be supported by Android's frame decoder.");
-                int maxWidth = 320;
-                int targetWidth = Math.min(maxWidth, frame.getWidth());
-                int targetHeight = Math.max(1, Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));
-                Bitmap scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
-                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes);
-                if (scaled != frame) scaled.recycle();
-                JSObject out = new JSObject();
-                out.put("base64", android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP));
-                call.resolve(out);
+                int sourceWidth = frame.getWidth();
+                int sourceHeight = frame.getHeight();
+                if (sourceWidth <= 0 || sourceHeight <= 0 ||
+                    sourceWidth > 16384 || sourceHeight > 16384 ||
+                    (long) sourceWidth * (long) sourceHeight > 40000000L) {
+                    throw new IllegalStateException("Android decoded a frame with invalid or excessive dimensions.");
+                }
+                int targetWidth = Math.min(320, sourceWidth);
+                int targetHeight = Math.max(1, Math.round(sourceHeight * (targetWidth / (float) sourceWidth)));
+                Bitmap scaled = null;
+                try {
+                    scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
+                    if (scaled == null || scaled.isRecycled() ||
+                        scaled.getWidth() <= 0 || scaled.getHeight() <= 0) {
+                        throw new IllegalStateException("Android could not create a valid scaled frame.");
+                    }
+                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                    boolean compressed = scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes);
+                    byte[] jpeg = bytes.toByteArray();
+                    if (!compressed || jpeg.length < 4 ||
+                        (jpeg[0] & 0xff) != 0xff || (jpeg[1] & 0xff) != 0xd8 ||
+                        (jpeg[jpeg.length - 2] & 0xff) != 0xff || (jpeg[jpeg.length - 1] & 0xff) != 0xd9 ||
+                        jpeg.length > 15 * 1024 * 1024) {
+                        throw new IllegalStateException("Android failed to encode a complete, valid JPEG frame.");
+                    }
+                    JSObject out = new JSObject();
+                    out.put("base64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP));
+                    call.resolve(out);
+                } finally {
+                    if (scaled != null && scaled != frame && !scaled.isRecycled()) scaled.recycle();
+                }
             } catch (Exception error) {
                 call.reject("Native frame extraction failed: " + error.getMessage(), error);
             } finally {
@@ -620,11 +642,17 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(endMs)
                         .build())
                     .build();
-                int outputWidth = outputHeight == 480 ? 854 : 1280;
-                int outputFrameHeight = outputHeight;
+                // Keep the requested portrait/landscape ratio exact. The
+                // previous 480p portrait path used 480x854 (not 9:16), and
+                // 720p portrait used 720x1280, which also drifted from 9:16.
+                int outputWidth;
+                int outputFrameHeight;
                 if ("9:16".equals(aspect)) {
-                    outputWidth = outputHeight;
+                    outputWidth = outputHeight == 480 ? 480 : 720;
                     outputFrameHeight = outputHeight == 480 ? 854 : 1280;
+                } else {
+                    outputWidth = outputHeight == 480 ? 854 : 1280;
+                    outputFrameHeight = outputHeight;
                 }
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
@@ -811,6 +839,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
+                                validateRenderedOutput(output, sourceHasAudio);
                                 Uri saved = saveToMovies(output, outputHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
@@ -919,6 +948,43 @@ public class FridayNativeEditorPlugin extends Plugin {
             call.reject("Could not prepare/start native Android export: " + error.getMessage(), error);
         }
         });
+    }
+
+    /**
+     * Media3 may report completion while a device-specific muxer has produced
+     * an empty, truncated, or track-incomplete file. Verify the actual MP4
+     * before publishing it to Movies/Friday.
+     */
+    private void validateRenderedOutput(File output, boolean requireAudio) throws Exception {
+        if (output == null || !output.isFile() || output.length() < 1024) {
+            throw new IllegalStateException("Android export completed without a usable MP4 file.");
+        }
+        MediaExtractor extractor = new MediaExtractor();
+        boolean hasVideo = false;
+        boolean hasAudio = false;
+        long longestTrackDurationUs = 0L;
+        try {
+            extractor.setDataSource(output.getAbsolutePath());
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.containsKey(MediaFormat.KEY_MIME)
+                    ? format.getString(MediaFormat.KEY_MIME) : null;
+                if (mime != null && mime.startsWith("video/")) hasVideo = true;
+                if (mime != null && mime.startsWith("audio/")) hasAudio = true;
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    longestTrackDurationUs = Math.max(longestTrackDurationUs,
+                        format.getLong(MediaFormat.KEY_DURATION));
+                }
+            }
+        } finally {
+            try { extractor.release(); } catch (Exception ignored) {}
+        }
+        if (!hasVideo || longestTrackDurationUs <= 0L) {
+            throw new IllegalStateException("Android export produced an MP4 with no readable video track or duration.");
+        }
+        if (requireAudio && !hasAudio) {
+            throw new IllegalStateException("Android export produced an MP4 without the original audio track; the incomplete video was not saved.");
+        }
     }
 
     private File copySourceToCache(Uri source) throws Exception {

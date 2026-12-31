@@ -214,10 +214,52 @@ function measureVisualStats(pixels, width, height) {
   const mean = count ? brightness / count : 0.5;
   return { brightness: Number(mean.toFixed(4)), saturation: Number((count ? saturation / count : 0.3).toFixed(4)), contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)), warmth: Number((count ? warmth / count : 0).toFixed(4)) };
 }
+// Validate the Android bridge payload before allocating an Image/decoder.
+// Native bridge results are untrusted: reject empty, oversized, malformed or
+// non-JPEG data with a useful error instead of passing it to image.decode().
+export function validateNativeJpegBase64(payload) {
+  if (typeof payload !== "string" || !payload.trim()) {
+    throw new Error("Android returned an empty frame. Try selecting the video again.");
+  }
+  const value = payload.trim().replace(/^data:image\/jpeg;base64,/i, "");
+  if (value.length > 20 * 1024 * 1024) {
+    throw new Error("Android returned an unusually large frame. Frame analysis was stopped to protect phone memory.");
+  }
+  if (value.length < 16 || value.length % 4 === 1 ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(value) ||
+      /=/.test(value.slice(0, -2))) {
+    throw new Error("Android returned malformed JPEG frame data. Retry analysis or reopen the video.");
+  }
+  let bytes;
+  try {
+    const binary = atob(value);
+    if (binary.length < 4) throw new Error("too short");
+    bytes = [binary.charCodeAt(0), binary.charCodeAt(1),
+      binary.charCodeAt(binary.length - 2), binary.charCodeAt(binary.length - 1)];
+  } catch {
+    throw new Error("Android returned invalid base64 frame data. Retry analysis.");
+  }
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 ||
+      bytes[2] !== 0xff || bytes[3] !== 0xd9) {
+    throw new Error("Android frame data is not a complete JPEG image. The native frame extractor may have returned truncated data.");
+  }
+  return value;
+}
+
 async function captureNativeFrame(base64) {
+  const validatedBase64 = validateNativeJpegBase64(base64);
   const image = new Image();
-  image.src = "data:image/jpeg;base64," + base64;
-  await image.decode();
+  image.src = "data:image/jpeg;base64," + validatedBase64;
+  try {
+    await image.decode();
+  } catch (error) {
+    throw new Error("Android JPEG passed basic validation but could not be decoded: " + (error?.message || error));
+  }
+  if (!image.naturalWidth || !image.naturalHeight ||
+      image.naturalWidth > 16384 || image.naturalHeight > 16384 ||
+      image.naturalWidth * image.naturalHeight > 40000000) {
+    throw new Error("Android returned invalid or excessively large frame dimensions.");
+  }
   const scale = Math.min(1, 320 / image.naturalWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -232,7 +274,7 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+  return { image: "data:image/jpeg;base64," + validatedBase64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
 }
 
 export async function analyzeScenes(file, options = {}) {

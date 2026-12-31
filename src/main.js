@@ -974,15 +974,36 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       else blendArgs.push("-an");
       blendArgs.push("-c:v", "libx264", "-preset", "superfast", "-crf", String(videoCrf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
       setStatus("Blending clips with cinematic video and audio transitions...");
-      const blendCode = await ffmpeg.exec(blendArgs);
-      if (blendCode === 0) return;
-      setStatus("Cinematic transitions are not supported; using compatible clean cuts...");
+      let blendCode = -1;
+      try {
+        blendCode = await ffmpeg.exec(blendArgs);
+      } catch (error) {
+        // Optional xfade/acrossfade graphs can fail in smaller FFmpeg WASM
+        // builds or exhaust their worker memory. Keep the already-rendered
+        // segments and continue through the clean-cut join paths.
+        state.ffmpegLogs.push("Optional transition render failed: " + (error?.message || error));
+      }
+      if (blendCode === 0) {
+        try {
+          await validateBrowserExport(ffmpeg, outputName, withAudio);
+          return;
+        } catch (error) {
+          state.ffmpegLogs.push("Transition output validation failed: " + (error?.message || error));
+          try { await ffmpeg.deleteFile(outputName); } catch {}
+        }
+      }
+      setStatus("Cinematic transitions are unavailable; joining clips with clean cuts...");
     }
   }
 
   setStatus("Joining finished clips (fast mode)...");
   const joinArgs = ["-y", "-f", "concat", "-safe", "0", "-i", "friday-concat.txt", "-c", "copy", "-movflags", "+faststart", outputName];
-  let joinCode = await ffmpeg.exec(joinArgs);
+  let joinCode = -1;
+  try {
+    joinCode = await ffmpeg.exec(joinArgs);
+  } catch (error) {
+    state.ffmpegLogs.push("Fast concat join failed: " + (error?.message || error));
+  }
 
   // Some Android decoders produce segment timestamps that cannot be stream-copied.
   // Retry by re-encoding the joined stream with consistent output settings.
@@ -996,7 +1017,23 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     if (withAudio) retryArgs.push("-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
     else retryArgs.push("-an");
     retryArgs.push("-movflags", "+faststart", outputName);
-    joinCode = await ffmpeg.exec(retryArgs);
+    try {
+      joinCode = await ffmpeg.exec(retryArgs);
+    } catch (error) {
+      state.ffmpegLogs.push("Re-encoded concat join failed: " + (error?.message || error));
+      joinCode = -1;
+    }
+  }
+
+  if (joinCode === 0) {
+    try {
+      await validateBrowserExport(ffmpeg, outputName, withAudio);
+      return;
+    } catch (error) {
+      state.ffmpegLogs.push("Joined output validation failed: " + (error?.message || error));
+      try { await ffmpeg.deleteFile(outputName); } catch {}
+      joinCode = -1;
+    }
   }
 
   if (joinCode !== 0) {
@@ -1026,7 +1063,23 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     else finalArgs.push("-an");
     finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", String(Math.min(26, videoCrf + 2)),
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
-    joinCode = await ffmpeg.exec(finalArgs);
+    try {
+      joinCode = await ffmpeg.exec(finalArgs);
+    } catch (error) {
+      state.ffmpegLogs.push("Concat-filter join failed: " + (error?.message || error));
+      joinCode = -1;
+    }
+  }
+
+  if (joinCode === 0) {
+    try {
+      await validateBrowserExport(ffmpeg, outputName, withAudio);
+      return;
+    } catch (error) {
+      state.ffmpegLogs.push("Final joined output validation failed: " + (error?.message || error));
+      try { await ffmpeg.deleteFile(outputName); } catch {}
+      joinCode = -1;
+    }
   }
 
   if (joinCode !== 0) {
@@ -1034,6 +1087,33 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
     throw new Error("Could not join rendered clips after three compatibility methods. FFmpeg: " + (details || "No diagnostic log was returned."));
   }
 }
+async function validateBrowserExport(ffmpeg, outputName, requireAudio) {
+  // A zero FFmpeg exit code alone is not enough: a worker can terminate or
+  // leave a truncated MP4 after a memory/SharedArrayBuffer failure.
+  let probeCode;
+  try {
+    probeCode = await ffmpeg.exec([
+      "-v", "error", "-i", outputName,
+      "-map", "0:v:0", "-t", "0.2", "-f", "null", "-"
+    ]);
+  } catch (error) {
+    throw new Error("The export file could not be reopened for validation: " + (error?.message || error));
+  }
+  if (probeCode !== 0) throw new Error("Friday created an MP4 that failed video-stream validation.");
+  if (requireAudio) {
+    let audioCode;
+    try {
+      audioCode = await ffmpeg.exec([
+        "-v", "error", "-i", outputName,
+        "-map", "0:a:0", "-t", "0.2", "-f", "null", "-"
+      ]);
+    } catch (error) {
+      throw new Error("The exported audio track could not be validated: " + (error?.message || error));
+    }
+    if (audioCode !== 0) throw new Error("The exported MP4 is missing a readable audio track; Friday stopped instead of saving a silent video.");
+  }
+}
+
 async function cleanupFfmpegWorkspace(ffmpeg) {
   // FFmpeg's in-memory filesystem survives between exports in the same app
   // session. Remove only Friday-owned temporary names so failed/previous
@@ -1135,7 +1215,7 @@ async function exportVideo() {
             const audioResponse = await fetch(audioUrl);
             if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
             const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
-            const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+            const target = state.subtitleMode;
             state.nativeSubtitleProcessing = true;
             try {
               state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
@@ -1308,7 +1388,7 @@ async function exportVideo() {
       // A 30-minute source may yield a 1-minute edit; processing the full
       // soundtrack wastes CPU, model time and memory on dialogue never used.
       setStatus("Extracting speech only from selected highlight scenes...");
-      const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+      const target = state.subtitleMode;
       const sourceSubtitleChunks = [];
       const expectedChunks = clips.length;
       let foundAudioChunk = false;

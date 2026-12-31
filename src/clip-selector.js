@@ -1,15 +1,56 @@
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
+  const safeVideoDuration = Number(videoDuration);
+  const safeSourceTarget = Number(sourceTargetDuration);
+  if (!Number.isFinite(safeVideoDuration) || safeVideoDuration <= 0) {
+    throw new Error("Automatic editing needs a valid source video duration.");
+  }
+  if (!Number.isFinite(safeSourceTarget) || safeSourceTarget <= 0) {
+    throw new Error("Choose a valid output duration before automatic editing.");
+  }
   // Callers convert the requested output duration into source-time once,
   // accounting for playback speed. Do not multiply here again: doing so
   // doubled the footage budget at 2x and halved it at 0.5x.
   const boundedSourceTargetDuration = Math.max(
     0,
-    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
+    Math.min(safeVideoDuration, safeSourceTarget)
   );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const validCategories = new Set(["romantic", "sad", "fight", "comedy"]);
+  if (style !== "mixed" && !validCategories.has(style)) {
+    throw new Error("Unknown editing style. Choose romantic, sad, fight, comedy or mixed.");
+  }
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : [style];
+  // Treat analyzer output as untrusted: malformed timestamps, scores and
+  // categories must never become clips or poison the candidate sort order.
+  const allScenes = (Array.isArray(result?.scenes) ? result.scenes : [])
+    .filter((scene) => scene && typeof scene === "object")
+    .map((scene) => {
+      const time = Number(scene.time);
+      const score = Number(scene.score);
+      const rawPredictions = Array.isArray(scene.predictions) ? scene.predictions : [];
+      const predictions = rawPredictions
+        .filter((item) => item && typeof item.category === "string")
+        .map((item) => ({ category: item.category, score: Number(item.score) }))
+        .filter((item) => Number.isFinite(item.score) && item.score >= 0 && item.score <= 1);
+      const segmentStart = scene.segmentStart == null ? NaN : Number(scene.segmentStart);
+      const segmentEnd = scene.segmentEnd == null ? NaN : Number(scene.segmentEnd);
+      if (!Number.isFinite(time) || time < 0 || time > videoDuration ||
+          !Number.isFinite(score) || score < 0 || score > 1) return null;
+      if (Number.isFinite(segmentStart) && Number.isFinite(segmentEnd) &&
+          (segmentStart < 0 || segmentEnd <= segmentStart || time < segmentStart - 0.05 ||
+           time > segmentEnd + 0.05)) return null;
+      return {
+        ...scene,
+        time,
+        score,
+        predictions,
+        segmentStart: Number.isFinite(segmentStart) ? segmentStart : undefined,
+        segmentEnd: Number.isFinite(segmentEnd) ? segmentEnd : undefined
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.time - b.time);
   // Prefer the analyzer's final label, but retain a narrowly gated
   // prediction fallback for borderline frames. This prevents a style from
   // failing merely because its top score narrowly missed the global label
@@ -19,7 +60,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     categories.map((category) => [
       category,
       allScenes.filter((scene) => {
-        if (scene.category === category) return true;
+        if (scene.category === category) return scene.score >= 0.14;
         const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
         const requested = predictions.find((item) => item.category === category);
         if (!requested || Number(requested.score) < 0.16) return false;
@@ -74,14 +115,14 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     category,
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const segmentStart = Number.isFinite(scene.segmentStart) ? Math.max(0, Math.min(safeVideoDuration, scene.segmentStart)) : Math.max(0, scene.time - clipLength / 2);
+      const segmentEnd = Number.isFinite(scene.segmentEnd) ? Math.max(0, Math.min(safeVideoDuration, scene.segmentEnd)) : Math.min(safeVideoDuration, scene.time + clipLength / 2);
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {
         category,
         visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
+        start: Math.max(0, Math.min(Math.max(0, safeVideoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.
         // Strong shot boundaries are penalized so a chosen clip is less likely
@@ -141,7 +182,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       let candidate = null;
       while (cursor[category] < candidates.length) {
         const next = candidates[cursor[category]++];
-        const length = Math.min(next.duration, boundedSourceTargetDuration - total, videoDuration - next.start);
+        const length = Math.min(next.duration, boundedSourceTargetDuration - total, safeVideoDuration - next.start);
         const end = next.start + length;
         const overlaps = chosen.some((clip) =>
           next.start < clip.start + clip.duration + 0.25 &&

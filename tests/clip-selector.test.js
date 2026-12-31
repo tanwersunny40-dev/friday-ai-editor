@@ -55,6 +55,8 @@ test("ignores malformed and out-of-range scene timestamps", () => {
   const result = {
     scenes: [
       scene(5, "romantic"),
+      scene(15, "romantic"),
+      scene(25, "romantic"),
       scene(500, "romantic"),
       { time: NaN, category: "romantic", score: 1 },
       { time: 12, category: "unknown", score: 1 }

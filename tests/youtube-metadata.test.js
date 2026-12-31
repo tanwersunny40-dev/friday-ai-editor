@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildYoutubeMetadata } from "../src/youtube-metadata.js";
+
+test("builds title, description and tags from selected style and analysis", () => {
+  const result = buildYoutubeMetadata({
+    sourceName: "Demon_Slayer_Final.mp4",
+    style: "mixed",
+    analysis: { ranking: [
+      { category: "fight", score: 72 },
+      { category: "sad", score: 18 },
+      { category: "romantic", score: 10 }
+    ] }
+  });
+  assert.match(result.title, /Demon Slayer/);
+  assert.match(result.title, /Anime Fight Highlights/);
+  assert.match(result.description, /#AnimeFight/);
+  assert.match(result.description, /fight visual match 72%/);
+  assert.ok(result.tags.split(", ").includes("demon"));
+  assert.ok(result.tags.split(", ").includes("slayer"));
+});
+
+test("uses selected style when analysis is unavailable and avoids generic filenames", () => {
+  const result = buildYoutubeMetadata({
+    sourceName: "Friday-Highlights.mp4",
+    style: "comedy",
+    analysis: null
+  });
+  assert.equal(result.title, "Anime Comedy Highlights | Friday AI");
+  assert.match(result.description, /#AnimeComedy/);
+});
+
+test("respects YouTube metadata field limits", () => {
+  const result = buildYoutubeMetadata({
+    sourceName: "A".repeat(100) + ".mp4",
+    style: "romantic",
+    analysis: { ranking: [{ category: "romantic", score: 99 }] }
+  });
+  assert.ok(result.title.length <= 100);
+  assert.ok(result.description.length <= 5000);
+  assert.ok(result.tags.split(", ").every(tag => tag.length <= 30));
+  assert.ok(result.tags.length <= 500);
+});

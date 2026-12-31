@@ -219,8 +219,8 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void extractFrame(PluginCall call) {
         String uriText = call.getString("uri");
         double timeSeconds = call.getDouble("time", 0.0);
-        if (uriText == null || timeSeconds < 0) {
-            call.reject("A valid video URI and frame time are required.");
+        if (uriText == null || !Double.isFinite(timeSeconds) || timeSeconds < 0) {
+            call.reject("A valid video URI and finite, non-negative frame time are required.");
             return;
         }
         worker.execute(() -> {
@@ -234,22 +234,36 @@ public class FridayNativeEditorPlugin extends Plugin {
                     analysisRetriever.setDataSource(getContext(), Uri.parse(uriText));
                     analysisUri = uriText;
                 }
-                long requestedTimeUs = (long) (timeSeconds * 1_000_000L);
-                // Some Android codecs fail to return an interpolated closest frame
-                // even though a nearby keyframe is decodable. Fall back to sync frame.
-                try {
-                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST);
-                } catch (Exception ignored) {
-                    frame = null;
+                long durationMs = parseLong(analysisRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                if (durationMs <= 0) {
+                    throw new IllegalStateException("Android could not read the selected video's duration for frame analysis.");
+                }
+                long maxTimeUs = Math.max(0L, durationMs * 1000L - 1L);
+                long requestedTimeUs = Math.max(0L, Math.min(maxTimeUs, Math.round(timeSeconds * 1_000_000.0)));
+                // Try the requested frame first, then nearby sync frames in both
+                // directions. Some OEM decoders fail on interpolated frames even
+                // when a neighboring keyframe is readable.
+                long[] attempts = new long[] {
+                    requestedTimeUs,
+                    Math.max(0L, requestedTimeUs - 1_000_000L),
+                    Math.min(maxTimeUs, requestedTimeUs + 1_000_000L),
+                    Math.max(0L, requestedTimeUs - 3_000_000L),
+                    Math.min(maxTimeUs, requestedTimeUs + 3_000_000L)
+                };
+                for (int attempt = 0; attempt < attempts.length && frame == null; attempt++) {
+                    int option = attempt == 0
+                        ? MediaMetadataRetriever.OPTION_CLOSEST
+                        : MediaMetadataRetriever.OPTION_CLOSEST_SYNC;
+                    try {
+                        frame = analysisRetriever.getFrameAtTime(attempts[attempt], option);
+                    } catch (Exception ignored) {
+                        frame = null;
+                    }
                 }
                 if (frame == null) {
-                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    throw new IllegalStateException("Android could not decode a frame near " + timeSeconds +
+                        " seconds after trying nearby keyframes. This video may use an unsupported codec or damaged frames.");
                 }
-                if (frame == null) {
-                    long previousSyncUs = Math.max(0L, requestedTimeUs - 1_000_000L);
-                    frame = analysisRetriever.getFrameAtTime(previousSyncUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                }
-                if (frame == null) throw new IllegalStateException("Android could not decode a frame near " + timeSeconds + " seconds. This video's codec may not be supported by Android's frame decoder.");
                 int maxWidth = Math.max(320, Math.min(1920, call.getInt("maxWidth", 320)));
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
                 int targetHeight = Math.max(1, Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));

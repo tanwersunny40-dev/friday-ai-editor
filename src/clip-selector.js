@@ -1,12 +1,28 @@
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
+  const duration = Number(videoDuration);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("Video duration is invalid. Select the video again and retry.");
+  }
+  const requested = Number(sourceTargetDuration);
+  if (!Number.isFinite(requested) || requested <= 0) {
+    throw new Error("Requested output duration must be greater than zero.");
+  }
+  const allowedStyles = ["romantic", "sad", "fight", "comedy", "mixed"];
+  if (!allowedStyles.includes(style)) {
+    throw new Error("Unknown editing style. Choose Romantic, Sad, Fight, Comedy or Mixed.");
+  }
   // Callers convert the requested output duration into source-time once,
   // accounting for playback speed. Do not multiply here again: doing so
   // doubled the footage budget at 2x and halved it at 0.5x.
   const boundedSourceTargetDuration = Math.max(
     0,
-    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
+    Math.min(duration, requested)
   );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const allScenes = (Array.isArray(result?.scenes) ? result.scenes : [])
+    .filter((scene) => scene && Number.isFinite(Number(scene.time)) &&
+      Number(scene.time) >= 0 && Number(scene.time) <= duration &&
+      ["romantic", "sad", "fight", "comedy", "other"].includes(scene.category))
+    .sort((a, b) => Number(a.time) - Number(b.time));
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : [style];
@@ -74,8 +90,10 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     category,
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const rawStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : scene.time - clipLength / 2;
+      const rawEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : scene.time + clipLength / 2;
+      const segmentStart = Math.max(0, Math.min(duration, rawStart));
+      const segmentEnd = Math.max(segmentStart, Math.min(duration, rawEnd));
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {

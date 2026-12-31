@@ -50,8 +50,8 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.7.2</div>
-      <p>Hybrid AI: online model download + on-device analysis</p>
+      <div class="version">PRO VIDEO EDITOR 3.8.0</div>
+      <p>Professional AI editing · Scene selection · Color grading · Audio · Subtitles</p>
     </header>
 
     <section class="panel">
@@ -81,8 +81,8 @@ app.innerHTML = `
     <section class="panel">
       <h2>3. Video Format</h2>
       <select id="aspect">
-        <option value="16:9">YouTube Horizontal 16:9</option>
-        <option value="9:16">YouTube Shorts 9:16</option>
+        <option value="16:9">Landscape 16:9</option>
+        <option value="9:16">Vertical 9:16</option>
       </select>
 
       <h2>Output Duration</h2>
@@ -131,11 +131,11 @@ app.innerHTML = `
       <p id="filterInfo">Choose a filter and adjust its strength. Preview updates immediately.</p>
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
-        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
+        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades (Browser export)</label>
         <label><input id="crossfadeTransitions" type="checkbox" checked> Smooth video + audio crossfades (Browser export only; Android native currently uses clean cuts)</label>
-        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
+        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio (Browser export)</label>
       </div>
-      <p class="hint">Auto/manual color filters and subtitles are supported in Android export. Browser export can blend adjacent clips with short video crossfades; Android native currently uses clean cuts between clips.</p>
+      <p class="hint">Auto/manual color grading and timed subtitles are sent through Android Media3. Browser export additionally supports cinematic fades, audio leveling and short video/audio crossfades. Android currently uses clean cuts and does not apply the browser-only fade/audio-polish controls.</p>
     </section>
 
     <section class="panel">

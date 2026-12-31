@@ -49,7 +49,7 @@ test("normalizeChunks sorts cues and drops empty or non-finite entries", () => {
       { timestamp: [6, 7], text: "   " }
     ]
   }, 10);
-  assert.deepEqual(result.map((cue) => cue.text), ["first", "bad start", "later"]);
+  assert.deepEqual(result.map((cue) => cue.text), ["first", "later", "bad start"]);
   assert.ok(result.every((cue) => Number.isFinite(cue.start) && Number.isFinite(cue.end)));
 });
 

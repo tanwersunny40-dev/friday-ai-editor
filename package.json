@@ -21,7 +21,10 @@
     "@capacitor/core": "^7.4.3"
   },
   "devDependencies": {
-    "vite": "6.4.1",
+    "vite": "6.4.6",
     "@capacitor/cli": "^7.4.3"
+  },
+  "overrides": {
+    "sharp": "0.35.5"
   }
 }

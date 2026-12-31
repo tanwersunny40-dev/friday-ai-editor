@@ -811,6 +811,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
+                                validateRenderedOutput(output, sourceHasAudio);
                                 Uri saved = saveToMovies(output, outputHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
@@ -919,6 +920,43 @@ public class FridayNativeEditorPlugin extends Plugin {
             call.reject("Could not prepare/start native Android export: " + error.getMessage(), error);
         }
         });
+    }
+
+    /**
+     * Media3 may report completion while a device-specific muxer has produced
+     * an empty, truncated, or track-incomplete file. Verify the actual MP4
+     * before publishing it to Movies/Friday.
+     */
+    private void validateRenderedOutput(File output, boolean requireAudio) throws Exception {
+        if (output == null || !output.isFile() || output.length() < 1024) {
+            throw new IllegalStateException("Android export completed without a usable MP4 file.");
+        }
+        MediaExtractor extractor = new MediaExtractor();
+        boolean hasVideo = false;
+        boolean hasAudio = false;
+        long longestTrackDurationUs = 0L;
+        try {
+            extractor.setDataSource(output.getAbsolutePath());
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String mime = format.containsKey(MediaFormat.KEY_MIME)
+                    ? format.getString(MediaFormat.KEY_MIME) : null;
+                if (mime != null && mime.startsWith("video/")) hasVideo = true;
+                if (mime != null && mime.startsWith("audio/")) hasAudio = true;
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    longestTrackDurationUs = Math.max(longestTrackDurationUs,
+                        format.getLong(MediaFormat.KEY_DURATION));
+                }
+            }
+        } finally {
+            try { extractor.release(); } catch (Exception ignored) {}
+        }
+        if (!hasVideo || longestTrackDurationUs <= 0L) {
+            throw new IllegalStateException("Android export produced an MP4 with no readable video track or duration.");
+        }
+        if (requireAudio && !hasAudio) {
+            throw new IllegalStateException("Android export produced an MP4 without the original audio track; the incomplete video was not saved.");
+        }
     }
 
     private File copySourceToCache(Uri source) throws Exception {

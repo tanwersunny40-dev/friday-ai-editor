@@ -101,7 +101,9 @@ test("retries a transient failure while checking the resumable session", async (
     maxRetries: 2
   });
   assert.equal(result.id, "video-session-retry");
-  assert.equal(sessionCalls, 4);
+  // Three status checks are expected: the initial network error, the 503
+  // retry, then the successful 308 status response before sending the chunk.
+  assert.equal(sessionCalls, 3);
   assert.equal(chunkCalls, 1);
 });
 

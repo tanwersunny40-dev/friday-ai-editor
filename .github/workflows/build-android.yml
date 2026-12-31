@@ -75,14 +75,21 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      # Keep the archive outside the checked-out repository. Writing the
+      # output over a tracked file inside the repo can make the ZIP contain
+      # only itself instead of the project source.
       - name: Package complete source project
-        run: git archive --format=zip --output Friday-AI-Editor-Full-Project.zip HEAD
+        run: |
+          git archive --format=zip --output "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" HEAD
+          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/main.js$'
+          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^package.json$'
+          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/youtube-creator.js$'
 
       - name: Upload complete source project
         uses: actions/upload-artifact@v4
         with:
           name: friday-ai-editor-full-project
-          path: Friday-AI-Editor-Full-Project.zip
+          path: ${{ runner.temp }}/Friday-AI-Editor-Full-Project.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -93,4 +100,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-

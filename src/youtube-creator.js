@@ -145,6 +145,38 @@ function makeThumbnail(source, title) {
   });
 }
 
+async function frameFromEditedBlob(blob) {
+  if (!blob || !blob.size) throw new Error("Edited MP4 is not available. Export in Friday, then select the saved MP4 if using Android native export.");
+  const url = URL.createObjectURL(blob);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.src = url;
+  try {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Edited video frame loading timed out.")), 20000);
+      video.addEventListener("loadedmetadata", () => { clearTimeout(timeout); resolve(); }, { once: true });
+      video.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Browser could not decode the edited MP4 for thumbnail creation.")); }, { once: true });
+      video.load();
+    });
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    if (!duration) throw new Error("Edited MP4 has no readable duration.");
+    const seekTo = Math.min(Math.max(duration * 0.35, 0.1), Math.max(0, duration - 0.1));
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Timed out seeking to the thumbnail frame.")), 15000);
+      video.addEventListener("seeked", () => { clearTimeout(timeout); resolve(); }, { once: true });
+      video.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Could not decode the selected thumbnail frame.")); }, { once: true });
+      video.currentTime = seekTo;
+    });
+    return await makeThumbnail(video, "");
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
 function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle }) {
   if (byId("fridayYoutubeCreator")) return;
   // Preload the GIS script before the user taps Connect, reducing popup-blocker
@@ -214,8 +246,23 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
 
   createThumbnail.addEventListener("click", async () => {
     try {
-      const source = await getThumbnailSource();
-      thumbnailBlob = await makeThumbnail(source, title.value || getSourceName());
+      // Always take the thumbnail from the FINAL edited MP4, never from the
+      // original source preview. Android native exports must be selected above.
+      const finalBlob = uploadedBlob || await getOutputBlob();
+      thumbnailBlob = await frameFromEditedBlob(finalBlob);
+      // Re-render the selected title over the decoded edited-video frame.
+      if (title.value.trim()) {
+        const url = URL.createObjectURL(thumbnailBlob);
+        try {
+          const image = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error("Could not prepare thumbnail title overlay."));
+            img.src = url;
+          });
+          thumbnailBlob = await makeThumbnail(image, title.value);
+        } finally { URL.revokeObjectURL(url); }
+      }
       if (thumbnailUrl) URL.revokeObjectURL(thumbnailUrl);
       thumbnailUrl = URL.createObjectURL(thumbnailBlob);
       thumbnail.src = thumbnailUrl;

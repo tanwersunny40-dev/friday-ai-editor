@@ -1,4 +1,5 @@
 import { uploadResumableVideo } from "./youtube-upload.js";
+import { buildYoutubeMetadata } from "./youtube-metadata.js";
 
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 const REQUIRED_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube";
@@ -183,7 +184,7 @@ async function frameFromEditedBlob(blob) {
   }
 }
 
-function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle }) {
+function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle, getAnalysis }) {
   if (byId("fridayYoutubeCreator")) return;
   const anchor = byId("download")?.closest(".panel");
   if (!anchor) throw new Error("Friday export panel was not found; YouTube Creator was not mounted.");
@@ -248,14 +249,15 @@ function buildPanel({ getOutputBlob, getThumbnailSource, getSourceName, getStyle
   });
 
   suggestion.addEventListener("click", () => {
-    const sourceName = (getSourceName() || "My Video").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
-    const style = getStyle() || "mixed";
-    const styleLabel = style === "mixed" ? "Highlights" : style.charAt(0).toUpperCase() + style.slice(1) + " Moments";
-    title.value = (sourceName + " | " + styleLabel).slice(0, 100);
-    description.value = "Watch " + styleLabel.toLowerCase() + " from " + sourceName + ".\n\nEdited with Friday AI.\n\nSubscribe for more videos.";
-    const baseTags = ["Friday AI", "video edit", "highlights", style, "video editing"];
-    tags.value = [...new Set(baseTags)].join(", ");
-    setStatus("Draft metadata suggested from the source filename and selected edit style. Review and correct it before upload.");
+    const metadata = buildYoutubeMetadata({
+      sourceName: getSourceName(),
+      style: getStyle(),
+      analysis: typeof getAnalysis === "function" ? getAnalysis() : null
+    });
+    title.value = metadata.title;
+    description.value = metadata.description;
+    tags.value = metadata.tags;
+    setStatus("YouTube metadata drafted from Friday's selected style and visual-analysis ranking (" + metadata.styleLabel + "). These are AI-assisted suggestions, not verified facts; review names, tags and claims before upload.");
   });
 
   createThumbnail.addEventListener("click", async () => {

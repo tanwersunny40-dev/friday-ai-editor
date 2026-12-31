@@ -43,6 +43,11 @@ import androidx.media3.effect.TextureOverlay;
 import android.graphics.Color;
 import android.text.Spannable;
 import android.text.SpannableString;
+import android.text.Layout;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.style.AlignmentSpan;
+import android.text.style.StyleSpan;
+import android.graphics.Typeface;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import androidx.media3.common.Effect;
@@ -100,10 +105,17 @@ public class FridayNativeEditorPlugin extends Plugin {
             public SpannableString getText(long presentationTimeUs) {
                 for (SubtitleCue cue : cues) {
                     if (presentationTimeUs >= cue.startUs && presentationTimeUs < cue.endUs) {
-                        SpannableString styled = new SpannableString(cue.text);
+                        String readableText = formatSubtitleForScreen(cue.text);
+                        SpannableString styled = new SpannableString(readableText);
                         styled.setSpan(new ForegroundColorSpan(Color.WHITE), 0, styled.length(),
                             Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                        styled.setSpan(new BackgroundColorSpan(0xB8000000), 0, styled.length(),
+                        styled.setSpan(new BackgroundColorSpan(0xCC000000), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new AbsoluteSizeSpan(30, true), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new StyleSpan(Typeface.BOLD), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER), 0, styled.length(),
                             Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                         return styled;
                     }
@@ -119,6 +131,37 @@ public class FridayNativeEditorPlugin extends Plugin {
         List<TextureOverlay> overlays = new ArrayList<>();
         overlays.add(textOverlay);
         return new OverlayEffect(overlays);
+    }
+
+    // Keep native captions readable on both landscape and portrait exports.
+    // Preserve explicit bilingual line breaks and wrap long ASR/translation text
+    // at word boundaries so it does not run beyond the rendered frame.
+    private String formatSubtitleForScreen(String raw) {
+        if (raw == null) return "";
+        String normalized = raw.replace("\\r", "").trim();
+        if (normalized.isEmpty()) return "";
+        String[] paragraphs = normalized.split("\\n+");
+        StringBuilder result = new StringBuilder();
+        for (String paragraph : paragraphs) {
+            String[] words = paragraph.trim().split("\\s+");
+            StringBuilder line = new StringBuilder();
+            int maxChars = 34;
+            for (String word : words) {
+                if (word.isEmpty()) continue;
+                if (line.length() > 0 && line.length() + 1 + word.length() > maxChars) {
+                    if (result.length() > 0) result.append('\\n');
+                    result.append(line);
+                    line.setLength(0);
+                }
+                if (line.length() > 0) line.append(' ');
+                line.append(word);
+            }
+            if (line.length() > 0) {
+                if (result.length() > 0) result.append('\\n');
+                result.append(line);
+            }
+        }
+        return result.toString();
     }
 
     @Override

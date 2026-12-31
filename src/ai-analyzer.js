@@ -5,6 +5,13 @@ import { normalizeCategoryScores } from "./scene-scoring.js";
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
+// Capacitor Android WebView must not depend on SharedArrayBuffer or an
+// ONNX proxy worker. Single-thread WASM is the safer compatibility path.
+if (env.backends?.onnx?.wasm) {
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.proxy = false;
+}
+
 // Multiple visual descriptions per style reduce dependence on one wording.
 // This is still image classification, not full story or motion understanding.
 const LABELS = [
@@ -51,6 +58,8 @@ function getClassifier(onProgress) {
       "zero-shot-image-classification",
       "Xenova/clip-vit-base-patch32",
       {
+        // Explicit WASM CPU avoids WebGPU/device probing in Android WebView.
+        device: "wasm",
         progress_callback: (event) => {
           if (event && typeof event.progress === "number") {
             classifierProgressHandler(event);
@@ -254,12 +263,16 @@ export async function analyzeScenes(file, options = {}) {
     const modelTask = getClassifier(onProgress);
     let classifier;
     try {
-      classifier = await withTimeout(modelTask, 180000, "AI model loading");
+      classifier = await withTimeout(modelTask, 240000, "AI model initialization");
       onProgress({ stage: "model-ready" });
     } catch (error) {
-      // A timeout does not cancel the underlying Transformers.js task.
-      // Keep the in-flight promise so retries can attach to it instead of
-      // starting a second large model download/inference engine in memory.
+      // A timeout does not cancel ONNX initialization. Do not start a second
+      // model session in the same WebView (it can double memory use). Ask the
+      // user to fully close and reopen Friday before retrying a timed-out init.
+      if (/timed out/i.test(String(error?.message || error))) {
+        throw new Error((error?.message || "AI model initialization timed out.") +
+          " Close Friday completely and reopen it before retrying; this clears the stalled model session.");
+      }
       throw error;
     }
     // Adaptive sampling: classify one frame at a time and cap the work

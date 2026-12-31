@@ -24,6 +24,7 @@ on:
       - "src/**"
       - "android-native/**"
       - "scripts/**"
+      - "tests/**"
       - "public/**"
       - "index.html"
       - "package.json"

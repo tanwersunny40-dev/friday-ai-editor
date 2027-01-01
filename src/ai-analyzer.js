@@ -110,6 +110,29 @@ export function selectVisualCategory(categoryScores) {
   };
 }
 
+// Recover only a single neutral sample bracketed by matching categories in
+// the immutable pre-recovery snapshot. Reading live mutations here can make
+// later recovery decisions depend on earlier recovered frames.
+export function recoverBorderlineFrames(results) {
+  const originalCategories = results.map((item) => item.category);
+  for (let index = 1; index < results.length - 1; index++) {
+    const item = results[index];
+    const previousCategory = originalCategories[index - 1];
+    const nextCategory = originalCategories[index + 1];
+    if (previousCategory === nextCategory && previousCategory !== "other" &&
+        originalCategories[index] === "other" && item.score < 0.24) {
+      const supported = item.predictions.find((prediction) => prediction.category === previousCategory);
+      if (supported && supported.score >= 0.10) {
+        item.category = previousCategory;
+        item.label = previousCategory;
+        item.score = supported.score;
+        item.temporalRecovered = true;
+      }
+    }
+  }
+  return results;
+}
+
 function getClassifier(onProgress) {
   // Always route progress to the current analysis attempt. If an earlier
   // attempt timed out, its underlying model download may still be running.
@@ -490,21 +513,7 @@ export async function analyzeScenes(file, options = {}) {
         item.temporalSuppressed = true;
       }
     }
-    for (let index = 1; index < results.length - 1; index++) {
-      const item = results[index];
-      const previous = results[index - 1];
-      const next = results[index + 1];
-      if (previous.category === next.category && previous.category !== "other" &&
-          item.category === "other" && item.score < 0.24) {
-        const supported = item.predictions.find((prediction) => prediction.category === previous.category);
-        if (supported && supported.score >= 0.10) {
-          item.category = previous.category;
-          item.label = previous.category;
-          item.score = supported.score;
-          item.temporalRecovered = true;
-        }
-      }
-    }
+    recoverBorderlineFrames(results);
 
     // Sparse samples cannot reliably locate exact shot cuts: a large visual
     // difference may simply be character motion or a camera pan. Keep each

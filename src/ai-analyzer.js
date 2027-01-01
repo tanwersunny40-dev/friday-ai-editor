@@ -317,6 +317,8 @@ export async function analyzeScenes(file, options = {}) {
         // discard an otherwise usable 20–30 minute analysis. Skip only the
         // failed sample; the final minimum-sample check prevents weak results.
         frameFailures.push({ time, phase: "decode", message: String(error?.message || error) });
+        // Do not compare the next readable frame with a non-adjacent sample.
+        previousSample = null;
         onProgress({
           stage: "frames",
           current: i + 1,
@@ -399,7 +401,9 @@ export async function analyzeScenes(file, options = {}) {
         visualStats: frame.visualStats,
         // Motion, flashes and camera pans can raise frame difference without a cut.
         // A higher threshold avoids shrinking valid action-shot intervals.
-        sceneChange: frameDifference >= 0.30,
+        // Sparse samples are not reliable shot-boundary evidence. Only mark a
+        // likely cut when samples are close enough in time to compare.
+        sceneChange: frameDifference >= 0.30 && (videoDuration / frameCount) <= 12,
         predictions: topPredictions,
         promptSupport,
         bestPromptByCategory
@@ -444,6 +448,8 @@ export async function analyzeScenes(file, options = {}) {
       if (previous.category === next.category && previous.category !== "other" &&
           item.category === "other" && item.score < 0.24) {
         const supported = item.predictions.find((prediction) => prediction.category === previous.category);
+        // predictions contain normalized category scores. Keep the recovered
+        // score on the same scale as the other scene scores (never raw prompt probability).
         if (supported && supported.score >= 0.10) {
           item.category = previous.category;
           item.label = previous.category;

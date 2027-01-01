@@ -34,6 +34,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.Presentation;
+import androidx.media3.effect.Crop;
 import androidx.media3.effect.Brightness;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
@@ -549,12 +550,14 @@ public class FridayNativeEditorPlugin extends Plugin {
             long sourceDurationMs;
             int sourceWidth;
             int sourceHeight;
+            int sourceRotation = 0;
             MediaMetadataRetriever boundsRetriever = new MediaMetadataRetriever();
             try {
                 boundsRetriever.setDataSource(getContext(), source);
                 sourceDurationMs = parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                 sourceWidth = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                 sourceHeight = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                sourceRotation = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
             } finally {
                 try { boundsRetriever.release(); } catch (Exception ignored) {}
             }
@@ -664,6 +667,40 @@ public class FridayNativeEditorPlugin extends Plugin {
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
+                JSONObject faceFocus = clip.optJSONObject("faceFocus");
+                if (faceFocus != null && faceFocus.optInt("faceCount", 0) > 0) {
+                    // Center the native crop around the detected face-group center.
+                    // Crop uses normalized device coordinates (-1..1). The
+                    // following window matches the requested output aspect ratio,
+                    // then Presentation performs the final output sizing.
+                    float focusX = Math.max(0.15f, Math.min(0.85f,
+                        (float) faceFocus.optDouble("x", 0.5)));
+                    float focusY = Math.max(0.15f, Math.min(0.85f,
+                        (float) faceFocus.optDouble("y", 0.5)));
+                    int orientedWidth = sourceWidth;
+                    int orientedHeight = sourceHeight;
+                    if (sourceRotation == 90 || sourceRotation == 270) {
+                        orientedWidth = sourceHeight;
+                        orientedHeight = sourceWidth;
+                    }
+                    float sourceAspect = orientedWidth / (float) Math.max(1, orientedHeight);
+                    float targetAspect = outputWidth / (float) outputFrameHeight;
+                    float left = -1f, right = 1f, bottom = -1f, top = 1f;
+                    if (sourceAspect > targetAspect) {
+                        float cropHalfWidth = targetAspect / sourceAspect;
+                        float center = focusX * 2f - 1f;
+                        left = Math.max(-1f, Math.min(1f - 2f * cropHalfWidth,
+                            center - cropHalfWidth));
+                        right = left + 2f * cropHalfWidth;
+                    } else if (sourceAspect < targetAspect) {
+                        float cropHalfHeight = sourceAspect / targetAspect;
+                        float center = 1f - focusY * 2f;
+                        bottom = Math.max(-1f, Math.min(1f - 2f * cropHalfHeight,
+                            center - cropHalfHeight));
+                        top = bottom + 2f * cropHalfHeight;
+                    }
+                    videoEffects.add(new Crop(left, right, bottom, top));
+                }
                 videoEffects.add(presentation);
                 if (!"none".equals(filterPreset)) {
                 String clipStyle = "mixed".equals(style) ? clip.optString("category", "romantic") : style;

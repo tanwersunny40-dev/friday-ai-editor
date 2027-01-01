@@ -39,3 +39,16 @@ test("dialogue evidence does not override visual choice when selected style matc
   ], "romantic");
   assert.equal(result.warning, "");
 });
+
+
+test("negated emotion phrases are not treated as positive emotion evidence", () => {
+  const english = scoreDialogueEmotion([{ sourceText: "I do not love you. I don't miss you." }]);
+  assert.equal(english.category, "uncertain");
+  assert.equal(english.matchedPhrases, 0);
+});
+
+test("Hindi negation after a phrase blocks a false romantic match", () => {
+  const hindi = scoreDialogueEmotion([{ sourceText: "मैं तुमसे प्यार नहीं करता।" }]);
+  assert.equal(hindi.category, "uncertain");
+  assert.equal(hindi.matchedPhrases, 0);
+});

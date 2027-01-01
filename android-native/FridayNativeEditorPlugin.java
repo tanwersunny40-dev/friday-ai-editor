@@ -474,6 +474,11 @@ public class FridayNativeEditorPlugin extends Plugin {
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
         String filterPreset = call.getString("filterPreset", "auto");
+        boolean browserOnlyFinishingRequested =
+            Boolean.TRUE.equals(call.getBoolean("cinematicFades", false)) ||
+            Boolean.TRUE.equals(call.getBoolean("crossfadeTransitions", false)) ||
+            Boolean.TRUE.equals(call.getBoolean("audioPolish", false)) ||
+            Boolean.TRUE.equals(call.getBoolean("smoothSlowMotion", false));
         float playbackSpeed = call.getFloat("speed", 1.0f);
         if (!Float.isFinite(playbackSpeed) || playbackSpeed < 0.5f || playbackSpeed > 2.0f) playbackSpeed = 1.0f;
         final float outputSpeed = playbackSpeed;
@@ -868,13 +873,19 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 result.put("uri", saved.toString());
                                 result.put("durationMs", exportResult.durationMs);
                                 result.put("fileName", displayName(saved));
+                                StringBuilder warnings = new StringBuilder();
                                 if (fallbackAttempt[0] == 1) {
-                                    result.put("warning", "Android could not export the optional background music. The selected video clips and original source audio were exported without the added music.");
+                                    warnings.append("Android could not export the optional background music; original source audio was retained.");
                                 } else if (fallbackAttempt[0] == 2) {
-                                    result.put("warning", "Android needed compatibility mode. The selected video clips and original source audio were exported, but some visual effects were removed.");
+                                    warnings.append("Android used compatibility mode; some optional color effects were removed.");
                                 } else if (fallbackAttempt[0] == 3) {
-                                    result.put("warning", "Android used low-resolution compatibility export (" + compatibilityShortEdge + "p short edge) after higher-quality attempts failed. Original source audio and requested subtitles were retained.");
+                                    warnings.append("Android used low-resolution compatibility export (" + compatibilityShortEdge + "p short edge) after higher-quality attempts failed.");
                                 }
+                                if (browserOnlyFinishingRequested) {
+                                    if (warnings.length() > 0) warnings.append(" ");
+                                    warnings.append("Browser-only cinematic fades, clip-boundary audio fades, audio leveling and motion interpolation were not applied by Android native export.");
+                                }
+                                if (warnings.length() > 0) result.put("warning", warnings.toString());
                                 call.resolve(result);
                             } catch (Exception error) {
                                 call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);

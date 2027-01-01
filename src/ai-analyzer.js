@@ -1,5 +1,5 @@
 import { pipeline, env } from "@huggingface/transformers";
-import { normalizeCategoryScores, getAnalysisFrameBudget } from "./scene-scoring.js";
+import { normalizeCategoryScores, getAnalysisFrameBudget, classifyCategoryScores } from "./scene-scoring.js";
 
 // Cache downloaded model files for later runs.
 env.allowLocalModels = false;
@@ -209,7 +209,10 @@ async function captureNativeFrame(base64) {
   const image = new Image();
   image.src = "data:image/jpeg;base64," + base64;
   await image.decode();
-  const scale = Math.min(1, 320 / image.naturalWidth);
+  if (!image.naturalWidth || !image.naturalHeight) {
+    throw new Error("Native frame decoded without valid image dimensions.");
+  }
+  const scale = Math.min(1, 320 / image.naturalWidth, 320 / image.naturalHeight);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -362,19 +365,11 @@ export async function analyzeScenes(file, options = {}) {
       const promptCounts = new Map();
       for (const label of LABELS) promptCounts.set(label.key, (promptCounts.get(label.key) || 0) + 1);
       const balancedScores = normalizeCategoryScores(categoryScores, promptCounts);
-      const styleScores = [...balancedScores.entries()]
-        .filter(([category]) => category !== "other")
-        .sort((a, b) => b[1] - a[1]);
-      const bestStyle = styleScores[0];
-      const otherScore = balancedScores.get("other") || 0;
-      // Require a useful share of the combined visual score and a clear
-      // lead over neutral footage; ambiguous frames remain unclassified.
-      // These are similarity-score aggregates, not calibrated probabilities.
-      // A fixed 0.24 floor rejected many valid frames. Use a lower
-      // floor plus a relative lead over neutral descriptions instead.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
-        bestStyle[1] > otherScore + 0.015 ? bestStyle[0] : "other";
-      const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
+      // Keep the decision rule pure and covered by unit tests. Ambiguous
+      // frames remain neutral rather than being forced into a requested style.
+      const decision = classifyCategoryScores(balancedScores);
+      const matchedCategory = decision.category;
+      const selectedScore = decision.score;
       const topPredictions = [...balancedScores.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([category, score]) => ({

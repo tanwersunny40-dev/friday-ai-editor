@@ -294,6 +294,7 @@ export async function analyzeScenes(file, options = {}) {
     // Each frame evaluates multiple descriptions and is classified serially.
     const { frameCount } = getAnalysisFrameBudget(videoDuration, memory, isAndroid);
     const results = [];
+    const frameFailures = [];
     let previousSample = null;
 
     for (let i = 0; i < frameCount; i++) {
@@ -312,8 +313,7 @@ export async function analyzeScenes(file, options = {}) {
         // A single damaged GOP or temporary Android decoder stall must not
         // discard an otherwise usable 20–30 minute analysis. Skip only the
         // failed sample; the final minimum-sample check prevents weak results.
-        const failures = results.frameFailures || (results.frameFailures = []);
-        failures.push({ time, message: String(error?.message || error) });
+        frameFailures.push({ time, phase: "decode", message: String(error?.message || error) });
         onProgress({
           stage: "frames",
           current: i + 1,
@@ -333,8 +333,21 @@ export async function analyzeScenes(file, options = {}) {
       }
       previousSample = frame.sample;
       onProgress({ stage: "classify", current: i + 1, total: frameCount });
-      const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
+      let predictions;
+      try {
+        predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
+      } catch (error) {
+        checkCancelled(options);
+        frameFailures.push({ time, phase: "classification", message: String(error?.message || error) });
+        onProgress({ stage: "frames", current: i + 1, total: frameCount,
+          warning: "AI classification failed for one sample at " + time.toFixed(1) + " seconds." });
+        continue;
+      }
       checkCancelled(options);
+      if (!Array.isArray(predictions) || predictions.length === 0) {
+        frameFailures.push({ time, phase: "classification", message: "The model returned no predictions." });
+        continue;
+      }
       const scored = predictions.map((prediction) => ({
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
@@ -398,8 +411,6 @@ export async function analyzeScenes(file, options = {}) {
       });
     }
 
-    const frameFailures = results.frameFailures || [];
-    delete results.frameFailures;
     const minimumReadableFrames = Math.max(4, Math.ceil(frameCount * 0.5));
     if (results.length < minimumReadableFrames) {
       const firstFailure = frameFailures[0]?.message || "unknown decoder error";
@@ -540,6 +551,7 @@ export async function analyzeScenes(file, options = {}) {
       scenes: results,
       visualBeats,
       ranking,
+      frameFailures,
       note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using three balanced descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 8–40 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 40 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images from anime and live-action video: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {

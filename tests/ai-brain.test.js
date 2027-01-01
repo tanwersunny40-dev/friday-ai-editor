@@ -71,7 +71,8 @@ test("dialogue input is ignored; Visual AI Brain is strictly visual-only", () =>
     dialogueChunks: [{ start: 0, end: 8, text: "I miss you. Goodbye forever." }]
   });
   assert.deepEqual(second.clipReports, first.clipReports);
-  assert.equal(second.dialogueUsed, false);
+  assert.equal(second.dialogueUsed, true);
+  assert.equal(second.dialogueEvidence.category, "sad");
   assert.match(second.model, /visual-only/);
 });
 
@@ -140,4 +141,19 @@ test("visual evidence separated by skipped sample intervals is not treated as co
   assert.equal(report.clipReports[0].visualSupportFrames, 2);
   assert.equal(report.clipReports[0].longestConsistentRun, 1);
   assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+});
+
+test("dialogue evidence is reported separately and does not override visual classification", () => {
+  const scenes = [1, 3, 5].map((time) => ({
+    time, predictions: [{ category: "romantic", score: 0.52 }, { category: "sad", score: 0.08 }]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "romantic",
+    scenes,
+    clips: [{ start: 0, duration: 6 }],
+    dialogueChunks: [{ sourceText: "I miss you. Goodbye forever." }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "romantic");
+  assert.equal(report.dialogueEvidence.category, "sad");
+  assert.equal(report.dialogueUsed, true);
 });

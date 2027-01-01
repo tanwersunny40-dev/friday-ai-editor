@@ -13,7 +13,7 @@ test("auto grade reduces exposure for bright frames and bounds all adjustments",
   const grade = getAutoGrade({ brightness: 0.94, saturation: 0.98, contrast: 0.48, warmth: 0.9 }, "normal", 100);
   assert.ok(grade.brightness < 0);
   assert.ok(grade.saturation >= 0.92 && grade.saturation <= 1.16);
-  assert.ok(grade.contrast >= 0.99 && grade.contrast <= 1.13);
+  assert.ok(grade.contrast >= 0.985 && grade.contrast <= 1.10);
   assert.ok(grade.red >= 0.965 && grade.red <= 1.035);
   assert.ok(grade.blue >= 0.965 && grade.blue <= 1.035);
 });
@@ -38,4 +38,29 @@ test("preview and export filter strings are generated and finite for missing sta
   assert.match(autoGradeCss({}, "romantic", 70), /^brightness\(/);
   assert.match(autoGradeFfmpeg({}, "romantic", 70), /^eq=brightness=/);
   assert.doesNotMatch(autoGradeFfmpeg({ brightness: NaN, saturation: Infinity }, "sad", 70), /NaN|Infinity/);
+});
+
+test("shadow-heavy scenes receive a restrained lift without washing out highlights", () => {
+  const shadowHeavy = getAutoGrade({
+    brightness: 0.38, saturation: 0.28, contrast: 0.16,
+    shadowRatio: 0.52, highlightRatio: 0.01
+  }, "normal", 70);
+  const balanced = getAutoGrade({
+    brightness: 0.38, saturation: 0.28, contrast: 0.16,
+    shadowRatio: 0.04, highlightRatio: 0.01
+  }, "normal", 70);
+  assert.ok(shadowHeavy.brightness > balanced.brightness);
+});
+
+test("highlight-heavy scenes get less exposure and saturation", () => {
+  const clean = getAutoGrade({
+    brightness: 0.55, saturation: 0.45, contrast: 0.2,
+    shadowRatio: 0.02, highlightRatio: 0.02
+  }, "normal", 100);
+  const clipped = getAutoGrade({
+    brightness: 0.55, saturation: 0.45, contrast: 0.2,
+    shadowRatio: 0.02, highlightRatio: 0.7
+  }, "normal", 100);
+  assert.ok(clipped.brightness < clean.brightness);
+  assert.ok(clipped.saturation < clean.saturation);
 });

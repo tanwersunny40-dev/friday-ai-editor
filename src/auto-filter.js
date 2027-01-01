@@ -12,10 +12,16 @@ export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
   const contrast = clamp(stats.contrast, 0, 0.5, 0.18);
   const warmth = clamp(stats.warmth, -1, 1, 0);
 
-  // Protect highlights and lift underexposed frames without aggressive shifts.
-  const exposure = clamp((0.47 - brightness) * 0.24, -0.065, 0.075, 0) * amount;
-  const contrastTarget = clamp(1.055 + (0.19 - contrast) * 0.22, 0.99, 1.105, 1);
-  let saturationTarget = clamp(1.045 + (0.32 - saturation) * 0.28, 0.94, 1.13, 1);
+  // Use both average exposure and the amount of crushed shadows/clipped
+  // highlights. This avoids blindly brightening a frame whose average is dark
+  // only because it intentionally contains a large night sky or silhouette.
+  const shadowRatio = clamp(stats.shadowRatio, 0, 1, 0);
+  const highlightRatio = clamp(stats.highlightRatio, 0, 1, 0);
+  const shadowLift = Math.min(0.042, shadowRatio * 0.075) * (brightness < 0.48 ? 1 : 0.45);
+  const highlightPull = Math.min(0.038, highlightRatio * 0.085);
+  const exposure = clamp((0.47 - brightness) * 0.20 + shadowLift - highlightPull, -0.075, 0.075, 0) * amount;
+  const contrastTarget = clamp(1.045 + (0.19 - contrast) * 0.20 - highlightRatio * 0.035, 0.985, 1.10, 1);
+  let saturationTarget = clamp(1.04 + (0.32 - saturation) * 0.25 - highlightRatio * 0.025, 0.92, 1.12, 1);
   let red = 1 + clamp(-warmth * 0.045, -0.035, 0.035, 0);
   let blue = 1 - clamp(-warmth * 0.045, -0.035, 0.035, 0);
 

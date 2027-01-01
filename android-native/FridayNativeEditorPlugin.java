@@ -825,6 +825,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 composition = new Composition.Builder(videoSequence).build();
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
+            final long expectedMontageDurationMs = Math.round(montageOffsetSeconds * 1000.0);
             // Media3 Transformer is application-thread confined: construct, start,
             // query, cancel, and retry it only on the Android main thread.
             final String encoderDiagnostic =
@@ -868,6 +869,19 @@ public class FridayNativeEditorPlugin extends Plugin {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
                                 int savedHeight = fallbackAttempt[0] >= 3 ? compatibilityShortEdge : outputHeight;
+                                // A successful Transformer callback is not enough: some device codecs
+                                // can produce a truncated MP4 after a long multi-clip composition.
+                                // Refuse to publish a file that is materially shorter than the
+                                // montage timeline Friday assembled from the selected clips.
+                                long reportedDurationMs = exportResult.durationMs;
+                                long allowedShortfallMs = Math.max(2000L,
+                                    Math.round(expectedMontageDurationMs * 0.03));
+                                if (expectedMontageDurationMs > 0 && reportedDurationMs > 0 &&
+                                    reportedDurationMs + allowedShortfallMs < expectedMontageDurationMs) {
+                                    throw new IllegalStateException("Android rendered only " + reportedDurationMs +
+                                        " ms of the expected " + expectedMontageDurationMs +
+                                        " ms montage. The incomplete video was not saved.");
+                                }
                                 Uri saved = saveToMovies(output, savedHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());

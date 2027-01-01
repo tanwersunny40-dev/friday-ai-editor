@@ -13,10 +13,18 @@ async function getPipeline() {
 let asrPromise;
 const translationPromises = new Map();
 
+// Whisper Tiny is substantially lighter for Android WebView CPU/WASM. Keep
+// Base on desktop where memory/compute headroom is usually better. This avoids
+// making subtitle generation dominate the editing time on mid-range phones.
+export function getASRModel(isAndroid = /Android/i.test(globalThis.navigator?.userAgent || "")) {
+  return isAndroid ? "onnx-community/whisper-tiny" : "onnx-community/whisper-base";
+}
+
 async function getASR(onProgress) {
   if (!asrPromise) {
+    const model = getASRModel();
     asrPromise = getPipeline().then((pipeline) =>
-      pipeline("automatic-speech-recognition", "onnx-community/whisper-base", {
+      pipeline("automatic-speech-recognition", model, {
         device: "wasm",
         dtype: "q8",
         progress_callback: onProgress
@@ -200,7 +208,7 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   checkCancelled();
   const asr = await getASR(onProgress);
   checkCancelled();
-  onProgress({ stage: "transcribe", model: "Whisper Base", sampleRate: targetRate });
+  onProgress({ stage: "transcribe", model: getASRModel().includes("tiny") ? "Whisper Tiny (Android fast mode)" : "Whisper Base", sampleRate: targetRate });
   // Shorter overlapping windows reduce missed words around long dialogue/music
   // boundaries while retaining timestamped chunk stitching.
   const result = await asr(audioData, {

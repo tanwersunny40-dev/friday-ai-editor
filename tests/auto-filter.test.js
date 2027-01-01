@@ -70,6 +70,6 @@ test("null or invalid frame statistics fall back to a neutral grade", () => {
   assert.deepEqual(getAutoGrade(null, "normal", 70), neutral);
   assert.deepEqual(getAutoGrade(undefined, "normal", 70), neutral);
   assert.deepEqual(getAutoGrade("invalid", "normal", 70), neutral);
-  assert.match(autoGradeCss(null, "romantic", 70), /^brightness\\(/);
+  assert.match(autoGradeCss(null, "romantic", 70), /^brightness\(/);
   assert.match(autoGradeFfmpeg(null, "sad", 70), /^eq=brightness=/);
 });

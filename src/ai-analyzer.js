@@ -89,6 +89,24 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   };
 }
 
+// Average prompt similarity within each category. Summing prompt scores
+// unfairly favors categories that happen to have more descriptions; averaging
+// makes the category comparison independent of prompt count.
+export function aggregateCategoryScores(scoredPredictions) {
+  const totals = new Map();
+  const counts = new Map();
+  for (const item of Array.isArray(scoredPredictions) ? scoredPredictions : []) {
+    const category = String(item?.category || "other");
+    const score = Number(item?.score);
+    if (!Number.isFinite(score) || score < 0) continue;
+    totals.set(category, (totals.get(category) || 0) + score);
+    counts.set(category, (counts.get(category) || 0) + 1);
+  }
+  return new Map([...totals].map(([category, total]) => [
+    category, total / Math.max(1, counts.get(category) || 0)
+  ]));
+}
+
 // Reject frames where two different emotional styles are nearly tied. CLIP
 // similarities are not calibrated probabilities, so this is a conservative
 // relative-margin gate rather than a claim of statistical confidence.
@@ -466,10 +484,7 @@ export async function analyzeScenes(file, options = {}) {
       // Sum the softmax similarity assigned to all descriptions for each
       // category. Taking only the single highest prompt made one unusual
       // wording dominate the decision and caused false style matches.
-      const categoryScores = new Map();
-      for (const item of scored) {
-        categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
-      }
+      const categoryScores = aggregateCategoryScores(scored);
       // Keep near-tied emotional categories neutral instead of guessing a
       // style from a tiny CLIP lead over another plausible interpretation.
       const categoryDecision = selectVisualCategory(categoryScores);

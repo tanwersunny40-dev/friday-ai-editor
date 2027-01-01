@@ -64,6 +64,24 @@ export function areAdjacentSamples(previous, current, expectedSpacing) {
 // Keep sampling policy pure and testable. deviceMemory is a coarse browser
 // estimate, not free RAM; Android WebView commonly omits it, so default to
 // the conservative 4 GB tier instead of assuming the device's physical RAM.
+// Generate bounded nearby timestamps when a sampled frame cannot be decoded.
+// Returned times are real source timestamps; callers must store the successful
+// timestamp rather than pretending the requested frame was decoded.
+export function getFrameRetryTimes(time, duration, spacing) {
+  const t = Number(time), d = Number(duration), s = Number(spacing);
+  if (![t, d, s].every(Number.isFinite) || d <= 0 || s <= 0) return [];
+  const offset = Math.min(Math.max(0.35, s * 0.18), 2.5);
+  const candidates = [t - offset, t + offset, t - offset * 2, t + offset * 2];
+  const seen = new Set([t.toFixed(3)]);
+  return candidates.map((value) => Math.max(0.05, Math.min(d - 0.15, value)))
+    .filter((value) => {
+      const key = value.toFixed(3);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return Math.abs(value - t) >= 0.2;
+    });
+}
+
 export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   const duration = Number(videoDuration);
   if (!Number.isFinite(duration) || duration <= 0) {
@@ -441,26 +459,31 @@ export async function analyzeScenes(file, options = {}) {
       onProgress({ stage: "frames", current: i + 1, total: frameCount, phase: "extract" });
 
       let frame;
-      try {
-        frame = nativeFrameProvider
-          ? await withTimeout(Promise.resolve(nativeFrameProvider(time)).then(captureNativeFrame), 45000, "Native frame extraction")
-          : await captureFrame(video, time);
-      } catch (error) {
-        checkCancelled(options);
-        // A single damaged GOP or temporary Android decoder stall must not
-        // discard an otherwise usable 20–30 minute analysis. Skip only the
-        // failed sample; the final minimum-sample check prevents weak results.
+      let decodedTime = time;
+      let lastDecodeError = null;
+      const retryTimes = getFrameRetryTimes(time, videoDuration, sampling.actualInterval);
+      // If the requested timestamp lands in a damaged GOP, probe nearby source
+      // timestamps before counting this as a missing frame. Keep the successful
+      // timestamp as the evidence time; never relabel a neighboring frame.
+      for (const candidateTime of [time, ...retryTimes]) {
+        try {
+          frame = nativeFrameProvider
+            ? await withTimeout(Promise.resolve(nativeFrameProvider(candidateTime)).then(captureNativeFrame), 45000, "Native frame extraction")
+            : await captureFrame(video, candidateTime);
+          decodedTime = candidateTime;
+          break;
+        } catch (error) {
+          lastDecodeError = error;
+          checkCancelled(options);
+        }
+      }
+      if (!frame) {
         const failures = results.frameFailures || (results.frameFailures = []);
-        failures.push({ time, message: String(error?.message || error) });
-        // Do not compare the next readable frame with a stale frame from
-        // before this decode gap: that would inflate motion and can falsely
-        // boost fight/action scoring after a skipped GOP.
+        failures.push({ time, message: String(lastDecodeError?.message || lastDecodeError || "Frame decode failed") });
         previousSample = null;
         onProgress({
-          stage: "frames",
-          current: i + 1,
-          total: frameCount,
-          warning: "Skipped an unreadable frame at " + time.toFixed(1) + " seconds."
+          stage: "frames", current: i + 1, total: frameCount,
+          warning: "Skipped an unreadable frame near " + time.toFixed(1) + " seconds after nearby retries."
         });
         continue;
       }
@@ -512,7 +535,8 @@ export async function analyzeScenes(file, options = {}) {
       );
 
       results.push({
-        time,
+        time: decodedTime,
+        requestedTime: time,
         category: matchedCategory,
         label: matchedCategory,
         score: Number((selectedScore / totalSimilarity || 0).toFixed(5)),
@@ -547,7 +571,7 @@ export async function analyzeScenes(file, options = {}) {
     // Temporal consistency pass suppresses weak one-frame false positives
     // while retaining strong isolated moments and recovering borderline frames
     // when both neighboring samples agree on the same category.
-    const expectedSampleSpacing = videoDuration / Math.max(1, frameCount);
+    const expectedSampleSpacing = sampling.actualInterval;
     const rawCategories = results.map((item) => item.category);
     for (let index = 0; index < results.length; index++) {
       const item = results[index];

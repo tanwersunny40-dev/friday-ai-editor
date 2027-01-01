@@ -43,3 +43,47 @@ test("mixed mode only uses detected styles and reports missing categories", () =
 test("invalid or empty scenes fail clearly", () => {
   assert.throws(() => chooseStyleClips({ scenes: [], ranking: [] }, 10, 30, "fight"), /No clear fight moments/);
 });
+
+
+test("invalid and out-of-range samples are ignored instead of producing broken clips", () => {
+  const result = {
+    scenes: [
+      scene(5, "romantic"),
+      scene(Number.NaN, "romantic"),
+      scene(90, "romantic"),
+      { ...scene(15, "romantic"), segmentStart: 40, segmentEnd: 10 }
+    ],
+    framesAnalyzed: 20,
+    ranking: []
+  };
+  const selected = chooseStyleClips(result, 8, 30, "romantic");
+  assert.ok(selected.clips.every((clip) =>
+    Number.isFinite(clip.start) && Number.isFinite(clip.duration) &&
+    clip.start >= 0 && clip.start + clip.duration <= 30
+  ));
+  assert.ok(selected.selectedSourceDuration > 0);
+  assert.ok(selected.coverage > 0);
+});
+
+test("selected clips never overlap and report honest duration coverage", () => {
+  const result = {
+    scenes: [scene(5, "sad"), scene(5.5, "sad"), scene(20, "sad"), scene(35, "sad")],
+    framesAnalyzed: 40,
+    ranking: []
+  };
+  const selected = chooseStyleClips(result, 20, 45, "sad");
+  for (let i = 1; i < selected.clips.length; i++) {
+    assert.ok(selected.clips[i].start >=
+      selected.clips[i - 1].start + selected.clips[i - 1].duration - 0.001);
+  }
+  assert.equal(
+    selected.selectedSourceDuration,
+    selected.clips.reduce((sum, clip) => sum + clip.duration, 0)
+  );
+  assert.ok(selected.coverage <= 1);
+});
+
+test("unknown style and invalid duration fail with actionable messages", () => {
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 0, "sad"), /Video duration is invalid/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 30, "thriller"), /Unknown editing style/);
+});

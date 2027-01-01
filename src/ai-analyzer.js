@@ -64,6 +64,20 @@ export function areAdjacentSamples(previous, current, expectedSpacing) {
 // Keep sampling policy pure and testable. deviceMemory is a coarse browser
 // estimate, not free RAM; Android WebView commonly omits it, so default to
 // the conservative 4 GB tier instead of assuming the device's physical RAM.
+export function calculateFrameDifference(previousSample, currentSample, previousTime, currentTime, expectedSpacing) {
+  if (!Array.isArray(previousSample) || !Array.isArray(currentSample) ||
+      previousSample.length === 0 || previousSample.length !== currentSample.length ||
+      !areAdjacentSamples({ time: previousTime }, { time: currentTime }, expectedSpacing)) return 0;
+  let totalDifference = 0;
+  for (let index = 0; index < currentSample.length; index++) {
+    const previous = Number(previousSample[index]);
+    const current = Number(currentSample[index]);
+    if (!Number.isFinite(previous) || !Number.isFinite(current)) return 0;
+    totalDifference += Math.abs(current - previous);
+  }
+  return totalDifference / currentSample.length / 255;
+}
+
 export function getFrameEvidenceWindow(time, previousTime, nextTime, videoDuration, frameCount) {
   const duration = Number(videoDuration);
   const sampleTime = Number(time);
@@ -435,6 +449,8 @@ export async function analyzeScenes(file, options = {}) {
     const frameCount = sampling.frameCount;
     const results = [];
     let previousSample = null;
+    let previousSampleTime = null;
+    const expectedSampleSpacing = videoDuration / Math.max(1, frameCount);
 
     for (let i = 0; i < frameCount; i++) {
       checkCancelled(options);
@@ -454,6 +470,8 @@ export async function analyzeScenes(file, options = {}) {
         // failed sample; the final minimum-sample check prevents weak results.
         const failures = results.frameFailures || (results.frameFailures = []);
         failures.push({ time, message: String(error?.message || error) });
+        previousSample = null;
+        previousSampleTime = null;
         onProgress({
           stage: "frames",
           current: i + 1,
@@ -463,15 +481,11 @@ export async function analyzeScenes(file, options = {}) {
         continue;
       }
       checkCancelled(options);
-      let frameDifference = 0;
-      if (previousSample && previousSample.length === frame.sample.length) {
-        let totalDifference = 0;
-        for (let pixel = 0; pixel < frame.sample.length; pixel++) {
-          totalDifference += Math.abs(frame.sample[pixel] - previousSample[pixel]);
-        }
-        frameDifference = totalDifference / frame.sample.length / 255;
-      }
+      const frameDifference = calculateFrameDifference(
+        previousSample, frame.sample, previousSampleTime, time, expectedSampleSpacing
+      );
       previousSample = frame.sample;
+      previousSampleTime = time;
       onProgress({ stage: "classify", current: i + 1, total: frameCount });
       const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
       checkCancelled(options);
@@ -548,7 +562,6 @@ export async function analyzeScenes(file, options = {}) {
     // Temporal consistency pass suppresses weak one-frame false positives
     // while retaining strong isolated moments and recovering borderline frames
     // when both neighboring samples agree on the same category.
-    const expectedSampleSpacing = videoDuration / Math.max(1, frameCount);
     const rawCategories = results.map((item) => item.category);
     for (let index = 0; index < results.length; index++) {
       const item = results[index];

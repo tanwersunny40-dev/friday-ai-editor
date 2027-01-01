@@ -165,3 +165,18 @@ test("smile cues provide only a small comedy ranking boost", () => {
   assert.ok(getExpressionSupport({ expressionSignals: { available: true, meanSmileProbability: 0.95, smilingFaceCount: 2 } }, "comedy") <= 0.025);
   assert.equal(getExpressionSupport({ expressionSignals: { available: true, meanSmileProbability: 0.2, smilingFaceCount: 0 } }, "comedy"), 0);
 });
+
+
+test("sparse long-video frame differences do not boost fight clip scores", () => {
+  const base = [
+    scene(5, "fight", 0.6, { segmentStart: 0, segmentEnd: 10, frameDifference: 0 }),
+    scene(15, "fight", 0.6, { segmentStart: 10, segmentEnd: 20, frameDifference: 0 })
+  ];
+  const sparseMotion = base.map((item) => ({ ...item, frameDifference: 1, motionEvidenceValid: false }));
+  const closeMotion = base.map((item) => ({ ...item, frameDifference: 1, motionEvidenceValid: true }));
+  const plain = chooseStyleClips({ scenes: base, ranking: [] }, 8, 20, "fight");
+  const sparse = chooseStyleClips({ scenes: sparseMotion, ranking: [] }, 8, 20, "fight");
+  const close = chooseStyleClips({ scenes: closeMotion, ranking: [] }, 8, 20, "fight");
+  assert.equal(sparse.clips[0].score, plain.clips[0].score);
+  assert.ok(close.clips[0].score > plain.clips[0].score);
+});

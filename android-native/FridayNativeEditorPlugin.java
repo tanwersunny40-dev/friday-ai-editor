@@ -10,6 +10,8 @@ import android.media.MediaExtractor;
 import android.media.MediaMuxer;
 import android.media.MediaFormat;
 import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import java.nio.ByteBuffer;
 import android.net.Uri;
 import android.os.Build;
@@ -495,6 +497,21 @@ public class FridayNativeEditorPlugin extends Plugin {
         worker.execute(() -> {
         File cachedSource = null;
         try {
+            // Check free space before copying a potentially very large source.
+            StatFs initialStats = new StatFs(getContext().getCacheDir().getAbsolutePath());
+            long initialAvailable = initialStats.getAvailableBytes();
+            long declaredSourceBytes = querySourceSize(Uri.parse(uriText));
+            long estimatedSourceBytes = declaredSourceBytes > 0 ? declaredSourceBytes : 0L;
+            long preflightRequired = Math.max(512L * 1024L * 1024L,
+                estimatedSourceBytes > Long.MAX_VALUE / 3L ? Long.MAX_VALUE : estimatedSourceBytes * 3L);
+            if (initialAvailable < preflightRequired) {
+                exportStarting = false;
+                exportCancelled = false;
+                call.reject("Not enough free app storage before copying the source. Friday estimates at least " +
+                    (preflightRequired / (1024L * 1024L)) + " MB free; available: " +
+                    (initialAvailable / (1024L * 1024L)) + " MB. Free phone storage and retry.");
+                return;
+            }
             // Copy SAF/cloud-provider content URIs to a seekable app-cache file.
             // Media3 may request random access repeatedly when rendering many
             // clipped segments; some document providers cannot reliably seek.
@@ -502,7 +519,8 @@ public class FridayNativeEditorPlugin extends Plugin {
             final File sourceCache = cachedSource;
             StatFs cacheStats = new StatFs(getContext().getCacheDir().getAbsolutePath());
             long availableBytes = cacheStats.getAvailableBytes();
-            long requiredBytes = Math.max(256L * 1024L * 1024L, sourceCache.length());
+            long requiredBytes = Math.max(384L * 1024L * 1024L,
+                sourceCache.length() > Long.MAX_VALUE / 2L ? Long.MAX_VALUE : sourceCache.length() * 2L);
             if (availableBytes < requiredBytes) {
                 sourceCache.delete();
                 exportStarting = false;
@@ -594,6 +612,10 @@ public class FridayNativeEditorPlugin extends Plugin {
                 throw new IllegalArgumentException("Subtitle data was supplied, but no valid timed subtitle cues remained for MP4 rendering.");
             }
             List<EditedMediaItem> items = new ArrayList<>();
+            List<EditedMediaItem> lowResolutionItemsForFallback = new ArrayList<>();
+            final int compatibilityHeight = outputHeight >= 720 ? 480 : 360;
+            final int compatibilityWidth = "9:16".equals(aspect)
+                ? compatibilityHeight : (compatibilityHeight == 480 ? 854 : 640);
             // Compatibility retry without color effects, but retain both the
             // original source audio and requested timed subtitles.
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
@@ -754,6 +776,20 @@ public class FridayNativeEditorPlugin extends Plugin {
                     })
                     .setEffects(new Effects(Collections.emptyList(), fallbackVideoEffects))
                     .build());
+
+                Presentation compatibilityPresentation = Presentation.createForWidthAndHeight(
+                    compatibilityWidth, compatibilityHeight,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
+                List<Effect> compatibilityEffects = new ArrayList<>();
+                compatibilityEffects.add(compatibilityPresentation);
+                if (subtitleEffect != null) compatibilityEffects.add(subtitleEffect);
+                lowResolutionItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
+                    .setEffects(new Effects(Collections.emptyList(), compatibilityEffects))
+                    .build());
                 montageOffsetSeconds += clipOutputDurationSeconds;
             }
             if (exportCancelled) {
@@ -784,10 +820,17 @@ public class FridayNativeEditorPlugin extends Plugin {
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
             // Media3 Transformer is application-thread confined: construct, start,
             // query, cancel, and retry it only on the Android main thread.
+            final String encoderDiagnostic =
+                "H.264 encoder supports requested output size: " +
+                hasH264EncoderForSize("9:16".equals(aspect) ? outputHeight : (outputHeight == 480 ? 854 : 1280),
+                    "9:16".equals(aspect) ? (outputHeight == 480 ? 854 : 1280) : outputHeight) +
+                "; lower-resolution encoder available: " +
+                hasH264EncoderForSize(compatibilityWidth, compatibilityHeight) + ". ";
             final String sourceDiagnostic = "Native Android export failed for " + videoMime +
                 " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
                 " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
-                ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "): ";
+                ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "). " +
+                encoderDiagnostic + "Codec/decoder detail: ";
             getActivity().runOnUiThread(() -> {
                 try {
                 Transformer transformer = new Transformer.Builder(getContext())
@@ -817,7 +860,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
-                                Uri saved = saveToMovies(output, outputHeight, sourceHasAudio);
+                                int savedHeight = fallbackAttempt[0] >= 3 ? compatibilityHeight : outputHeight;
+                                Uri saved = saveToMovies(output, savedHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
                                 result.put("durationMs", exportResult.durationMs);
@@ -826,6 +870,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     result.put("warning", "Android could not export the optional background music. The selected video clips and original source audio were exported without the added music.");
                                 } else if (fallbackAttempt[0] == 2) {
                                     result.put("warning", "Android needed compatibility mode. The selected video clips and original source audio were exported, but some visual effects were removed.");
+                                } else if (fallbackAttempt[0] == 3) {
+                                    result.put("warning", "Android used low-resolution compatibility export (" + compatibilityHeight + "p) after higher-quality attempts failed. Original source audio and requested subtitles were retained.");
                                 }
                                 call.resolve(result);
                             } catch (Exception error) {
@@ -892,11 +938,26 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     error.addSuppressed(retryError);
                                 }
                             }
-                            // Never silently drop the original soundtrack. If the normal
-                            // export, no-added-music retry, and effects-free retry all fail,
-                            // stop and report the codec error instead of returning a silent MP4.
-                            if (fallbackAttempt[0] <= 2) {
+                            // Final retry lowers output resolution to reduce encoder
+                            // surface size and memory pressure, retaining original audio/subtitles.
+                            if (fallbackAttempt[0] <= 2 && !lowResolutionItemsForFallback.isEmpty()) {
                                 fallbackAttempt[0] = 3;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence lowResolutionSequence =
+                                        new EditedMediaItemSequence.Builder(lowResolutionItemsForFallback).build();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(lowResolutionSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
                             }
                             output.delete();
                             sourceCache.delete();
@@ -923,8 +984,43 @@ public class FridayNativeEditorPlugin extends Plugin {
             exportStarting = false;
             exportCancelled = false;
             call.reject("Could not prepare/start native Android export: " + error.getMessage(), error);
+        } finally {
+            if (cachedSource != null && !activeTransformerIsUsingSource(cachedSource)) {
+                try { cachedSource.delete(); } catch (Exception ignored) {}
+            }
         }
         });
+    }
+
+    private boolean activeTransformerIsUsingSource(File source) {
+        return activeTransformer != null || exportStarting;
+    }
+
+    private long querySourceSize(Uri source) {
+        try (Cursor cursor = getContext().getContentResolver().query(
+                source, new String[] { OpenableColumns.SIZE }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) return Math.max(0L, cursor.getLong(index));
+            }
+        } catch (Exception ignored) {}
+        return -1L;
+    }
+
+    private boolean hasH264EncoderForSize(int width, int height) {
+        try {
+            MediaCodecList codecs = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : codecs.getCodecInfos()) {
+                if (!info.isEncoder()) continue;
+                for (String type : info.getSupportedTypes()) {
+                    if (!MimeTypes.VIDEO_H264.equalsIgnoreCase(type)) continue;
+                    MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
+                    MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
+                    if (video != null && video.areSizeAndRateSupported(width, height, 30.0)) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     private File copySourceToCache(Uri source) throws Exception {

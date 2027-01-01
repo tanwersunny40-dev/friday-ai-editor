@@ -78,3 +78,14 @@ test("insufficient evidence reports a duration shortfall rather than duplicating
   assert.ok(selected.selectedDuration < 40);
   assert.match(selected.outputNotice, /not enough to safely fill/);
 });
+
+test("neutral sampled frames keep separate matching moments as separate runs", () => {
+  const scenes = [
+    scene(5, "romantic", 0.8, { segmentStart: 0, segmentEnd: 10 }),
+    scene(15, "other", 0.8, { segmentStart: 10, segmentEnd: 20 }),
+    scene(25, "romantic", 0.8, { segmentStart: 20, segmentEnd: 30 })
+  ];
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: 3 }, 18, 30, "romantic");
+  assert.ok(selected.clips.length >= 2, "separated moments should not be merged into one continuous run");
+  assert.ok(selected.clips[0].start + selected.clips[0].duration <= selected.clips[1].start);
+});

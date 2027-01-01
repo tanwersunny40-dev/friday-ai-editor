@@ -19,13 +19,17 @@ function requestedScore(scene, category) {
 
 function sceneBounds(scene, index, scenes, videoDuration) {
   const fallbackHalf = Math.max(1, videoDuration / Math.max(2, scenes.length) / 2);
-  const start = Number.isFinite(scene.segmentStart)
+  const rawStart = Number.isFinite(scene.segmentStart)
     ? scene.segmentStart
     : Math.max(0, scene.time - fallbackHalf);
-  const end = Number.isFinite(scene.segmentEnd)
+  const rawEnd = Number.isFinite(scene.segmentEnd)
     ? scene.segmentEnd
     : Math.min(videoDuration, scene.time + fallbackHalf);
-  return [clamp(start, 0, videoDuration), clamp(end, start, videoDuration)];
+  // Clamp the start first, then clamp the end against that already-safe
+  // start. An out-of-range raw start must not push the end beyond the source.
+  const start = clamp(rawStart, 0, videoDuration);
+  const end = Math.max(start, Math.min(videoDuration, Number(rawEnd) || 0));
+  return [start, end];
 }
 
 function buildEvidenceRuns(scenes, category, videoDuration) {
@@ -112,7 +116,19 @@ function makeCandidates(runs, category, targetDuration) {
 }
 
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
-  const target = clamp(sourceTargetDuration, 0, videoDuration);
+  const safeVideoDuration = Number(videoDuration);
+  const requestedDuration = Number(sourceTargetDuration);
+  if (!Number.isFinite(safeVideoDuration) || safeVideoDuration <= 0) {
+    throw new Error("Video duration must be a positive finite number before selecting clips.");
+  }
+  if (!Number.isFinite(requestedDuration) || requestedDuration <= 0) {
+    throw new Error("Requested output duration must be a positive finite number.");
+  }
+  if (!["romantic", "sad", "fight", "comedy", "mixed"].includes(style)) {
+    throw new Error("Choose a supported Friday editing style before selecting clips.");
+  }
+  videoDuration = safeVideoDuration;
+  const target = clamp(requestedDuration, 0, videoDuration);
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : [style];

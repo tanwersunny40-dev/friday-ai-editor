@@ -1146,6 +1146,7 @@ async function exportVideo() {
         clips,
         selectedStyle: state.style
       });
+      state.outputNotice = [state.outputNotice, state.aiBrainReport.summary].filter(Boolean).join(" ");
       // Keep the native export payload in scope even when subtitles are off
       // or subtitle generation fails; in those cases pass an empty cue list.
       let outputTimelineChunks = [];
@@ -1349,6 +1350,7 @@ async function exportVideo() {
       clips,
       selectedStyle: state.style
     });
+    state.outputNotice = [state.outputNotice, state.aiBrainReport.summary].filter(Boolean).join(" ");
     // Beat snapping remains disabled until audio can be extracted reliably
     // from MP4 containers without decoding the full source into Android RAM.
     const videoFilter = getVideoFilter();

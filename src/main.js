@@ -1172,7 +1172,7 @@ async function exportVideo() {
             try {
               state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
                 if (event.stage === "transcribe") {
-                  setStatus("Whisper Base is transcribing selected dialogue on this phone...");
+                  setStatus("Whisper Tiny is transcribing selected dialogue on this phone...");
                 } else if (event.stage === "translate") {
                   setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
                 } else if (typeof event.progress === "number") {
@@ -1384,7 +1384,7 @@ async function exportVideo() {
         foundAudioChunk = true;
         const captions = await createSubtitles(wav, clip.duration, target, (event) => {
           if (event.stage === "translate") setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · translating line " + event.current + "/" + event.total);
-          else setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · loading Whisper Base");
+          else setStatus("Subtitle clip " + (chunkIndex + 1) + "/" + expectedChunks + " · loading Whisper Tiny");
         }, () => state.cancelRequested);
         if (state.cancelRequested) throw new Error("Export cancelled by user.");
         for (const caption of captions) {

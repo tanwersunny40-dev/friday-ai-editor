@@ -74,3 +74,35 @@ test("dialogue input is ignored; Visual AI Brain is strictly visual-only", () =>
   assert.equal(second.dialogueUsed, false);
   assert.match(second.model, /visual-only/);
 });
+
+
+test("alternating confident styles do not combine into false temporal support", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.48 }, { category: "sad", score: 0.08 }] },
+    { time: 3, predictions: [{ category: "sad", score: 0.47 }, { category: "fight", score: 0.09 }] },
+    { time: 5, predictions: [{ category: "fight", score: 0.46 }, { category: "sad", score: 0.08 }] },
+    { time: 7, predictions: [{ category: "sad", score: 0.48 }, { category: "fight", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 10 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+  assert.equal(report.clipReports[0].visualSupport, 0);
+});
+
+test("duplicate prompts in one frame are averaged instead of double-counted", () => {
+  const scenes = [1, 3, 5].map((time) => ({
+    time,
+    predictions: [
+      { category: "comedy", score: 0.40 },
+      { category: "comedy", score: 0.42 },
+      { category: "sad", score: 0.08 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "comedy", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "comedy");
+  assert.equal(report.clipReports[0].visualSupport, 1);
+  assert.equal(report.clipReports[0].longestConsistentRun, 3);
+});

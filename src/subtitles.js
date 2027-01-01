@@ -13,6 +13,19 @@ async function getPipeline() {
 let asrPromise;
 const translationPromises = new Map();
 
+export function withSubtitleTimeout(task, timeoutMs, label = "Subtitle operation") {
+  const limit = Number(timeoutMs);
+  if (!Number.isFinite(limit) || limit <= 0) {
+    return Promise.reject(new Error("Subtitle timeout must be a positive finite number."));
+  }
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label + " timed out after " +
+      Math.round(limit / 1000) + " seconds. Keep Friday open and retry with a shorter highlight if needed.")), limit);
+  });
+  return Promise.race([Promise.resolve(task), timeout]).finally(() => clearTimeout(timer));
+}
+
 // Whisper Tiny is substantially lighter for Android WebView CPU/WASM. Keep
 // Base on desktop where memory/compute headroom is usually better. This avoids
 // making subtitle generation dominate the editing time on mid-range phones.
@@ -101,15 +114,15 @@ async function translateText(text, target, onProgress) {
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.
   if (hasJapanese(text)) {
-    const japaneseToEnglish = await getTranslator("Xenova/opus-mt-ja-en", onProgress);
-    const englishResult = await japaneseToEnglish(text, { max_new_tokens: 256 });
+    const japaneseToEnglish = await withSubtitleTimeout(getTranslator("Xenova/opus-mt-ja-en", onProgress), 120000, "Japanese translation model loading");
+    const englishResult = await withSubtitleTimeout(japaneseToEnglish(text, { max_new_tokens: 256 }), 90000, "Japanese subtitle translation");
     const englishText = Array.isArray(englishResult)
       ? englishResult[0]?.translation_text
       : englishResult?.translation_text;
     if (!englishText) throw new Error("Japanese-to-English model returned no translated text.");
     if (requestedTarget === "en") return englishText;
-    const englishToHindi = await getTranslator("Xenova/opus-mt-en-hi", onProgress);
-    const hindiResult = await englishToHindi(englishText, { max_new_tokens: 256 });
+    const englishToHindi = await withSubtitleTimeout(getTranslator("Xenova/opus-mt-en-hi", onProgress), 120000, "Hindi translation model loading");
+    const hindiResult = await withSubtitleTimeout(englishToHindi(englishText, { max_new_tokens: 256 }), 90000, "Hindi subtitle translation");
     const hindiText = Array.isArray(hindiResult)
       ? hindiResult[0]?.translation_text
       : hindiResult?.translation_text;
@@ -120,8 +133,8 @@ async function translateText(text, target, onProgress) {
   const model = requestedTarget === "en"
     ? "Xenova/opus-mt-hi-en"
     : "Xenova/opus-mt-en-hi";
-  const translator = await getTranslator(model, onProgress);
-  const result = await translator(text, { max_new_tokens: 256 });
+  const translator = await withSubtitleTimeout(getTranslator(model, onProgress), 120000, "Translation model loading");
+  const result = await withSubtitleTimeout(translator(text, { max_new_tokens: 256 }), 90000, "Subtitle translation");
   const translated = Array.isArray(result) ? result[0]?.translation_text : result?.translation_text;
   if (!translated) throw new Error("Translation model returned no translated text.");
   return translated;
@@ -206,7 +219,7 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
     }
   }
   checkCancelled();
-  const asr = await getASR(onProgress);
+  const asr = await withSubtitleTimeout(getASR(onProgress), 180000, "Whisper model loading");
   checkCancelled();
   onProgress({ stage: "transcribe", model: getASRModel().includes("tiny") ? "Whisper Tiny (Android fast mode)" : "Whisper Base", sampleRate: targetRate });
   // Shorter overlapping windows reduce missed words around long dialogue/music

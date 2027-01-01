@@ -1146,7 +1146,7 @@ async function exportVideo() {
         clips,
         selectedStyle: state.style
       });
-      state.outputNotice = [state.outputNotice, state.aiBrainReport.summary].filter(Boolean).join(" ");
+      state.outputNotice = [selection.outputNotice, state.aiBrainReport.summary, state.aiBrainReport.warning].filter(Boolean).join(" ");
       // Keep the native export payload in scope even when subtitles are off
       // or subtitle generation fails; in those cases pass an empty cue list.
       let outputTimelineChunks = [];
@@ -1207,9 +1207,7 @@ async function exportVideo() {
                 dialogueChunks: state.subtitleChunks,
                 selectedStyle: state.style
               });
-              if (state.aiBrainReport.warning) {
-                state.outputNotice = [state.outputNotice, state.aiBrainReport.warning].filter(Boolean).join(" ");
-              }
+              state.outputNotice = [selection.outputNotice, state.aiBrainReport.summary, state.aiBrainReport.warning].filter(Boolean).join(" ");
               console.info("Friday AI Brain report:", state.aiBrainReport);
             } finally {
               state.nativeSubtitleProcessing = false;
@@ -1350,7 +1348,7 @@ async function exportVideo() {
       clips,
       selectedStyle: state.style
     });
-    state.outputNotice = [state.outputNotice, state.aiBrainReport.summary].filter(Boolean).join(" ");
+    state.outputNotice = [selection.outputNotice, state.aiBrainReport.summary, state.aiBrainReport.warning].filter(Boolean).join(" ");
     // Beat snapping remains disabled until audio can be extracted reliably
     // from MP4 containers without decoding the full source into Android RAM.
     const videoFilter = getVideoFilter();
@@ -1435,9 +1433,7 @@ async function exportVideo() {
          selectedStyle: state.style,
          dialogueTimeline: "source"
        });
-       if (state.aiBrainReport.warning) {
-         state.outputNotice = [state.outputNotice, state.aiBrainReport.warning].filter(Boolean).join(" ");
-       }
+       state.outputNotice = [selection.outputNotice, state.aiBrainReport.summary, state.aiBrainReport.warning].filter(Boolean).join(" ");
        console.info("Friday AI Brain report:", state.aiBrainReport);
       // Remap original-video caption times into the concatenated montage timeline.
       let montageOffset = 0;

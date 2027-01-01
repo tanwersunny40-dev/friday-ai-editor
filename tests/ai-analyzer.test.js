@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getSamplingPlan } from "../src/ai-analyzer.js";
+import { getSamplingPlan, selectVisualCategory } from "../src/ai-analyzer.js";
 
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
@@ -32,4 +32,26 @@ test("desktop sampling uses smaller device-memory-specific caps", () => {
 test("invalid video durations are rejected before sampling", () => {
   assert.throws(() => getSamplingPlan(0, 4, true), /positive finite number/);
   assert.throws(() => getSamplingPlan(Number.NaN, 4, true), /positive finite number/);
+});
+
+test("ambiguous ties between emotional styles remain unclassified", () => {
+  const decision = selectVisualCategory(new Map([
+    ["romantic", 0.31], ["sad", 0.30], ["fight", 0.05], ["comedy", 0.04], ["other", 0.12]
+  ]));
+  assert.equal(decision.matchedCategory, "other");
+});
+
+test("clear style lead over other styles and neutral footage is retained", () => {
+  const decision = selectVisualCategory(new Map([
+    ["fight", 0.48], ["romantic", 0.08], ["sad", 0.06], ["comedy", 0.04], ["other", 0.14]
+  ]));
+  assert.equal(decision.matchedCategory, "fight");
+  assert.ok(decision.styleMargin >= 0.025);
+});
+
+test("a strong style that does not beat neutral remains unclassified", () => {
+  const decision = selectVisualCategory(new Map([
+    ["sad", 0.25], ["romantic", 0.08], ["fight", 0.05], ["comedy", 0.04], ["other", 0.30]
+  ]));
+  assert.equal(decision.matchedCategory, "other");
 });

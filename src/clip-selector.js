@@ -143,6 +143,28 @@ function makeCandidates(runs, category, targetDuration) {
   return candidates;
 }
 
+function interleaveBySourceRun(candidates) {
+  // A strong, long scene must not monopolize the montage when other
+  // independently detected moments of the requested style are available.
+  const groups = new Map();
+  for (const candidate of candidates) {
+    const key = candidate.sourceRun;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(candidate);
+  }
+  const rankedGroups = [...groups.values()]
+    .map((items) => items.sort((a, b) => b.score - a.score))
+    .sort((a, b) => b[0].score - a[0].score);
+  const pool = [];
+  const max = Math.max(0, ...rankedGroups.map((items) => items.length));
+  for (let rank = 0; rank < max; rank++) {
+    for (const items of rankedGroups) {
+      if (items[rank]) pool.push(items[rank]);
+    }
+  }
+  return pool;
+}
+
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
   const safeVideoDuration = Number(videoDuration);
   const requestedDuration = Number(sourceTargetDuration);
@@ -164,8 +186,9 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
   const candidatesByCategory = {};
   for (const category of categories) {
     const runs = buildEvidenceRuns(scenes, category, videoDuration);
-    candidatesByCategory[category] = makeCandidates(runs, category, target)
-      .sort((a, b) => b.score - a.score);
+    candidatesByCategory[category] = interleaveBySourceRun(
+      makeCandidates(runs, category, target)
+    );
   }
   const available = categories.filter((category) => candidatesByCategory[category].length);
   if (!available.length) {
@@ -193,7 +216,6 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     }
   } else {
     pool = candidatesByCategory[style].slice();
-    pool.sort((a, b) => b.score - a.score);
   }
   const selected = [];
   const counts = Object.fromEntries(categories.map((category) => [category, 0]));

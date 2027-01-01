@@ -608,13 +608,13 @@ export async function analyzeScenes(file, options = {}) {
       }));
 
     return {
-      model: "CLIP visual similarity with temporal consistency and optional browser face boxes",
+      model: "CLIP visual similarity with temporal consistency and native Android ML Kit or optional browser face boxes",
       framesAnalyzed: results.length,
       skippedFrames: frameFailures.length,
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples. Android frame limits are 10 (reported memory <=2 GB), 90 (<=4 GB), 120 (<=6 GB) and 144 (>6 GB); when Android WebView hides deviceMemory, Friday assumes the conservative 4 GB tier. For a 30-minute video this means at most 90 frames (about 20 seconds apart) on that default tier. Desktop limits are 12, 32 and 48 frames by reported memory tier. Frames are processed serially, so analysis time depends heavily on the phone and model runtime; no completion-time guarantee is possible without device benchmarks. Optional browser FaceDetector supplies face boxes only—not emotion, tears, eye gaze or lip movement. Audio/dialogue emotion analysis, temporal action recognition and story understanding are not implemented in this visual analyzer. Scores are normalized shares of CLIP prompt similarity with a relative category margin; they are not calibrated probabilities or real-world confidence percentages. Hybrid mode runs visual inference locally and uses cached model files when available; deviceMemory is only an estimate, not free RAM.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples. Android frame limits are 10 (reported memory <=2 GB), 90 (<=4 GB), 120 (<=6 GB) and 144 (>6 GB); when Android WebView hides deviceMemory, Friday assumes the conservative 4 GB tier. For a 30-minute video this means at most 90 frames (about 20 seconds apart) on that default tier. Desktop limits are 12, 32 and 48 frames by reported memory tier. Frames are processed serially, so analysis time depends heavily on the phone and model runtime; no completion-time guarantee is possible without device benchmarks. Android frame extraction uses on-device ML Kit face localization; browser analysis uses FaceDetector only when that API exists. Both supply face boxes only—not emotion, tears, eye gaze or lip movement. Audio/dialogue emotion analysis, temporal action recognition and story understanding are not implemented in this visual analyzer. Scores are normalized shares of CLIP prompt similarity with a relative category margin; they are not calibrated probabilities or real-world confidence percentages. Hybrid mode runs visual inference locally and uses cached model files when available; deviceMemory is only an estimate, not free RAM.`
     };
   } finally {
     if (ownsVideo && video) {

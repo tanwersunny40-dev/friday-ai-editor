@@ -1141,6 +1141,11 @@ async function exportVideo() {
       const selection = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration, state.style);
       const clips = selection.clips;
       state.outputNotice = selection.outputNotice;
+      state.aiBrainReport = buildEmotionBrainReport({
+        scenes: state.analysisResult?.scenes || [],
+        clips,
+        selectedStyle: state.style
+      });
       // Keep the native export payload in scope even when subtitles are off
       // or subtitle generation fails; in those cases pass an empty cue list.
       let outputTimelineChunks = [];
@@ -1339,6 +1344,11 @@ async function exportVideo() {
     const selection = chooseStyleClips(state.analysisResult, sourceDurationTarget, metadata.duration, state.style);
     let clips = selection.clips;
     state.outputNotice = selection.outputNotice;
+    state.aiBrainReport = buildEmotionBrainReport({
+      scenes: state.analysisResult?.scenes || [],
+      clips,
+      selectedStyle: state.style
+    });
     // Beat snapping remains disabled until audio can be extracted reliably
     // from MP4 containers without decoding the full source into Android RAM.
     const videoFilter = getVideoFilter();

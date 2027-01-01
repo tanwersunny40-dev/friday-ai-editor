@@ -65,20 +65,22 @@ function visualEvidence(scenes, start, end) {
     }
   }
   for (const style of STYLES) supportByStyle[style] = supportCounts[style] / frames.length;
-  const support = supportByStyle[bestStyle] / frames.length;
+  const support = supportByStyle[bestStyle];
+  const supportFrameCount = supportCounts[bestStyle];
   const minimumSupportFrames = frames.length === 1 ? 1 : 2;
   const strongestStyle = bestScore >= 0.12 && lead >= 0.025 &&
-    support >= 0.25 && supportByStyle[bestStyle] >= minimumSupportFrames
+    support >= 0.25 && supportFrameCount >= minimumSupportFrames
       ? bestStyle : "uncertain";
 
   return {
     scores,
     supportByStyle: Object.fromEntries(STYLES.map((style) => [
-      style, Number((supportByStyle[style] / frames.length).toFixed(3))
+      style, Number(supportByStyle[style].toFixed(3))
     ])),
     frames: frames.length,
     support,
     longestRun,
+    supportFrameCount,
     lead,
     strongestStyle
   };
@@ -99,6 +101,7 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visualFrames: visual.frames,
       visualScores: visual.scores,
       visualSupport: Number(visual.support.toFixed(3)),
+      visualSupportFrames: visual.supportFrameCount,
       supportByStyle: visual.supportByStyle,
       longestConsistentRun: visual.longestRun,
       visualLead: Number(visual.lead.toFixed(5)),

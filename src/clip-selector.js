@@ -115,8 +115,14 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     category,
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(safeVideoDuration, scene.time + clipLength / 2);
+      const rawSegmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
+      const rawSegmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(safeVideoDuration, scene.time + clipLength / 2);
+      // A sample represents one instant, not every second in a potentially
+      // 45-second sparse sampling cell. Keep the selectable highlight tightly
+      // centered on the observed frame rather than cutting unobserved footage.
+      const sampleWindow = Math.min(8, Math.max(clipLength, 2.5));
+      const segmentStart = Math.max(rawSegmentStart, scene.time - sampleWindow / 2, 0);
+      const segmentEnd = Math.min(rawSegmentEnd, scene.time + sampleWindow / 2, safeVideoDuration);
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {

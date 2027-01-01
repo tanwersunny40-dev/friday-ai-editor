@@ -4,17 +4,17 @@ import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames } from "
 
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
-  assert.equal(getSamplingPlan(duration, 2, true).frameCount, 10);
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 90);
-  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 120);
-  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 144);
+  assert.equal(getSamplingPlan(duration, 2, true).frameCount, 8);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 48);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 60);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 72);
 });
 
 test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () => {
   const plan = getSamplingPlan(30 * 60, undefined, true);
   assert.equal(plan.memoryTier, 4);
-  assert.equal(plan.frameCount, 90);
-  assert.equal(plan.actualInterval, 20);
+  assert.equal(plan.frameCount, 48);
+  assert.equal(plan.actualInterval, 37.5);
 });
 
 test("short videos use the target interval without exceeding the frame cap", () => {

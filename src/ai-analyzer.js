@@ -434,6 +434,10 @@ export async function analyzeScenes(file, options = {}) {
         // failed sample; the final minimum-sample check prevents weak results.
         const failures = results.frameFailures || (results.frameFailures = []);
         failures.push({ time, message: String(error?.message || error) });
+        // Do not compare the next readable frame with a stale frame from
+        // before this decode gap: that would inflate motion and can falsely
+        // boost fight/action scoring after a skipped GOP.
+        previousSample = null;
         onProgress({
           stage: "frames",
           current: i + 1,

@@ -49,6 +49,7 @@ test("invalid and out-of-range samples are ignored instead of producing broken c
   const result = {
     scenes: [
       scene(5, "romantic"),
+      scene(20, "romantic"),
       scene(Number.NaN, "romantic"),
       scene(90, "romantic"),
       { ...scene(15, "romantic"), segmentStart: 40, segmentEnd: 10 }

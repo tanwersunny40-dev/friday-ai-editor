@@ -35,9 +35,18 @@ test("creative styles make restrained changes without changing exposure", () => 
 });
 
 test("preview and export filter strings are generated and finite for missing stats", () => {
-  assert.match(autoGradeCss({}, "romantic", 70), /^brightness\(/);
+  assert.match(autoGradeCss({}, "romantic", 70), /^brightness\\(/);
   assert.match(autoGradeFfmpeg({}, "romantic", 70), /^eq=brightness=/);
   assert.doesNotMatch(autoGradeFfmpeg({ brightness: NaN, saturation: Infinity }, "sad", 70), /NaN|Infinity/);
+});
+
+test("null frame statistics safely use neutral defaults", () => {
+  assert.doesNotThrow(() => getAutoGrade(null, "romantic", 70));
+  assert.match(autoGradeCss(null, "romantic", 70), /^brightness\\(/);
+  assert.match(autoGradeFfmpeg(null, "romantic", 70), /^eq=brightness=/);
+  assert.deepEqual(getAutoGrade(null, "normal", 0), {
+    brightness: 0, contrast: 1, saturation: 1, red: 1, blue: 1
+  });
 });
 
 test("shadow-heavy scenes receive a restrained lift without washing out highlights", () => {

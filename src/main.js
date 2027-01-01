@@ -6,6 +6,7 @@ import { analyzeScenes } from "./ai-analyzer.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 import { createSubtitles, toSRT } from "./subtitles.js";
 import { chooseStyleClips } from "./clip-selector.js";
+import { autoGradeCss, autoGradeFfmpeg } from "./auto-filter.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
 
@@ -604,25 +605,7 @@ function getStyleFilter(style = state.style) {
 }
 
 function getAdaptiveFrameFilter(stats = {}, style = state.style) {
-  const brightness = Math.max(0, Math.min(1, Number(stats.brightness ?? 0.5)));
-  const saturation = Math.max(0, Math.min(1, Number(stats.saturation ?? 0.3)));
-  const contrast = Math.max(0, Math.min(0.5, Number(stats.contrast ?? 0.18)));
-  const warmth = Math.max(-1, Math.min(1, Number(stats.warmth ?? 0)));
-  const amount = Math.max(0, Math.min(1, state.filterIntensity / 100));
-  const brightnessFix = Math.max(-0.09, Math.min(0.09, (0.48 - brightness) * 0.28)) * amount;
-  let saturationGain = Math.max(0.88, Math.min(1.24, 1.08 + (0.34 - saturation) * 0.42));
-  let contrastGain = Math.max(0.98, Math.min(1.16, 1.06 + (0.20 - contrast) * 0.28));
-  let red = 1, blue = 1;
-  if (warmth > 0.055) { red -= Math.min(0.045, warmth * 0.10); blue += Math.min(0.045, warmth * 0.10); }
-  else if (warmth < -0.055) { red += Math.min(0.045, -warmth * 0.10); blue -= Math.min(0.045, -warmth * 0.10); }
-  if (style === "sad") { saturationGain *= 0.94; blue += 0.025; }
-  if (style === "romantic") { red += 0.025; saturationGain *= 1.02; }
-  if (style === "fight") contrastGain += 0.035;
-  if (style === "comedy") saturationGain *= 1.04;
-  saturationGain = 1 + (saturationGain - 1) * amount;
-  contrastGain = 1 + (contrastGain - 1) * amount;
-  red = 1 + (red - 1) * amount; blue = 1 + (blue - 1) * amount;
-  return "eq=brightness=" + brightnessFix.toFixed(3) + ":saturation=" + saturationGain.toFixed(3) + ":contrast=" + contrastGain.toFixed(3) + ",colorbalance=rs=" + (red - 1).toFixed(3) + ":bs=" + (blue - 1).toFixed(3);
+  return autoGradeFfmpeg(stats, style, state.filterIntensity);
 }
 
 function getProfessionalFilter(visualStats, style = state.style) {
@@ -688,20 +671,7 @@ function getPreviewVisualStats(video) {
 }
 
 function getAdaptivePreviewCss(stats, style) {
-  const brightness = Math.max(0, Math.min(1, Number(stats?.brightness ?? 0.5)));
-  const saturation = Math.max(0, Math.min(1, Number(stats?.saturation ?? 0.3)));
-  const contrast = Math.max(0, Math.min(0.5, Number(stats?.contrast ?? 0.18)));
-  const warmth = Math.max(-1, Math.min(1, Number(stats?.warmth ?? 0)));
-  const amount = Math.max(0, Math.min(1, state.filterIntensity / 100));
-  let bright = 1 + Math.max(-0.09, Math.min(0.09, (0.48 - brightness) * 0.28)) * amount;
-  let sat = 1 + (Math.max(0.88, Math.min(1.24, 1.08 + (0.34 - saturation) * 0.42)) - 1) * amount;
-  let cont = 1 + (Math.max(0.98, Math.min(1.16, 1.06 + (0.20 - contrast) * 0.28)) - 1) * amount;
-  let sepia = Math.max(-0.045, Math.min(0.045, -warmth * 0.07)) * amount;
-  if (style === "sad") { sat *= 1 - 0.06 * amount; sepia -= 0.012 * amount; }
-  if (style === "romantic") { sat *= 1 + 0.02 * amount; sepia += 0.025 * amount; }
-  if (style === "fight") cont *= 1 + 0.035 * amount;
-  if (style === "comedy") sat *= 1 + 0.04 * amount;
-  return "brightness(" + bright.toFixed(3) + ") saturate(" + sat.toFixed(3) + ") contrast(" + cont.toFixed(3) + ") sepia(" + Math.max(0, sepia).toFixed(3) + ")";
+  return autoGradeCss(stats, style, state.filterIntensity);
 }
 
 function updateFilterPreview() {

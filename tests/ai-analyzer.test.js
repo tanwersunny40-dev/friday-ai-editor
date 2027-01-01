@@ -1,6 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames } from "../src/ai-analyzer.js";
+import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, aggregateCategoryScores } from "../src/ai-analyzer.js";
+
+test("emotion category aggregation is not biased by prompt count", () => {
+  const scores = aggregateCategoryScores([
+    { category: "sad", score: 0.20 },
+    { category: "sad", score: 0.30 },
+    { category: "sad", score: 0.40 },
+    { category: "sad", score: 0.50 },
+    { category: "other", score: 0.35 },
+    { category: "other", score: 0.35 },
+    { category: "other", score: 0.35 }
+  ]);
+  assert.equal(scores.get("sad"), 0.35);
+  assert.equal(scores.get("other"), 0.35);
+  assert.equal(selectVisualCategory(scores).matchedCategory, "other");
+});
+
+test("emotion category averages preserve a clear visual style lead", () => {
+  const scores = aggregateCategoryScores([
+    { category: "fight", score: 0.50 },
+    { category: "fight", score: 0.48 },
+    { category: "fight", score: 0.52 },
+    { category: "fight", score: 0.50 },
+    { category: "sad", score: 0.10 },
+    { category: "romantic", score: 0.08 },
+    { category: "comedy", score: 0.06 },
+    { category: "other", score: 0.12 },
+    { category: "other", score: 0.10 },
+    { category: "other", score: 0.11 }
+  ]);
+  assert.equal(selectVisualCategory(scores).matchedCategory, "fight");
+});
 
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;

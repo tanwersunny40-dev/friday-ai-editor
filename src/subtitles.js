@@ -49,7 +49,7 @@ export function cleanTranscriptText(value) {
     .trim();
   if (!text) return "";
   const tokens = text.split(" ");
-  for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 3; size--) {
+  for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 2; size--) {
     let changed = true;
     while (changed && tokens.length >= size * 2) {
       changed = false;

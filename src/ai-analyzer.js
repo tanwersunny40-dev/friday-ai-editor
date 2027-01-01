@@ -64,6 +64,25 @@ export function areAdjacentSamples(previous, current, expectedSpacing) {
 // Keep sampling policy pure and testable. deviceMemory is a coarse browser
 // estimate, not free RAM; Android WebView commonly omits it, so default to
 // the conservative 4 GB tier instead of assuming the device's physical RAM.
+export function getFrameEvidenceWindow(time, previousTime, nextTime, videoDuration, frameCount) {
+  const duration = Number(videoDuration);
+  const sampleTime = Number(time);
+  const count = Number(frameCount);
+  if (!Number.isFinite(duration) || duration <= 0 ||
+      !Number.isFinite(sampleTime) || !Number.isFinite(count) || count <= 0) {
+    throw new Error("Frame evidence window requires valid time, duration and frame count.");
+  }
+  const previous = Number(previousTime);
+  const next = Number(nextTime);
+  const radius = Math.min(5, duration / Math.max(2, count * 2));
+  return {
+    start: Math.max(0, sampleTime - radius,
+      Number.isFinite(previous) ? (previous + sampleTime) / 2 : 0),
+    end: Math.min(duration, sampleTime + radius,
+      Number.isFinite(next) ? (sampleTime + next) / 2 : duration)
+  };
+}
+
 export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   const duration = Number(videoDuration);
   if (!Number.isFinite(duration) || duration <= 0) {
@@ -572,17 +591,11 @@ export async function analyzeScenes(file, options = {}) {
       // 20–40 second sampling cell. Keep selected footage close to the frame
       // that was actually classified; neighboring samples may extend it only
       // when they independently support the same category.
-      const evidenceRadius = Math.min(5, videoDuration / Math.max(2, frameCount * 2));
-      const segmentStart = Math.max(
-        item.time - evidenceRadius,
-        previous ? (previous.time + item.time) / 2 : 0
+      const window = getFrameEvidenceWindow(
+        item.time, previous?.time, next?.time, videoDuration, frameCount
       );
-      const segmentEnd = Math.min(
-        item.time + evidenceRadius,
-        next ? (item.time + next.time) / 2 : videoDuration
-      );
-      item.segmentStart = Math.max(0, Math.min(videoDuration, segmentStart));
-      item.segmentEnd = Math.max(item.segmentStart, Math.min(videoDuration, segmentEnd));
+      item.segmentStart = window.start;
+      item.segmentEnd = Math.max(window.start, window.end);
     }
 
     // Group only truly adjacent samples. Skipping "other" samples here

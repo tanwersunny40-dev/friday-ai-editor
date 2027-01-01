@@ -41,3 +41,21 @@ test("invalid video durations are rejected before model work starts", () => {
   assert.throws(() => getAnalysisFrameBudget(0, 4, true), /positive finite number/);
   assert.throws(() => getAnalysisFrameBudget(Number.NaN, 4, true), /positive finite number/);
 });
+
+test("ambiguous category scores stay neutral instead of forcing a style", async () => {
+  const { classifyCategoryScores } = await import("../src/scene-scoring.js");
+  assert.equal(classifyCategoryScores(new Map([["sad", 0.2], ["other", 0.19]])).category, "other");
+});
+
+test("clear category lead selects the matching style with bounded confidence", async () => {
+  const { classifyCategoryScores } = await import("../src/scene-scoring.js");
+  const result = classifyCategoryScores(new Map([["fight", 0.42], ["sad", 0.1], ["other", 0.2]]));
+  assert.equal(result.category, "fight");
+  assert.equal(result.score, 0.42);
+  assert.ok(result.margin > 0.015 && result.score <= 1);
+});
+
+test("non-finite category scores cannot win classification", async () => {
+  const { classifyCategoryScores } = await import("../src/scene-scoring.js");
+  assert.equal(classifyCategoryScores(new Map([["comedy", Number.NaN], ["other", 0.4]])).category, "other");
+});

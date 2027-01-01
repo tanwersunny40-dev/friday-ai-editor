@@ -1420,7 +1420,8 @@ async function exportVideo() {
          scenes: state.analysisResult?.scenes || [],
          clips,
          dialogueChunks: state.subtitleChunks,
-         selectedStyle: state.style
+         selectedStyle: state.style,
+         dialogueTimeline: "source"
        });
        if (state.aiBrainReport.warning) {
          state.outputNotice = [state.outputNotice, state.aiBrainReport.warning].filter(Boolean).join(" ");

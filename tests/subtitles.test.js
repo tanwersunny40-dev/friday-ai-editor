@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel } from "../src/subtitles.js";
+import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel, withSubtitleTimeout } from "../src/subtitles.js";
 
 test("normalizeChunks clamps timestamps and rejects malformed ranges", () => {
   const result = normalizeChunks({
@@ -59,4 +59,16 @@ test("normalized ASR chunks contain cleaned text and retain valid timestamps", (
 test("Android subtitles select the lighter Whisper Tiny model for faster editing", () => {
   assert.equal(getASRModel(true), "onnx-community/whisper-tiny");
   assert.equal(getASRModel(false), "onnx-community/whisper-base");
+});
+
+test("subtitle operations resolve normally and reject stalled model work with a clear timeout", async () => {
+  assert.equal(await withSubtitleTimeout(Promise.resolve("ready"), 1000, "model"), "ready");
+  await assert.rejects(
+    withSubtitleTimeout(new Promise(() => {}), 10, "Whisper model loading"),
+    /Whisper model loading timed out/
+  );
+  await assert.rejects(
+    withSubtitleTimeout(Promise.resolve("never"), 0, "invalid"),
+    /positive finite number/
+  );
 });

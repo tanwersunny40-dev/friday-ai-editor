@@ -148,8 +148,25 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
   // Choose high-quality moments first, but spread picks across source time and
   // across separate runs. A second portion from the same scene is allowed only
   // when it does not overlap an already selected portion.
-  const pool = available.flatMap((category) => candidatesByCategory[category]);
-  pool.sort((a, b) => b.score - a.score);
+  let pool;
+  if (style === "mixed") {
+    // A global score sort can fill the whole montage with only the strongest
+    // category, even when other requested styles have clear usable moments.
+    // Interleave category rankings so each available emotion gets a fair
+    // opportunity before a second clip from any one category is selected.
+    pool = [];
+    const maxCandidates = Math.max(...available.map((category) => candidatesByCategory[category].length));
+    for (let rank = 0; rank < maxCandidates; rank++) {
+      const round = available
+        .map((category) => candidatesByCategory[category][rank])
+        .filter(Boolean)
+        .sort((a, b) => b.score - a.score);
+      pool.push(...round);
+    }
+  } else {
+    pool = candidatesByCategory[style].slice();
+    pool.sort((a, b) => b.score - a.score);
+  }
   const selected = [];
   const counts = Object.fromEntries(categories.map((category) => [category, 0]));
   let total = 0;

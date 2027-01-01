@@ -64,6 +64,14 @@ export function areAdjacentSamples(previous, current, expectedSpacing) {
 // Keep sampling policy pure and testable. deviceMemory is a coarse browser
 // estimate, not free RAM; Android WebView commonly omits it, so default to
 // the conservative 4 GB tier instead of assuming the device's physical RAM.
+export function isLocalMotionEvidence(previousTime, currentTime, maxGap = 2.5) {
+  const previous = Number(previousTime);
+  const current = Number(currentTime);
+  const limit = Number(maxGap);
+  return Number.isFinite(previous) && Number.isFinite(current) &&
+    Number.isFinite(limit) && limit > 0 && current > previous && current - previous <= limit;
+}
+
 export function calculateFrameDifference(previousSample, currentSample, previousTime, currentTime, expectedSpacing) {
   if (!Array.isArray(previousSample) || !Array.isArray(currentSample) ||
       previousSample.length === 0 || previousSample.length !== currentSample.length ||
@@ -564,7 +572,7 @@ export async function analyzeScenes(file, options = {}) {
         frameDifference: Number(frameDifference.toFixed(4)),
         // Sparse samples from long videos cannot establish local action motion.
         // Only let close-in-time samples influence the fight/action score.
-        motionEvidenceValid: expectedSampleSpacing <= 2.5,
+        motionEvidenceValid: isLocalMotionEvidence(previousSampleTime, time),
         visualStats: frame.visualStats,
         faceSignals: frame.faceSignals,
         // ML Kit exposes smile/eye openness cues on Android. These are raw

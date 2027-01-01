@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames } from "../src/ai-analyzer.js";
+import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calculateFrameDifference } from "../src/ai-analyzer.js";
 
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
@@ -134,4 +134,12 @@ test("evidence windows remain inside source duration at video edges", async () =
   const last = getFrameEvidenceWindow(29.8, 10, undefined, 30, 56);
   assert.ok(first.start >= 0 && first.end <= 30);
   assert.ok(last.start >= 0 && last.end <= 30);
+});
+test("frame-difference evidence is ignored across missing or distant samples", () => {
+  const previous = [0, 0, 0, 0];
+  const current = [255, 255, 255, 255];
+  assert.equal(calculateFrameDifference(previous, current, 10, 20, 10), 1);
+  assert.equal(calculateFrameDifference(previous, current, 10, 27, 10), 0);
+  assert.equal(calculateFrameDifference(null, current, 10, 20, 10), 0);
+  assert.equal(calculateFrameDifference(previous, [255, 255], 10, 20, 10), 0);
 });

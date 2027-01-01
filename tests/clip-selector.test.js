@@ -105,3 +105,16 @@ test("invalid durations and unsupported styles fail before clip selection", () =
   assert.throws(() => chooseStyleClips({ scenes: [] }, NaN, 30, "fight"), /Requested output duration must be a positive finite number/);
   assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 30, "unknown"), /supported Friday editing style/);
 });
+
+
+test("mixed mode fairly includes every available style before repeating a category", () => {
+  const scenes = [
+    scene(5, "romantic", 0.95),
+    scene(25, "sad", 0.72),
+    scene(45, "fight", 0.68),
+    scene(65, "comedy", 0.64)
+  ];
+  const selected = chooseStyleClips({ scenes, ranking: [] }, 30, 75, "mixed");
+  const included = new Set(selected.clips.map((clip) => clip.category));
+  assert.deepEqual([...included].sort(), ["comedy", "fight", "romantic", "sad"]);
+});

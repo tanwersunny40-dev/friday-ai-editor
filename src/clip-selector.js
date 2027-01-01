@@ -86,7 +86,7 @@ function makeCandidates(runs, category, targetDuration) {
     // possible to use multiple distinct portions of one scene without
     // repeatedly exporting the exact same frames.
     const shot = Math.min(budget, Math.max(1.5, length));
-    const stride = Math.max(1.35, shot * 0.72);
+    const stride = shot + 0.25;
     if (length <= shot * 1.12) {
       candidates.push({
         start: run.start, duration: length, category,

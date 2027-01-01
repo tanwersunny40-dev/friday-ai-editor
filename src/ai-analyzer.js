@@ -519,6 +519,7 @@ export async function analyzeScenes(file, options = {}) {
         continue;
       }
       checkCancelled(options);
+      const motionEvidenceValid = isLocalMotionEvidence(previousSampleTime, time);
       const frameDifference = calculateFrameDifference(
         previousSample, frame.sample, previousSampleTime, time, expectedSampleSpacing
       );
@@ -572,7 +573,7 @@ export async function analyzeScenes(file, options = {}) {
         frameDifference: Number(frameDifference.toFixed(4)),
         // Sparse samples from long videos cannot establish local action motion.
         // Only let close-in-time samples influence the fight/action score.
-        motionEvidenceValid: isLocalMotionEvidence(previousSampleTime, time),
+        motionEvidenceValid,
         visualStats: frame.visualStats,
         faceSignals: frame.faceSignals,
         // ML Kit exposes smile/eye openness cues on Android. These are raw

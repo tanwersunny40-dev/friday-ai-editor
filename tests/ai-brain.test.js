@@ -106,3 +106,23 @@ test("duplicate prompts in one frame are averaged instead of double-counted", ()
   assert.equal(report.clipReports[0].visualSupport, 1);
   assert.equal(report.clipReports[0].longestConsistentRun, 3);
 });
+
+
+test("visual support ratio is not divided by frame count twice", () => {
+  const scenes = [1, 3, 5, 7].map((time) => ({
+    time,
+    predictions: [
+      { category: "fight", score: 0.48 },
+      { category: "sad", score: 0.08 },
+      { category: "romantic", score: 0.04 },
+      { category: "comedy", score: 0.03 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "fight");
+  assert.equal(report.clipReports[0].visualSupport, 1);
+  assert.equal(report.clipReports[0].visualSupportFrames, 4);
+  assert.equal(report.clipReports[0].supportByStyle.fight, 1);
+});

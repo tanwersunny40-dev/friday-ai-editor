@@ -24,20 +24,24 @@ function visualEvidence(scenes, start, end) {
   return { scores, frames: count };
 }
 
-function dialogueForClip(chunks, clipIndex, clipStart, clipDuration, timelineStart) {
-  const end = timelineStart + clipDuration;
+function dialogueForClip(chunks, clipIndex, clipStart, clipDuration, timelineStart, dialogueTimeline) {
+  const sourceTimeline = dialogueTimeline === "source";
+  const windowStart = sourceTimeline ? clipStart : timelineStart;
+  const windowEnd = windowStart + clipDuration;
   return (Array.isArray(chunks) ? chunks : []).filter((chunk) => {
     const start = Number(chunk?.start);
     const finish = Number(chunk?.end);
     return Number.isFinite(start) && Number.isFinite(finish) &&
-      finish > timelineStart && start < end;
+      finish > windowStart && start < windowEnd;
   }).map((chunk) => ({
     ...chunk,
     text: chunk.sourceText || chunk.text,
     sourceText: chunk.sourceText || chunk.text,
     clipIndex,
-    sourceStart: clipStart + Math.max(0, Number(chunk.start) - timelineStart),
-    sourceEnd: clipStart + Math.min(clipDuration, Number(chunk.end) - timelineStart)
+    sourceStart: sourceTimeline ? Math.max(clipStart, Number(chunk.start))
+      : clipStart + Math.max(0, Number(chunk.start) - timelineStart),
+    sourceEnd: sourceTimeline ? Math.min(windowEnd, Number(chunk.end))
+      : clipStart + Math.min(clipDuration, Number(chunk.end) - timelineStart)
   }));
 }
 
@@ -62,7 +66,7 @@ function chooseWinner(scores, minimum = 0.12, margin = 0.035) {
 // Friday's decision layer combines visual frame evidence with dialogue
 // evidence only when transcript timing exists. It never treats absent dialogue
 // as negative evidence and never claims calibrated emotion probabilities.
-export function buildEmotionBrainReport({ scenes = [], clips = [], dialogueChunks = [], selectedStyle = "mixed" } = {}) {
+export function buildEmotionBrainReport({ scenes = [], clips = [], dialogueChunks = [], selectedStyle = "mixed", dialogueTimeline = "montage" } = {}) {
   const hasTimedDialogue = Array.isArray(dialogueChunks) &&
     dialogueChunks.some((chunk) => Number.isFinite(Number(chunk?.start)) && Number.isFinite(Number(chunk?.end)));
   const dialogueWeight = hasTimedDialogue ? 0.38 : 0;
@@ -73,7 +77,7 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], dialogueChunk
     const start = clamp(clip.start, 0, Number.MAX_SAFE_INTEGER, 0);
     const duration = clamp(clip.duration, 0, Number.MAX_SAFE_INTEGER, 0);
     const visual = visualEvidence(scenes, start, start + duration);
-    const chunks = dialogueForClip(dialogueChunks, index, start, duration, timelineStart);
+    const chunks = dialogueForClip(dialogueChunks, index, start, duration, timelineStart, dialogueTimeline);
     const dialogue = scoreDialogueEmotion(chunks);
     const dialogueScores = Object.fromEntries(STYLES.map((style) => [
       style, dialogue.matchedPhrases ? dialogue.scores[style] / Math.max(2, dialogue.matchedPhrases) : 0

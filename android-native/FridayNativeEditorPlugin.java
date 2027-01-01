@@ -5,6 +5,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaExtractor;
 import android.media.MediaMuxer;
@@ -22,6 +23,13 @@ import android.provider.OpenableColumns;
 import androidx.activity.result.ActivityResult;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.Face;
+import com.google.mlkit.vision.face.FaceDetection;
+import com.google.mlkit.vision.face.FaceDetector;
+import com.google.mlkit.vision.face.FaceDetectorOptions;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -69,6 +77,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 @CapacitorPlugin(name = "FridayNativeEditor")
 public class FridayNativeEditorPlugin extends Plugin {
@@ -262,6 +273,61 @@ public class FridayNativeEditorPlugin extends Plugin {
                 if (scaled != frame) scaled.recycle();
                 JSObject out = new JSObject();
                 out.put("base64", android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP));
+                // Android WebView does not consistently expose the experimental
+                // FaceDetector API. Use ML Kit face localization on the native
+                // decoded frame so Android can provide boxes to the cropper.
+                FaceDetectorOptions faceOptions = new FaceDetectorOptions.Builder()
+                    .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                    .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+                    .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                    .setMinFaceSize(0.08f)
+                    .build();
+                FaceDetector faceDetector = FaceDetection.getClient(faceOptions);
+                CountDownLatch faceLatch = new CountDownLatch(1);
+                AtomicReference<List<Face>> detectedFaces = new AtomicReference<>(Collections.emptyList());
+                try {
+                    faceDetector.process(InputImage.fromBitmap(scaled, 0))
+                        .addOnSuccessListener(faces -> { detectedFaces.set(faces); faceLatch.countDown(); })
+                        .addOnFailureListener(error -> faceLatch.countDown());
+                    if (faceLatch.await(4, TimeUnit.SECONDS)) {
+                        List<Face> faces = detectedFaces.get();
+                        JSONArray faceArray = new JSONArray();
+                        for (Face detected : faces) {
+                            Rect bounds = detected.getBoundingBox();
+                            JSONObject face = new JSONObject();
+                            face.put("x", bounds.left);
+                            face.put("y", bounds.top);
+                            face.put("width", bounds.width());
+                            face.put("height", bounds.height());
+                            faceArray.put(face);
+                        }
+                        JSObject signals = new JSObject();
+                        signals.put("available", true);
+                        signals.put("count", faces.size());
+                        signals.put("width", scaled.getWidth());
+                        signals.put("height", scaled.getHeight());
+                        signals.put("faces", faceArray);
+                        out.put("faceSignals", signals);
+                    } else {
+                        JSObject signals = new JSObject();
+                        signals.put("available", false);
+                        signals.put("count", 0);
+                        signals.put("width", scaled.getWidth());
+                        signals.put("height", scaled.getHeight());
+                        signals.put("faces", new JSONArray());
+                        out.put("faceSignals", signals);
+                    }
+                } catch (Exception faceError) {
+                    JSObject signals = new JSObject();
+                    signals.put("available", false);
+                    signals.put("count", 0);
+                    signals.put("width", scaled.getWidth());
+                    signals.put("height", scaled.getHeight());
+                    signals.put("faces", new JSONArray());
+                    out.put("faceSignals", signals);
+                } finally {
+                    try { faceDetector.close(); } catch (Exception ignored) {}
+                }
                 call.resolve(out);
             } catch (Exception error) {
                 call.reject("Native frame extraction failed: " + error.getMessage(), error);

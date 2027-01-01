@@ -6,6 +6,9 @@ const clamp = (value, min, max, fallback) => {
 };
 
 export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
+  // Frame measurements may be null when preview decoding is not ready or a
+  // sampled frame could not be analyzed. Treat missing measurements as neutral.
+  if (!stats || typeof stats !== "object" || Array.isArray(stats)) stats = {};
   const amount = clamp(intensity, 0, 100, 70) / 100;
   const brightness = clamp(stats.brightness, 0, 1, 0.5);
   const saturation = clamp(stats.saturation, 0, 1, 0.3);

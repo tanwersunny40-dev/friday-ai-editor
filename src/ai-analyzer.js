@@ -1,46 +1,35 @@
 import { pipeline, env } from "@huggingface/transformers";
+import { normalizeCategoryScores, getAnalysisFrameBudget, classifyCategoryScores } from "./scene-scoring.js";
 
 // Cache downloaded model files for later runs.
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
+// Capacitor Android WebView must not depend on SharedArrayBuffer or an
+// ONNX proxy worker. Single-thread WASM is the safer compatibility path.
+if (env.backends?.onnx?.wasm) {
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.proxy = false;
+}
+
 // Multiple visual descriptions per style reduce dependence on one wording.
 // This is still image classification, not full story or motion understanding.
 const LABELS = [
-  // Romantic: include subtle affection as well as obvious couple moments.
-  { key: "romantic", text: "anime romance scene with two characters showing love, affection or a tender intimate moment" },
-  { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
-  { key: "romantic", text: "anime romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
-  { key: "romantic", text: "anime scene with a couple protecting each other, sharing a meaningful gaze or a heartfelt reunion" },
-  { key: "romantic", text: "anime characters expressing affection through a gentle touch, caring gesture, intimate conversation or joyful reunion" },
-  { key: "romantic", text: "anime romantic moment focused on a couple, mutual affection, a date, a proposal or a tender embrace" },
-  // Sad: detect visual grief cues, not only visible tears.
-  { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
-  { key: "sad", text: "anime character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
-  { key: "sad", text: "heartbreaking anime scene showing loss, despair, emotional pain or a character crying" },
-  { key: "sad", text: "melancholy anime scene with a lonely character, rain, a farewell, regret or a painful memory" },
-  { key: "sad", text: "anime character grieving after a loss, sitting alone, hiding tears or looking emotionally broken" },
-  { key: "sad", text: "anime farewell scene with separation, mourning, regret, hopelessness or a character comforting someone in pain" },
-  // Fight: distinguish active combat poses and impacts from ordinary dramatic close-ups.
-  { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
-  { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
-  { key: "fight", text: "dynamic anime fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
-  { key: "fight", text: "anime action battle with speed lines, energy blasts, sword clashes, martial arts or a visible attack impact" },
-  { key: "fight", text: "anime characters in active hand to hand combat, exchanging blows, blocking, kicking or grappling" },
-  { key: "fight", text: "anime battlefield with a clear attack, defensive move, weapon strike, magical projectile or physical collision" },
-  // Comedy: include chibi reactions and slapstick visual gags.
-  { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
-  { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
-  { key: "comedy", text: "humorous anime scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
-  { key: "comedy", text: "anime gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
-  { key: "comedy", text: "anime character making a silly face, being flustered, embarrassed, confused or caught in a funny situation" },
-  { key: "comedy", text: "anime slapstick scene with a harmless mishap, playful argument, comic surprise or humorous misunderstanding" },
-  { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
-  { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
-  { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
-  { key: "other", text: "anime scene with neutral conversation, routine activity or a character posing without a clear emotional action" },
-  { key: "other", text: "anime scene showing ordinary exposition, a quiet establishing shot or characters talking calmly" },
-  { key: "other", text: "anime scenery, walking, travel, school or daily life without a clear emotional or action highlight" }
+  { key: "romantic", text: "anime or live-action romance scene with two characters showing love, affection or a tender intimate moment" },
+  { key: "romantic", text: "anime or live-action couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
+  { key: "romantic", text: "anime or live-action romantic confession, gentle embrace, almost-kiss or heartfelt reunion" },
+  { key: "sad", text: "sad emotional anime or live-action moment with tears, crying, grief, heartbreak or visible loneliness" },
+  { key: "sad", text: "anime or live-action character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
+  { key: "sad", text: "melancholy anime or live-action scene with a lonely character, regret or a painful memory" },
+  { key: "fight", text: "anime or live-action battle with characters punching, kicking, clashing, attacking or defending" },
+  { key: "fight", text: "high energy anime or live-action combat scene with weapons, superpowers, explosions or action movement" },
+  { key: "fight", text: "dynamic anime or live-action fight scene showing a physical clash, impact or characters dodging attacks" },
+  { key: "comedy", text: "funny anime or live-action moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
+  { key: "comedy", text: "anime or live-action comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
+  { key: "comedy", text: "anime or live-action gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
+  { key: "other", text: "ordinary anime or live-action dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
+  { key: "other", text: "anime or live-action character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
+  { key: "other", text: "calm scenery, daily life or routine activity without a clear emotional or action highlight" }
 ];
 
 let classifierPromise;
@@ -69,6 +58,8 @@ function getClassifier(onProgress) {
       "zero-shot-image-classification",
       "Xenova/clip-vit-base-patch32",
       {
+        // Explicit WASM CPU avoids WebGPU/device probing in Android WebView.
+        device: "wasm",
         progress_callback: (event) => {
           if (event && typeof event.progress === "number") {
             classifierProgressHandler(event);
@@ -218,7 +209,10 @@ async function captureNativeFrame(base64) {
   const image = new Image();
   image.src = "data:image/jpeg;base64," + base64;
   await image.decode();
-  const scale = Math.min(1, 320 / image.naturalWidth);
+  if (!image.naturalWidth || !image.naturalHeight) {
+    throw new Error("Native frame decoded without valid image dimensions.");
+  }
+  const scale = Math.min(1, 320 / image.naturalWidth, 320 / image.naturalHeight);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -272,12 +266,16 @@ export async function analyzeScenes(file, options = {}) {
     const modelTask = getClassifier(onProgress);
     let classifier;
     try {
-      classifier = await withTimeout(modelTask, 180000, "AI model loading");
+      classifier = await withTimeout(modelTask, 240000, "AI model initialization");
       onProgress({ stage: "model-ready" });
     } catch (error) {
-      // A timeout does not cancel the underlying Transformers.js task.
-      // Keep the in-flight promise so retries can attach to it instead of
-      // starting a second large model download/inference engine in memory.
+      // A timeout does not cancel ONNX initialization. Do not start a second
+      // model session in the same WebView (it can double memory use). Ask the
+      // user to fully close and reopen Friday before retrying a timed-out init.
+      if (/timed out/i.test(String(error?.message || error))) {
+        throw new Error((error?.message || "AI model initialization timed out.") +
+          " Close Friday completely and reopen it before retrying; this clears the stalled model session.");
+      }
       throw error;
     }
     // Adaptive sampling: classify one frame at a time and cap the work
@@ -297,17 +295,9 @@ export async function analyzeScenes(file, options = {}) {
     // devices with a reported 4 GB+ memory tier. deviceMemory is a browser
     // estimate, not free RAM; therefore the increase is deliberately modest.
     // Each frame evaluates multiple descriptions and is classified serially.
-    const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 48 : 56)
-      : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
-    // The user's Android target has 8 GB physical RAM, but WebView commonly
-    // reports a 4 GB deviceMemory tier. Raise that tier modestly to 40 frames:
-    // inference is serial and each decoded frame is released after scoring,
-    // so this improves long-video coverage without retaining a large frame batch.
-    // Lower-memory phones keep the conservative 10-frame cap.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 36 : memory <= 6 ? 36 : 30;
-    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
+    const { frameCount } = getAnalysisFrameBudget(videoDuration, memory, isAndroid);
     const results = [];
+    const frameFailures = [];
     let previousSample = null;
 
     for (let i = 0; i < frameCount; i++) {
@@ -326,8 +316,9 @@ export async function analyzeScenes(file, options = {}) {
         // A single damaged GOP or temporary Android decoder stall must not
         // discard an otherwise usable 20–30 minute analysis. Skip only the
         // failed sample; the final minimum-sample check prevents weak results.
-        const failures = results.frameFailures || (results.frameFailures = []);
-        failures.push({ time, message: String(error?.message || error) });
+        frameFailures.push({ time, phase: "decode", message: String(error?.message || error) });
+        // Do not compare the next readable frame with a non-adjacent sample.
+        previousSample = null;
         onProgress({
           stage: "frames",
           current: i + 1,
@@ -345,10 +336,24 @@ export async function analyzeScenes(file, options = {}) {
         }
         frameDifference = totalDifference / frame.sample.length / 255;
       }
-      previousSample = frame.sample;
       onProgress({ stage: "classify", current: i + 1, total: frameCount });
-      const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
+      let predictions;
+      try {
+        predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
+      } catch (error) {
+        checkCancelled(options);
+        frameFailures.push({ time, phase: "classification", message: String(error?.message || error) });
+        previousSample = null;
+        onProgress({ stage: "frames", current: i + 1, total: frameCount,
+          warning: "AI classification failed for one sample at " + time.toFixed(1) + " seconds." });
+        continue;
+      }
       checkCancelled(options);
+      if (!Array.isArray(predictions) || predictions.length === 0) {
+        frameFailures.push({ time, phase: "classification", message: "The model returned no predictions." });
+        previousSample = null;
+        continue;
+      }
       const scored = predictions.map((prediction) => ({
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
@@ -360,20 +365,15 @@ export async function analyzeScenes(file, options = {}) {
       for (const item of scored) {
         categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
       }
-      const styleScores = [...categoryScores.entries()]
-        .filter(([category]) => category !== "other")
-        .sort((a, b) => b[1] - a[1]);
-      const bestStyle = styleScores[0];
-      const otherScore = categoryScores.get("other") || 0;
-      // Require a useful share of the combined visual score and a clear
-      // lead over neutral footage; ambiguous frames remain unclassified.
-      // These are similarity-score aggregates, not calibrated probabilities.
-      // A fixed 0.24 floor rejected many valid frames. Use a lower
-      // floor plus a relative lead over neutral descriptions instead.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
-        bestStyle[1] > otherScore + 0.015 ? bestStyle[0] : "other";
-      const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
-      const topPredictions = [...categoryScores.entries()]
+      const promptCounts = new Map();
+      for (const label of LABELS) promptCounts.set(label.key, (promptCounts.get(label.key) || 0) + 1);
+      const balancedScores = normalizeCategoryScores(categoryScores, promptCounts);
+      // Keep the decision rule pure and covered by unit tests. Ambiguous
+      // frames remain neutral rather than being forced into a requested style.
+      const decision = classifyCategoryScores(balancedScores);
+      const matchedCategory = decision.category;
+      const selectedScore = decision.score;
+      const topPredictions = [...balancedScores.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([category, score]) => ({
           label: category,
@@ -393,7 +393,9 @@ export async function analyzeScenes(file, options = {}) {
         ])
       );
 
+      previousSample = frame.sample;
       results.push({
+        sampleIndex: i,
         time,
         category: matchedCategory,
         label: matchedCategory,
@@ -402,15 +404,15 @@ export async function analyzeScenes(file, options = {}) {
         visualStats: frame.visualStats,
         // Motion, flashes and camera pans can raise frame difference without a cut.
         // A higher threshold avoids shrinking valid action-shot intervals.
-        sceneChange: frameDifference >= 0.30,
+        // Sparse samples are not reliable shot-boundary evidence. Only mark a
+        // likely cut when samples are close enough in time to compare.
+        sceneChange: frameDifference >= 0.30 && (videoDuration / frameCount) <= 12,
         predictions: topPredictions,
         promptSupport,
         bestPromptByCategory
       });
     }
 
-    const frameFailures = results.frameFailures || [];
-    delete results.frameFailures;
     const minimumReadableFrames = Math.max(4, Math.ceil(frameCount * 0.5));
     if (results.length < minimumReadableFrames) {
       const firstFailure = frameFailures[0]?.message || "unknown decoder error";
@@ -424,8 +426,10 @@ export async function analyzeScenes(file, options = {}) {
     for (let index = 0; index < results.length; index++) {
       const item = results[index];
       if (item.category === "other") continue;
-      const previous = rawCategories[index - 1] || "other";
-      const next = rawCategories[index + 1] || "other";
+      const previousItem = results[index - 1];
+      const nextItem = results[index + 1];
+      const previous = previousItem && item.sampleIndex - previousItem.sampleIndex === 1 ? rawCategories[index - 1] : "other";
+      const next = nextItem && nextItem.sampleIndex - item.sampleIndex === 1 ? rawCategories[index + 1] : "other";
       const neutralScore = Number(
         item.predictions.find((prediction) => prediction.category === "other")?.score || 0
       );
@@ -446,9 +450,12 @@ export async function analyzeScenes(file, options = {}) {
       const item = results[index];
       const previous = results[index - 1];
       const next = results[index + 1];
-      if (previous.category === next.category && previous.category !== "other" &&
+      if (previous.sampleIndex + 1 === item.sampleIndex && item.sampleIndex + 1 === next.sampleIndex &&
+          previous.category === next.category && previous.category !== "other" &&
           item.category === "other" && item.score < 0.24) {
         const supported = item.predictions.find((prediction) => prediction.category === previous.category);
+        // predictions contain normalized category scores. Keep the recovered
+        // score on the same scale as the other scene scores (never raw prompt probability).
         if (supported && supported.score >= 0.10) {
           item.category = previous.category;
           item.label = previous.category;
@@ -513,7 +520,8 @@ export async function analyzeScenes(file, options = {}) {
         finishBeat();
         continue;
       }
-      if (activeBeat && activeBeat.category === item.category) {
+      if (activeBeat && activeBeat.category === item.category &&
+          results[activeBeat.lastIndex].sampleIndex + 1 === item.sampleIndex) {
         activeBeat.end = item.segmentEnd;
         activeBeat.samples += 1;
         activeBeat.scoreTotal += item.score;
@@ -545,13 +553,14 @@ export async function analyzeScenes(file, options = {}) {
       }));
 
     return {
-      model: "CLIP multi-prompt anime scene classification with temporal consistency filtering",
+      model: "CLIP multi-prompt anime and live-action visual scene classification with temporal consistency filtering",
       framesAnalyzed: results.length,
       skippedFrames: frameFailures.length,
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using six descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–56 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 48 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      frameFailures,
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using three balanced descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 8–40 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 40 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images from anime and live-action video: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
     };
   } finally {
     if (ownsVideo && video) {

@@ -10,7 +10,11 @@ on:
       - "android-native/**"
       - "scripts/**"
       - "tests/**"
+      - "public/**"
+      - "index.html"
       - "package.json"
+      - "package-lock.json"
+      - "vite.config.js"
       - "capacitor.config.json"
       - ".github/workflows/build-android.yml"
   push:
@@ -20,6 +24,7 @@ on:
       - "src/**"
       - "android-native/**"
       - "scripts/**"
+      - "tests/**"
       - "public/**"
       - "index.html"
       - "package.json"
@@ -41,7 +46,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Set up Java
@@ -53,8 +58,25 @@ jobs:
       - name: Install Android SDK packages
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
+      - name: Refresh lockfile with security fixes
+        run: npm install --package-lock-only --ignore-scripts
+
       - name: Install dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Dependency installation failed; retrying ($attempt/3)..."
+              sleep 15
+            fi
+          done
+          echo "Dependency installation failed after three attempts." >&2
+          exit 1
+
+      - name: Report dependency audit findings
+        run: npm audit --json
 
       - name: Run regression tests
         run: npm test
@@ -76,13 +98,20 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Package complete source project
-        run: git archive --format=zip --output Friday-AI-Editor-Full-Project.zip HEAD
+        run: |
+          git archive --format=zip --output "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" HEAD
+          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/main.js$'
+          unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -q '^src/ai-analyzer.js$'
+          if unzip -Z1 "$RUNNER_TEMP/Friday-AI-Editor-Full-Project.zip" | grep -Eiq '(^|/)(youtube-creator|youtube-upload|youtube-metadata)[.]js$'; then
+            echo 'YouTube upload module must not be included in Friday.' >&2
+            exit 1
+          fi
 
       - name: Upload complete source project
         uses: actions/upload-artifact@v4
         with:
           name: friday-ai-editor-full-project
-          path: Friday-AI-Editor-Full-Project.zip
+          path: ${{ runner.temp }}/Friday-AI-Editor-Full-Project.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -93,4 +122,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-

@@ -43,6 +43,11 @@ import androidx.media3.effect.TextureOverlay;
 import android.graphics.Color;
 import android.text.Spannable;
 import android.text.SpannableString;
+import android.text.Layout;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.style.AlignmentSpan;
+import android.text.style.StyleSpan;
+import android.graphics.Typeface;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import androidx.media3.common.Effect;
@@ -100,10 +105,17 @@ public class FridayNativeEditorPlugin extends Plugin {
             public SpannableString getText(long presentationTimeUs) {
                 for (SubtitleCue cue : cues) {
                     if (presentationTimeUs >= cue.startUs && presentationTimeUs < cue.endUs) {
-                        SpannableString styled = new SpannableString(cue.text);
+                        String readableText = formatSubtitleForScreen(cue.text);
+                        SpannableString styled = new SpannableString(readableText);
                         styled.setSpan(new ForegroundColorSpan(Color.WHITE), 0, styled.length(),
                             Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                        styled.setSpan(new BackgroundColorSpan(0xB8000000), 0, styled.length(),
+                        styled.setSpan(new BackgroundColorSpan(0xCC000000), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new AbsoluteSizeSpan(30, true), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new StyleSpan(Typeface.BOLD), 0, styled.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        styled.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER), 0, styled.length(),
                             Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                         return styled;
                     }
@@ -119,6 +131,52 @@ public class FridayNativeEditorPlugin extends Plugin {
         List<TextureOverlay> overlays = new ArrayList<>();
         overlays.add(textOverlay);
         return new OverlayEffect(overlays);
+    }
+
+    // Keep native captions readable on both landscape and portrait exports.
+    // Preserve explicit bilingual line breaks and wrap long ASR/translation text
+    // at word boundaries so it does not run beyond the rendered frame.
+    private String formatSubtitleForScreen(String raw) {
+        if (raw == null) return "";
+        String normalized = raw.replace("\r", "").trim();
+        if (normalized.isEmpty()) return "";
+        String[] paragraphs = normalized.split("\\n+");
+        StringBuilder result = new StringBuilder();
+        final int maxChars = 32;
+        for (String paragraph : paragraphs) {
+            String[] words = paragraph.trim().split("\\s+");
+            StringBuilder line = new StringBuilder();
+            for (String word : words) {
+                if (word.isEmpty()) continue;
+                int offset = 0;
+                while (offset < word.length()) {
+                    int remaining = word.codePointCount(offset, word.length());
+                    int available = maxChars - line.codePointCount(0, line.length()) -
+                        (line.length() > 0 ? 1 : 0);
+                    if (available <= 0) {
+                        if (result.length() > 0) result.append((char) 10);
+                        result.append(line);
+                        line.setLength(0);
+                        available = maxChars;
+                    }
+                    int take = Math.min(remaining, available);
+                    int next = word.offsetByCodePoints(offset, take);
+                    if (line.length() > 0) line.append(' ');
+                    line.append(word, offset, next);
+                    offset = next;
+                    if (offset < word.length()) {
+                        if (result.length() > 0) result.append((char) 10);
+                        result.append(line);
+                        line.setLength(0);
+                    }
+                }
+            }
+            if (line.length() > 0) {
+                if (result.length() > 0) result.append((char) 10);
+                result.append(line);
+            }
+        }
+        return result.toString();
     }
 
     @Override
@@ -219,8 +277,8 @@ public class FridayNativeEditorPlugin extends Plugin {
     public void extractFrame(PluginCall call) {
         String uriText = call.getString("uri");
         double timeSeconds = call.getDouble("time", 0.0);
-        if (uriText == null || timeSeconds < 0) {
-            call.reject("A valid video URI and frame time are required.");
+        if (uriText == null || !Double.isFinite(timeSeconds) || timeSeconds < 0) {
+            call.reject("A valid video URI and finite, non-negative frame time are required.");
             return;
         }
         worker.execute(() -> {
@@ -234,23 +292,37 @@ public class FridayNativeEditorPlugin extends Plugin {
                     analysisRetriever.setDataSource(getContext(), Uri.parse(uriText));
                     analysisUri = uriText;
                 }
-                long requestedTimeUs = (long) (timeSeconds * 1_000_000L);
-                // Some Android codecs fail to return an interpolated closest frame
-                // even though a nearby keyframe is decodable. Fall back to sync frame.
-                try {
-                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST);
-                } catch (Exception ignored) {
-                    frame = null;
+                long durationMs = parseLong(analysisRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                if (durationMs <= 0) {
+                    throw new IllegalStateException("Android could not read the selected video's duration for frame analysis.");
+                }
+                long maxTimeUs = Math.max(0L, durationMs * 1000L - 1L);
+                long requestedTimeUs = Math.max(0L, Math.min(maxTimeUs, Math.round(timeSeconds * 1_000_000.0)));
+                // Try the requested frame first, then nearby sync frames in both
+                // directions. Some OEM decoders fail on interpolated frames even
+                // when a neighboring keyframe is readable.
+                long[] attempts = new long[] {
+                    requestedTimeUs,
+                    Math.max(0L, requestedTimeUs - 1_000_000L),
+                    Math.min(maxTimeUs, requestedTimeUs + 1_000_000L),
+                    Math.max(0L, requestedTimeUs - 3_000_000L),
+                    Math.min(maxTimeUs, requestedTimeUs + 3_000_000L)
+                };
+                for (int attempt = 0; attempt < attempts.length && frame == null; attempt++) {
+                    int option = attempt == 0
+                        ? MediaMetadataRetriever.OPTION_CLOSEST
+                        : MediaMetadataRetriever.OPTION_CLOSEST_SYNC;
+                    try {
+                        frame = analysisRetriever.getFrameAtTime(attempts[attempt], option);
+                    } catch (Exception ignored) {
+                        frame = null;
+                    }
                 }
                 if (frame == null) {
-                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    throw new IllegalStateException("Android could not decode a frame near " + timeSeconds +
+                        " seconds after trying nearby keyframes. This video may use an unsupported codec or damaged frames.");
                 }
-                if (frame == null) {
-                    long previousSyncUs = Math.max(0L, requestedTimeUs - 1_000_000L);
-                    frame = analysisRetriever.getFrameAtTime(previousSyncUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                }
-                if (frame == null) throw new IllegalStateException("Android could not decode a frame near " + timeSeconds + " seconds. This video's codec may not be supported by Android's frame decoder.");
-                int maxWidth = 320;
+                int maxWidth = Math.max(320, Math.min(1920, call.getInt("maxWidth", 320)));
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
                 int targetHeight = Math.max(1, Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));
                 Bitmap scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
@@ -469,6 +541,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         JSArray subtitleArray = call.getArray("subtitles");
         int height = call.getInt("height", 720);
         String aspect = call.getString("aspect", "16:9");
+        String frameMode = call.getString("frameMode", "fill");
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
         String filterPreset = call.getString("filterPreset", "auto");
@@ -626,8 +699,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                     outputWidth = outputHeight;
                     outputFrameHeight = outputHeight == 480 ? 854 : 1280;
                 }
+                int layoutMode = "9:16".equals(aspect) && "fit".equals(frameMode)
+                    ? Presentation.LAYOUT_SCALE_TO_FIT
+                    : Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP;
                 Presentation presentation = Presentation.createForWidthAndHeight(
-                    outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
+                    outputWidth, outputFrameHeight, layoutMode);
                 List<Effect> videoEffects = new ArrayList<>();
                 videoEffects.add(presentation);
                 if (!"none".equals(filterPreset)) {

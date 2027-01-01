@@ -1,15 +1,56 @@
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
   // Callers convert the requested output duration into source-time once,
-  // accounting for playback speed. Do not multiply here again: doing so
-  // doubled the footage budget at 2x and halved it at 0.5x.
-  const boundedSourceTargetDuration = Math.max(
-    0,
-    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
-  );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  // accounting for playback speed. Do not multiply here again.
+  const safeVideoDuration = Number(videoDuration);
+  if (!Number.isFinite(safeVideoDuration) || safeVideoDuration <= 0) {
+    throw new Error("Video duration must be a positive finite number.");
+  }
+  const requestedDuration = Number(sourceTargetDuration);
+  const boundedSourceTargetDuration = Number.isFinite(requestedDuration)
+    ? Math.max(0, Math.min(safeVideoDuration, requestedDuration))
+    : 0;
+  const allowedCategories = ["romantic", "sad", "fight", "comedy", "other"];
+  const allScenes = (Array.isArray(result?.scenes) ? result.scenes : [])
+    .filter((scene) => scene && Number.isFinite(Number(scene.time)) &&
+      Number(scene.time) >= 0 && Number(scene.time) <= safeVideoDuration &&
+      allowedCategories.includes(scene.category) &&
+      Number.isFinite(Number(scene.score)))
+    .map((scene) => {
+      const time = Number(scene.time);
+      const rawStart = Number(scene.segmentStart);
+      const rawEnd = Number(scene.segmentEnd);
+      const segmentStart = Number.isFinite(rawStart)
+        ? Math.max(0, Math.min(safeVideoDuration, rawStart)) : time;
+      const segmentEnd = Number.isFinite(rawEnd)
+        ? Math.max(segmentStart, Math.min(safeVideoDuration, rawEnd)) : time;
+      const predictions = Array.isArray(scene.predictions)
+        ? scene.predictions
+            .filter((item) => item && allowedCategories.includes(item.category))
+            .map((item) => ({ category: item.category, score: Number(item.score) }))
+            .filter((item) => Number.isFinite(item.score) && item.score >= 0 && item.score <= 1)
+        : [];
+      return {
+        ...scene,
+        time,
+        score: Math.max(0, Math.min(1, Number(scene.score))),
+        segmentStart,
+        segmentEnd,
+        predictions
+      };
+    })
+    .filter((scene) => scene.segmentEnd > scene.segmentStart)
+    .sort((a, b) => a.time - b.time);
+  if (boundedSourceTargetDuration <= 0) {
+    throw new Error("Requested output duration must be greater than zero.");
+  }
+  if (!["mixed", "normal", ...allowedCategories.filter((category) => category !== "other")].includes(style)) {
+    throw new Error("Unknown editing style. Choose romantic, sad, fight, comedy, mixed or normal.");
+  }
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
-    : [style];
+    : style === "normal"
+      ? [...new Set(allScenes.map((scene) => scene.category).filter((category) => ["romantic", "sad", "fight", "comedy", "other"].includes(category)))]
+      : [style];
   // Prefer the analyzer's final label, but retain a narrowly gated
   // prediction fallback for borderline frames. This prevents a style from
   // failing merely because its top score narrowly missed the global label
@@ -46,7 +87,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
   const availableCategories = categories.filter((category) => matchingByCategory[category].length);
   if (!availableCategories.length) {
     const best = (result.ranking || []).slice(0, 3).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${style === "mixed" ? "romantic, sad, fight or comedy" : style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
+    throw new Error(`No clear ${style === "mixed" ? "romantic, sad, fight or comedy" : style === "normal" ? "usable highlight" : style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
   }
 
   const allMatching = availableCategories.flatMap((category) =>
@@ -74,14 +115,20 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     category,
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const rawSegmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
+      const rawSegmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(safeVideoDuration, scene.time + clipLength / 2);
+      // A sample represents one instant, not every second in a potentially
+      // 45-second sparse sampling cell. Keep the selectable highlight tightly
+      // centered on the observed frame rather than cutting unobserved footage.
+      const sampleWindow = Math.min(8, Math.max(clipLength, 2.5));
+      const segmentStart = Math.max(rawSegmentStart, scene.time - sampleWindow / 2, 0);
+      const segmentEnd = Math.min(rawSegmentEnd, scene.time + sampleWindow / 2, safeVideoDuration);
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {
         category,
         visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
+        start: Math.max(segmentStart, Math.min(Math.max(segmentStart, safeVideoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
         duration,
         // Score local category continuity, visual confidence and motion.
         // Strong shot boundaries are penalized so a chosen clip is less likely
@@ -91,7 +138,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
           // Only count genuinely neighboring samples as continuity evidence.
           // The old videoDuration/24 window could span 75 seconds in a 30-minute
           // video and incorrectly reward unrelated scenes far apart in time.
-          const sampleSpacing = videoDuration / Math.max(1, Number(result.framesAnalyzed) || allScenes.length);
+          const sampleSpacing = safeVideoDuration / Math.max(1, Number(result?.framesAnalyzed) || allScenes.length);
           const continuityWindow = Math.max(1, sampleSpacing * 1.6);
           const nearby = matchingByCategory[category].filter((other) =>
             other !== scene && Math.abs(other.time - scene.time) <= continuityWindow
@@ -141,7 +188,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       let candidate = null;
       while (cursor[category] < candidates.length) {
         const next = candidates[cursor[category]++];
-        const length = Math.min(next.duration, boundedSourceTargetDuration - total, videoDuration - next.start);
+        const length = Math.min(next.duration, boundedSourceTargetDuration - total, safeVideoDuration - next.start);
         const end = next.start + length;
         const overlaps = chosen.some((clip) =>
           next.start < clip.start + clip.duration + 0.25 &&
@@ -166,7 +213,11 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${label} footage. Try another video or a shorter duration.`);
   }
   const missing = categories.filter((category) => !selectedCounts[category]);
-  if (style === "mixed") {
+  if (style === "normal") {
+    outputNotice = total < boundedSourceTargetDuration * 0.85
+      ? `Only about ${Math.floor(total)} seconds of distinct highlight footage were found. Requested: ${Math.floor(boundedSourceTargetDuration)} seconds.`
+      : "Normal video highlight mode uses a mix of detected scene types without restricting the edit to one emotion.";
+  } else if (style === "mixed") {
     const found = categories.filter((category) => selectedCounts[category]).join(", ");
     outputNotice = missing.length
       ? `Mixed edit used: ${found}. No reliable ${missing.join(", ")} moments were detected, so Friday did not invent or add unrelated clips.`

@@ -21,6 +21,7 @@ const state = {
   musicUrl: null,
   style: "romantic",
   aspect: "16:9",
+  frameMode: "fill",
   duration: "auto",
   quality: "720",
   speed: "1",
@@ -50,8 +51,8 @@ app.innerHTML = `
   <main class="container">
     <header class="header">
       <div class="logo">FRIDAY</div>
-      <div class="version">AI VIDEO EDITOR 3.7.2</div>
-      <p>Hybrid AI: online model download + on-device analysis</p>
+      <div class="version">PRO VIDEO EDITOR 3.8.1</div>
+      <p>Professional AI editing · Scene selection · Color grading · Audio · Subtitles</p>
     </header>
 
     <section class="panel">
@@ -74,15 +75,22 @@ app.innerHTML = `
         <option value="fight">Anime Fight</option>
         <option value="comedy">Comedy</option>
         <option value="mixed">Mixed Emotions (Romantic + Sad + Fight + Comedy)</option>
+        <option value="normal">Normal Video Highlights (Any Content)</option>
       </select>
     </section>
 
     <section class="panel">
       <h2>3. Video Format</h2>
       <select id="aspect">
-        <option value="16:9">YouTube Horizontal 16:9</option>
-        <option value="9:16">YouTube Shorts 9:16</option>
+        <option value="16:9">Landscape 16:9</option>
+        <option value="9:16">Vertical 9:16 (Short Video)</option>
       </select>
+      <label for="frameMode">Short video frame</label>
+      <select id="frameMode">
+        <option value="fill" selected>Fill frame (crop edges)</option>
+        <option value="fit">Fit full video (show entire image)</option>
+      </select>
+      <p class="hint">For vertical 9:16 videos: Fill uses the full screen and crops the sides; Fit keeps the whole original picture with space above/below or on the sides.</p>
 
       <h2>Output Duration</h2>
       <select id="duration">
@@ -130,11 +138,11 @@ app.innerHTML = `
       <p id="filterInfo">Choose a filter and adjust its strength. Preview updates immediately.</p>
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
-        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
-        <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries (Browser Export)</label>
-        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
+        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades (Browser export)</label>
+        <label><input id="crossfadeTransitions" type="checkbox" checked> Smooth video + audio crossfades (Browser export only; Android native currently uses clean cuts)</label>
+        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio (Browser export)</label>
       </div>
-      <p class="hint">Professional finishing is applied during browser export. Android native export keeps its native color and audio pipeline.</p>
+      <p class="hint">Auto/manual color grading and timed subtitles are sent through Android Media3. Browser export additionally supports cinematic fades, audio leveling and short video/audio crossfades. Android currently uses clean cuts and does not apply the browser-only fade/audio-polish controls.</p>
     </section>
 
     <section class="panel">
@@ -266,6 +274,7 @@ $("nativeVideoBtn").addEventListener("click", async () => {
     state.nativeVideoUri = picked.uri;
     state.nativeMetadata = {
       duration: picked.durationMs / 1000,
+      name: picked.name,
       width: picked.width,
       height: picked.height
     };
@@ -430,6 +439,10 @@ $("style").addEventListener("change", (event) => {
 
 $("aspect").addEventListener("change", (event) => {
   state.aspect = event.target.value;
+});
+
+$("frameMode").addEventListener("change", (event) => {
+  state.frameMode = event.target.value === "fit" ? "fit" : "fill";
 });
 
 $("duration").addEventListener("change", (event) => {
@@ -645,10 +658,14 @@ function getVideoFilter(style = state.style, visualStats = null) {
   const height = Number(state.quality);
   const aspect = state.aspect;
   let crop = aspect === "9:16"
-    ? "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+    ? (state.frameMode === "fit"
+      ? "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:black"
+      : "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280")
     : "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720";
   if (height === 480) crop = aspect === "9:16"
-    ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
+    ? (state.frameMode === "fit"
+      ? "scale=480:854:force_original_aspect_ratio=decrease,pad=480:854:(ow-iw)/2:(oh-ih)/2:black"
+      : "scale=480:854:force_original_aspect_ratio=increase,crop=480:854")
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
   if (state.filterPreset === "none") return crop;
   // Auto mode applies the selected edit-style look plus per-frame correction.
@@ -709,11 +726,11 @@ function updateFilterPreview() {
     none: "",
     cinematic: "saturate(" + (1 - 0.18 * intensity) + ") contrast(" + (1 + 0.18 * intensity) + ")",
     warm: "sepia(" + (0.22 * intensity) + ") saturate(" + (1 + 0.12 * intensity) + ")",
-    cool: "hue-rotate(" + (-10 * intensity) + "deg) saturate(1.05)",
-    vintage: "sepia(" + (0.45 * intensity) + ") saturate(" + (1 - 0.25 * intensity) + ") contrast(0.95)",
-    bw: "grayscale(1)",
-    vivid: "saturate(" + (1 + 0.65 * intensity) + ") contrast(1.08)",
-    dreamy: "saturate(1.1) brightness(" + (1 + 0.04 * intensity) + ") blur(" + (0.35 * intensity) + "px)"
+    cool: "hue-rotate(" + (-10 * intensity) + "deg) saturate(" + (1 + 0.05 * intensity) + ")",
+    vintage: "sepia(" + (0.45 * intensity) + ") saturate(" + (1 - 0.25 * intensity) + ") contrast(" + (1 - 0.05 * intensity) + ")",
+    bw: "grayscale(" + intensity + ")",
+    vivid: "saturate(" + (1 + 0.65 * intensity) + ") contrast(" + (1 + 0.08 * intensity) + ")",
+    dreamy: "saturate(" + (1 + 0.1 * intensity) + ") brightness(" + (1 + 0.04 * intensity) + ") blur(" + (0.35 * intensity) + "px)"
   };
   if (state.filterPreset === "auto") {
     const stats = getPreviewVisualStats($("preview"));
@@ -1135,7 +1152,7 @@ async function exportVideo() {
             const audioResponse = await fetch(audioUrl);
             if (!audioResponse.ok) throw new Error("Android extracted subtitle audio, but Friday could not read it in the app.");
             const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
-            const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+            const target = state.subtitleMode;
             state.nativeSubtitleProcessing = true;
             try {
               state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
@@ -1207,6 +1224,7 @@ async function exportVideo() {
         clips,
         height: Number(state.quality),
         aspect: state.aspect,
+        frameMode: state.frameMode,
         style: state.style,
         filterPreset: state.filterPreset,
         filterIntensity: state.filterIntensity,
@@ -1233,6 +1251,16 @@ async function exportVideo() {
 
     const metadata = await getVideoMetadata(state.video);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
+
+    // Check long/large browser sources before downloading or initializing
+    // FFmpeg.wasm. Loading its worker/core can consume substantial memory on
+    // Android even when we will refuse the browser export immediately after.
+    if (metadata.duration >= 15 * 60 || state.video.size >= 250 * 1024 * 1024) {
+      throw new Error(
+        "This is a long or large source video. For stable 15–30 minute editing on Android, return to Select video (Android native), choose the same file there, then Analyze and Export. Browser FFmpeg was not started, to avoid unnecessary memory use."
+      );
+    }
+
     const ffmpeg = await loadFFmpeg();
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
     setStatus("Clearing temporary files from previous exports...");
@@ -1240,15 +1268,6 @@ async function exportVideo() {
 
     const inputName = "input-video.mp4";
     const outputName = "friday-output.mp4";
-
-    // FFmpeg.wasm copies the complete source into its in-memory virtual
-    // filesystem. Large 15–30 minute files can duplicate hundreds of MB in RAM.
-    // Prefer native Android Media3 for long/large sources instead of risking OOM.
-    if (metadata.duration >= 15 * 60 || state.video.size >= 250 * 1024 * 1024) {
-      throw new Error(
-        "This is a long or large source video. For stable 15–30 minute editing on Android, return to Select video (Android native), choose the same file there, then Analyze and Export. Browser FFmpeg must hold the full source in memory and may crash on this phone."
-      );
-    }
 
     setStatus("Preparing video...");
     await writeInput(ffmpeg, state.video, inputName);
@@ -1308,7 +1327,7 @@ async function exportVideo() {
       // A 30-minute source may yield a 1-minute edit; processing the full
       // soundtrack wastes CPU, model time and memory on dialogue never used.
       setStatus("Extracting speech only from selected highlight scenes...");
-      const target = state.subtitleMode === "ja-en" ? "en" : state.subtitleMode === "ja-hi" ? "hi" : state.subtitleMode;
+      const target = state.subtitleMode;
       const sourceSubtitleChunks = [];
       const expectedChunks = clips.length;
       let foundAudioChunk = false;
@@ -1530,6 +1549,7 @@ window.addEventListener("beforeunload", () => {
 });
 
 setStatus("Friday is ready. Select a video to begin.");
+
 
 // Register the Vite-packaged service worker. Root-level sw.js is not copied
 // into dist, so registering it from the repository root silently failed.

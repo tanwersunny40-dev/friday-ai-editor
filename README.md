@@ -55,3 +55,12 @@ Android native export now passes timed subtitle overlays into Media3 and also of
 
 ### Audio and cut timing
 Friday currently selects cuts from the visual scene analysis. Automatic soundtrack-beat snapping is not enabled. Background music is optional; when no music is selected, the editor is designed to retain the source video's audio. Android native export and browser export use different media pipelines, so feature behavior and codec compatibility can differ.
+
+## Current limitations and verification
+
+- The visual model classifies individual sampled frames. It is not a dialogue-aware, action-recognition, or full-scene understanding model; close visual styles can be confused.
+- Automatic face tracking/reframing and soundtrack beat synchronization are not implemented. Vertical output uses a center crop rather than tracked subject framing.
+- Android native transitions are clean cuts. Browser crossfades are not available in the Android Media3 path.
+- The Android APK workflow checks tests and compilation. It does not replace playback tests on a physical phone, especially for long videos, different codecs, subtitle timing, audio/video sync, and storage pressure.
+- The app caches the downloaded model through the browser model cache, but complete offline operation is not guaranteed before the model and required assets have been downloaded successfully once.
+- Translation failures are surfaced instead of silently presenting recognized source text as a translated subtitle. If a translation model fails, retry or select the recognized source language; Friday does not guarantee translation when the model cannot load or complete.

@@ -45,21 +45,31 @@ function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
 // the Japanese-to-English translation model.
 function hasJapanese(text) { return /[\u3040-\u30ff]/.test(text); }
 
+export function resolveTranslationRoute(text, target) {
+  // Explicit Japanese modes must stay Japanese even when the transcript
+  // contains kanji only (without hiragana or katakana).
+  if (target === "ja-en") return { source: "ja", target: "en" };
+  if (target === "ja-hi") return { source: "ja", target: "hi" };
+  if (hasJapanese(text)) return { source: "ja", target: target === "hi" ? "hi" : "en" };
+  if (target === "en" && !hasHindi(text)) return { source: "identity", target: "en" };
+  if (target === "hi" && hasHindi(text)) return { source: "identity", target: "hi" };
+  return { source: hasHindi(text) ? "hi" : "en", target };
+}
+
 async function translateText(text, target, onProgress) {
-  const requestedTarget = target === "ja-hi" ? "hi" : target === "ja-en" ? "en" : target;
-  if (requestedTarget === "en" && !hasHindi(text) && !hasJapanese(text)) return text;
-  if (requestedTarget === "hi" && hasHindi(text)) return text;
+  const route = resolveTranslationRoute(text, target);
+  if (route.source === "identity") return text;
 
   // Japanese subtitle modes require a two-stage translation because the
   // available Japanese model translates to English, not directly to Hindi.
-  if (hasJapanese(text)) {
+  if (route.source === "ja") {
     const japaneseToEnglish = await getTranslator("Xenova/opus-mt-ja-en", onProgress);
     const englishResult = await japaneseToEnglish(text, { max_new_tokens: 256 });
     const englishText = Array.isArray(englishResult)
       ? englishResult[0]?.translation_text
       : englishResult?.translation_text;
     if (!englishText) throw new Error("Japanese-to-English model returned no translated text.");
-    if (requestedTarget === "en") return englishText;
+    if (route.target === "en") return englishText;
     const englishToHindi = await getTranslator("Xenova/opus-mt-en-hi", onProgress);
     const hindiResult = await englishToHindi(englishText, { max_new_tokens: 256 });
     const hindiText = Array.isArray(hindiResult)
@@ -69,7 +79,7 @@ async function translateText(text, target, onProgress) {
     return hindiText;
   }
 
-  const model = requestedTarget === "en"
+  const model = route.target === "en"
     ? "Xenova/opus-mt-hi-en"
     : "Xenova/opus-mt-en-hi";
   const translator = await getTranslator(model, onProgress);
@@ -180,32 +190,20 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       let englishText;
       if (hasHindi(sourceText)) {
         hindiText = sourceText;
-        try { englishText = await translateText(sourceText, "en", onProgress); }
-        catch (error) { console.warn("Hindi-to-English subtitle fallback:", error); englishText = sourceText; }
+        englishText = await translateText(sourceText, "en", onProgress);
       } else if (hasJapanese(sourceText)) {
-        try {
-          englishText = await translateText(sourceText, "en", onProgress);
-          hindiText = await translateText(englishText, "hi", onProgress);
-        } catch (error) {
-          console.warn("Japanese subtitle translation fallback:", error);
-          englishText = englishText || sourceText;
-          hindiText = sourceText;
-        }
+        englishText = await translateText(sourceText, "en", onProgress);
+        hindiText = await translateText(englishText, "hi", onProgress);
       } else {
         englishText = sourceText;
-        try { hindiText = await translateText(sourceText, "hi", onProgress); }
-        catch (error) { console.warn("English-to-Hindi subtitle fallback:", error); hindiText = sourceText; }
+        hindiText = await translateText(sourceText, "hi", onProgress);
       }
       text = hindiText + "\n" + englishText;
     } else {
-      try {
-        text = await translateText(chunks[i].text, target, onProgress);
-      } catch (translationError) {
-        // A single unsupported name, noisy line, or failed model request must
-        // not discard every subtitle already recognized in this clip.
-        console.warn("Friday subtitle translation fallback:", translationError);
-        text = chunks[i].text;
-      }
+      // Never label source-language text as translated output. If a model
+      // fails, surface the failure so the user can retry or choose the source
+      // language instead of silently receiving incorrect-language captions.
+      text = await translateText(chunks[i].text, target, onProgress);
     }
     checkCancelled();
     translated.push({ ...chunks[i], text });

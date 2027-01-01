@@ -39,7 +39,11 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.common.audio.BaseAudioProcessor;
+import java.nio.ByteOrder;
 import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.Crop;
@@ -104,6 +108,94 @@ public class FridayNativeEditorPlugin extends Plugin {
             this.text = text;
         }
     }
+
+    /**
+     * Per-clip PCM finishing: short edge ramps prevent hard audio clicks at cuts,
+     * while a smoothed peak compressor reins in sudden loud transients. This is
+     * deliberately not described as LUFS loudness normalization or a true
+     * overlapping crossfade (Media3 Composition does not support track crossfades).
+     */
+    private static final class ClipAudioFinisher extends BaseAudioProcessor {
+        private final long durationUs;
+        private final boolean edgeFades;
+        private final boolean compression;
+        private long framePosition;
+        private long totalFrames;
+        private long fadeFrames;
+        private float gainEnvelope = 1f;
+
+        ClipAudioFinisher(long durationUs, boolean edgeFades, boolean compression) {
+            this.durationUs = Math.max(0L, durationUs);
+            this.edgeFades = edgeFades;
+            this.compression = compression;
+        }
+
+        @Override
+        protected AudioFormat onConfigure(AudioFormat inputAudioFormat)
+                throws AudioProcessor.UnhandledAudioFormatException {
+            if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT ||
+                    (!edgeFades && !compression)) {
+                return AudioFormat.NOT_SET;
+            }
+            totalFrames = durationUs > 0
+                ? Math.max(1L, Math.round(durationUs * inputAudioFormat.sampleRate / 1_000_000d))
+                : Long.MAX_VALUE;
+            fadeFrames = Math.max(1L, Math.round(inputAudioFormat.sampleRate * 0.075d));
+            return inputAudioFormat;
+        }
+
+        @Override
+        public void queueInput(ByteBuffer inputBuffer) {
+            int bytes = inputBuffer.remaining();
+            ByteBuffer output = replaceOutputBuffer(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer input = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+            int channels = Math.max(1, inputAudioFormat.channelCount);
+            while (input.remaining() >= channels * 2) {
+                int frameStart = input.position();
+                float peak = 0f;
+                for (int channel = 0; channel < channels; channel++) {
+                    peak = Math.max(peak, Math.abs(input.getShort(frameStart + channel * 2) / 32768f));
+                }
+                float desiredGain = 1f;
+                if (compression && peak > 0.68f) {
+                    float compressedPeak = 0.68f + (peak - 0.68f) / 3f;
+                    desiredGain = compressedPeak / Math.max(peak, 0.0001f);
+                }
+                float smoothing = desiredGain < gainEnvelope ? 0.35f : 0.012f;
+                gainEnvelope += (desiredGain - gainEnvelope) * smoothing;
+
+                float edgeGain = 1f;
+                if (edgeFades && totalFrames != Long.MAX_VALUE) {
+                    long remainingFrames = Math.max(0L, totalFrames - framePosition);
+                    float fadeIn = Math.min(1f, framePosition / (float) fadeFrames);
+                    float fadeOut = Math.min(1f, remainingFrames / (float) fadeFrames);
+                    edgeGain = Math.min(fadeIn, fadeOut);
+                }
+                float gain = gainEnvelope * edgeGain;
+                for (int channel = 0; channel < channels; channel++) {
+                    short sample = input.getShort();
+                    int scaled = Math.round(sample * gain);
+                    output.putShort((short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, scaled)));
+                }
+                framePosition++;
+            }
+            inputBuffer.position(inputBuffer.limit());
+            output.flip();
+        }
+
+        @Override
+        protected void onFlush(StreamMetadata streamMetadata) {
+            framePosition = 0L;
+            gainEnvelope = 1f;
+        }
+    }
+
+    private List<AudioProcessor> createClipAudioFinishing(long durationUs,
+            boolean edgeFades, boolean compression) {
+        if (!edgeFades && !compression) return Collections.emptyList();
+        return Collections.singletonList(new ClipAudioFinisher(durationUs, edgeFades, compression));
+    }
+
 
     private Effect createTimedSubtitleEffect(List<SubtitleCue> cues) {
         if (cues == null || cues.isEmpty()) return null;
@@ -281,7 +373,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 FaceDetectorOptions faceOptions = new FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                     .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
-                    .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                    .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                     .setMinFaceSize(0.08f)
                     .build();
                 if (analysisFaceDetector == null) analysisFaceDetector = FaceDetection.getClient(faceOptions);
@@ -302,6 +394,12 @@ public class FridayNativeEditorPlugin extends Plugin {
                             face.put("y", bounds.top);
                             face.put("width", bounds.width());
                             face.put("height", bounds.height());
+                            Float smile = detected.getSmilingProbability();
+                            Float leftEye = detected.getLeftEyeOpenProbability();
+                            Float rightEye = detected.getRightEyeOpenProbability();
+                            if (smile != null) face.put("smileProbability", smile.doubleValue());
+                            if (leftEye != null) face.put("leftEyeOpenProbability", leftEye.doubleValue());
+                            if (rightEye != null) face.put("rightEyeOpenProbability", rightEye.doubleValue());
                             faceArray.put(face);
                         }
                         JSObject signals = new JSObject();
@@ -545,9 +643,9 @@ public class FridayNativeEditorPlugin extends Plugin {
         String filterPreset = call.getString("filterPreset", "auto");
         boolean browserOnlyFinishingRequested =
             Boolean.TRUE.equals(call.getBoolean("cinematicFades", false)) ||
-            Boolean.TRUE.equals(call.getBoolean("crossfadeTransitions", false)) ||
-            Boolean.TRUE.equals(call.getBoolean("audioPolish", false)) ||
             Boolean.TRUE.equals(call.getBoolean("smoothSlowMotion", false));
+        final boolean nativeEdgeFades = Boolean.TRUE.equals(call.getBoolean("crossfadeTransitions", false));
+        final boolean nativeAudioPolish = Boolean.TRUE.equals(call.getBoolean("audioPolish", false));
         float playbackSpeed = call.getFloat("speed", 1.0f);
         if (!Float.isFinite(playbackSpeed) || playbackSpeed < 0.5f || playbackSpeed > 2.0f) playbackSpeed = 1.0f;
         final float outputSpeed = playbackSpeed;
@@ -873,7 +971,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
                         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
                     })
-                    .setEffects(new Effects(Collections.emptyList(), videoEffects))
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), videoEffects))
                     .build());
 
                 // Retry without optional color grading while preserving framing,
@@ -886,7 +986,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
                         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
                     })
-                    .setEffects(new Effects(Collections.emptyList(), fallbackVideoEffects))
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), fallbackVideoEffects))
                     .build());
 
                 Presentation compatibilityPresentation = Presentation.createForWidthAndHeight(
@@ -900,7 +1002,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
                         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
                     })
-                    .setEffects(new Effects(Collections.emptyList(), compatibilityEffects))
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), compatibilityEffects))
                     .build());
                 montageOffsetSeconds += clipOutputDurationSeconds;
             }
@@ -1002,7 +1106,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 }
                                 if (browserOnlyFinishingRequested) {
                                     if (warnings.length() > 0) warnings.append(" ");
-                                    warnings.append("Browser-only cinematic fades, clip-boundary audio fades, audio leveling and motion interpolation were not applied by Android native export.");
+                                    warnings.append("Android applied per-clip audio edge fades and/or peak compression when selected; true overlapping audio/video crossfades, cinematic video fades and motion interpolation are not available in this native pipeline.");
                                 }
                                 if (warnings.length() > 0) result.put("warning", warnings.toString());
                                 call.resolve(result);

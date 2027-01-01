@@ -21,7 +21,8 @@ requireFile(activityPath, "Capacitor MainActivity");
 let gradle = readFileSync(gradlePath, "utf8");
 const media3Dependencies = [
   "androidx.media3:media3-transformer",
-  "androidx.media3:media3-effect"
+  "androidx.media3:media3-effect",
+  "com.google.mlkit:face-detection"
 ];
 if (!media3Dependencies.every((dependency) => gradle.includes(dependency))) {
   const dependencyBlock = /dependencies\s*\{/;
@@ -31,7 +32,7 @@ if (!media3Dependencies.every((dependency) => gradle.includes(dependency))) {
   gradle = gradle.replace(dependencyBlock, (match) => {
     const additions = media3Dependencies
       .filter((dependency) => !gradle.includes(dependency))
-      .map((dependency) => `    implementation "${dependency}:1.9.0"`)
+      .map((dependency) => `    implementation "${dependency}:${dependency.startsWith("com.google.mlkit") ? "16.1.7" : "1.9.0"}`)
       .join("\n");
     return additions ? match + "\n" + additions : match;
   });

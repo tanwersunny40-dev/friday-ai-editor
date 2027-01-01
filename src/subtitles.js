@@ -127,6 +127,19 @@ async function translateText(text, target, onProgress) {
   return translated;
 }
 
+// Preserve recognized words when one translation request fails, and mark the cue unverified.
+export async function translateCueSafely(sourceText, target, translator) {
+  try {
+    const translated = await translator(sourceText, target);
+    const clean = cleanTranscriptText(translated);
+    if (!clean) throw new Error("Translation returned empty text.");
+    return { text: clean, verified: true, error: "" };
+  } catch (error) {
+    return { text: cleanTranscriptText(sourceText), verified: false,
+      error: String(error?.message || error || "Translation failed") };
+  }
+}
+
 export function normalizeChunks(result, duration) {
   const safeDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
     ? Number(duration) : 0;
@@ -224,37 +237,44 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
     checkCancelled();
     onProgress({ stage: "translate", current: i + 1, total: chunks.length });
     let text;
+    let translationVerified = true;
+    const translationErrors = [];
     if (target === "both") {
       const sourceText = chunks[i].text;
       let hindiText;
       let englishText;
       if (hasHindi(sourceText)) {
         hindiText = sourceText;
-        englishText = await translateText(sourceText, "en", onProgress);
+        const result = await translateCueSafely(sourceText, "en", translateText);
+        englishText = result.text;
+        if (!result.verified) translationErrors.push("English: " + result.error);
+        translationVerified = result.verified;
       } else if (hasJapanese(sourceText)) {
-        englishText = await translateText(sourceText, "en", onProgress);
-        hindiText = await translateText(englishText, "hi", onProgress);
+        const english = await translateCueSafely(sourceText, "en", translateText);
+        englishText = english.text;
+        const hindi = english.verified
+          ? await translateCueSafely(englishText, "hi", translateText)
+          : { text: sourceText, verified: false, error: "Hindi translation skipped because Japanese-to-English translation failed." };
+        hindiText = hindi.text;
+        if (!english.verified) translationErrors.push("English: " + english.error);
+        if (!hindi.verified) translationErrors.push("Hindi: " + hindi.error);
+        translationVerified = english.verified && hindi.verified;
       } else {
         englishText = sourceText;
-        hindiText = await translateText(sourceText, "hi", onProgress);
-      }
-      if (!hindiText || !englishText) {
-        throw new Error("Bilingual translation returned an empty language result.");
+        const result = await translateCueSafely(sourceText, "hi", translateText);
+        hindiText = result.text;
+        if (!result.verified) translationErrors.push("Hindi: " + result.error);
+        translationVerified = result.verified;
       }
       text = hindiText + "\n" + englishText;
     } else {
-      // Never label source-language speech as translated output.
-      try {
-        text = await translateText(chunks[i].text, target, onProgress);
-      } catch (translationError) {
-        throw new Error(
-          "Subtitle translation failed for line " + (i + 1) +
-          " (" + target + "): " + (translationError?.message || translationError)
-        );
-      }
+      const result = await translateCueSafely(chunks[i].text, target, translateText);
+      text = result.text;
+      translationVerified = result.verified;
+      if (!result.verified) translationErrors.push(result.error);
     }
     checkCancelled();
-    translated.push({ ...chunks[i], text, sourceText: chunks[i].text, translationVerified: true });
+    translated.push({ ...chunks[i], text, sourceText: chunks[i].text, translationVerified, translationError: translationErrors.join("; ") });
   }
   return translated;
 }

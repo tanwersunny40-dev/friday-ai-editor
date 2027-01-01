@@ -134,7 +134,7 @@ app.innerHTML = `
         <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries (Browser Export)</label>
         <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio (Browser Export)</label>
       </div>
-      <p class="hint">Browser export includes cinematic fades, clip-boundary audio fades and audio leveling. Android native export also uses face-aware crop positioning when the browser provides face boxes; otherwise it keeps a centered crop. Native export currently does not apply the browser-only cinematic fades, clip-boundary audio fades, audio leveling or motion interpolation.</p>
+      <p class="hint">Browser export includes cinematic fades, clip-boundary audio fades and audio leveling. Android native export now applies short per-clip audio edge fades and smoothed peak compression when selected, and uses face-aware crop positioning. True overlapping audio/video crossfades, full LUFS loudness normalization and motion interpolation remain unavailable in the native Media3 export path.</p>
     </section>
 
     <section class="panel">

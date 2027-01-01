@@ -221,7 +221,7 @@ let faceDetectorPromise;
 async function detectFaceSignals(canvas) {
   // Reuse one detector: constructing a detector for every sampled frame adds
   // avoidable overhead on mobile. This API still returns boxes only.
-  if (typeof FaceDetector !== "function") return { available: false, count: 0, faces: [] };
+  if (typeof FaceDetector !== "function") return { available: false, count: 0, width: canvas.width, height: canvas.height, faces: [] };
   try {
     if (!faceDetectorPromise) {
       faceDetectorPromise = Promise.resolve().then(() =>
@@ -230,11 +230,11 @@ async function detectFaceSignals(canvas) {
     }
     const detector = await faceDetectorPromise;
     const detections = await detector.detect(canvas);
-    return { available: true, count: detections.length, faces: detections.map((item) => ({
+    return { available: true, count: detections.length, width: canvas.width, height: canvas.height, faces: detections.map((item) => ({
       x: Number(item.boundingBox.x.toFixed(1)), y: Number(item.boundingBox.y.toFixed(1)),
       width: Number(item.boundingBox.width.toFixed(1)), height: Number(item.boundingBox.height.toFixed(1))
     })) };
-  } catch { return { available: false, count: 0, faces: [] }; }
+  } catch { return { available: false, count: 0, width: canvas.width, height: canvas.height, faces: [] }; }
 }
 
 async function captureFrame(video, time) {

@@ -541,6 +541,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         JSArray subtitleArray = call.getArray("subtitles");
         int height = call.getInt("height", 720);
         String aspect = call.getString("aspect", "16:9");
+        String frameMode = call.getString("frameMode", "fill");
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
         String filterPreset = call.getString("filterPreset", "auto");
@@ -698,8 +699,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                     outputWidth = outputHeight;
                     outputFrameHeight = outputHeight == 480 ? 854 : 1280;
                 }
+                int layoutMode = "9:16".equals(aspect) && "fit".equals(frameMode)
+                    ? Presentation.LAYOUT_SCALE_TO_FIT
+                    : Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP;
                 Presentation presentation = Presentation.createForWidthAndHeight(
-                    outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
+                    outputWidth, outputFrameHeight, layoutMode);
                 List<Effect> videoEffects = new ArrayList<>();
                 videoEffects.add(presentation);
                 if (!"none".equals(filterPreset)) {

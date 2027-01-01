@@ -6,17 +6,20 @@ const clamp = (value, min, max, fallback) => {
 };
 
 export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
+  // Preview sampling can legitimately return null before the video has decoded
+  // a frame (or when canvas access is blocked). Treat that as neutral stats.
+  const frameStats = stats && typeof stats === "object" ? stats : {};
   const amount = clamp(intensity, 0, 100, 70) / 100;
-  const brightness = clamp(stats.brightness, 0, 1, 0.5);
-  const saturation = clamp(stats.saturation, 0, 1, 0.3);
-  const contrast = clamp(stats.contrast, 0, 0.5, 0.18);
-  const warmth = clamp(stats.warmth, -1, 1, 0);
+  const brightness = clamp(frameStats.brightness, 0, 1, 0.5);
+  const saturation = clamp(frameStats.saturation, 0, 1, 0.3);
+  const contrast = clamp(frameStats.contrast, 0, 0.5, 0.18);
+  const warmth = clamp(frameStats.warmth, -1, 1, 0);
 
   // Use both average exposure and the amount of crushed shadows/clipped
   // highlights. This avoids blindly brightening a frame whose average is dark
   // only because it intentionally contains a large night sky or silhouette.
-  const shadowRatio = clamp(stats.shadowRatio, 0, 1, 0);
-  const highlightRatio = clamp(stats.highlightRatio, 0, 1, 0);
+  const shadowRatio = clamp(frameStats.shadowRatio, 0, 1, 0);
+  const highlightRatio = clamp(frameStats.highlightRatio, 0, 1, 0);
   const shadowLift = Math.min(0.042, shadowRatio * 0.075) * (brightness < 0.48 ? 1 : 0.45);
   const highlightPull = Math.min(0.038, highlightRatio * 0.085);
   const exposure = clamp((0.47 - brightness) * 0.20 + shadowLift - highlightPull, -0.075, 0.075, 0) * amount;

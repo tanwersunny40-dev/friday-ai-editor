@@ -47,8 +47,8 @@ async function getTranslator(model, onProgress) {
   return translationPromises.get(model);
 }
 
-// Conservative transcript cleanup: remove exact repeated phrase loops and
-// malformed spacing without guessing replacement words or changing vocabulary.
+// Conservative transcript cleanup: normalize spacing and punctuation only.
+// Preserve repeated words and phrases because they may be intentional dialogue.
 export function cleanTranscriptText(value) {
   const text = String(value || "").normalize("NFC")
     .replace(/[\t\r ]+/g, " ")
@@ -56,35 +56,11 @@ export function cleanTranscriptText(value) {
     .replace(/([,.;:!?।])\1+/g, "$1")
     .trim();
   if (!text) return "";
-  const tokens = text.split(" ");
-  const canonical = (word) => word.normalize("NFC").toLocaleLowerCase()
-    .replace(/^[,.;:!?।]+|[,.;:!?।]+$/g, "");
-  // Compare token arrays rather than joined strings so Unicode words and
-  // punctuation are handled consistently across scripts (including Devanagari).
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 1; size--) {
-      for (let i = 0; i + size * 2 <= tokens.length; i++) {
-        let equal = true;
-        for (let j = 0; j < size; j++) {
-          if (canonical(tokens[i + j]) !== canonical(tokens[i + size + j])) {
-            equal = false;
-            break;
-          }
-        }
-        if (!equal) continue;
-        const punctuation = tokens[i + size - 1].match(/[,.;:!?।]+$/)?.[0] ||
-          tokens[i + size * 2 - 1].match(/[,.;:!?।]+$/)?.[0] || "";
-        tokens[i + size - 1] = tokens[i + size - 1].replace(/[,.;:!?।]+$/, "") + punctuation;
-        tokens.splice(i + size, size);
-        changed = true;
-        break;
-      }
-      if (changed) break;
-    }
-  }
-  return tokens.join(" ").trim();
+  // Do not remove repeated words or phrases: dialogue such as "no, no",
+  // "go go" and deliberate anime catchphrases is valid speech. ASR repetition
+  // repair is not reliable enough to distinguish a genuine repetition from a
+  // decoding loop, so cleanup is limited to whitespace and punctuation.
+  return text;
 }
 
 function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }

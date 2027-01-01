@@ -170,10 +170,20 @@ export function selectVisualCategory(categoryScores) {
 // Recover only a single neutral sample bracketed by matching categories in
 // the immutable pre-recovery snapshot. Reading live mutations here can make
 // later recovery decisions depend on earlier recovered frames.
-export function recoverBorderlineFrames(results) {
+export function recoverBorderlineFrames(results, expectedSpacing = null) {
   const originalCategories = results.map((item) => item.category);
   for (let index = 1; index < results.length - 1; index++) {
     const item = results[index];
+    const previousItem = results[index - 1];
+    const nextItem = results[index + 1];
+    const hasValidSpacing = Number.isFinite(Number(expectedSpacing)) && Number(expectedSpacing) > 0;
+    // A missing decoded frame creates a temporal gap. Never bridge that gap
+    // merely because the surviving array entries happen to be neighbors.
+    const previousAdjacent = !hasValidSpacing ||
+      areAdjacentSamples(previousItem, item, Number(expectedSpacing));
+    const nextAdjacent = !hasValidSpacing ||
+      areAdjacentSamples(item, nextItem, Number(expectedSpacing));
+    if (!previousAdjacent || !nextAdjacent) continue;
     const previousCategory = originalCategories[index - 1];
     const nextCategory = originalCategories[index + 1];
     if (previousCategory === nextCategory && previousCategory !== "other" &&
@@ -604,7 +614,7 @@ export async function analyzeScenes(file, options = {}) {
         item.temporalSuppressed = true;
       }
     }
-    recoverBorderlineFrames(results);
+    recoverBorderlineFrames(results, expectedSampleSpacing);
 
     // Sparse samples cannot reliably locate exact shot cuts: a large visual
     // difference may simply be character motion or a camera pan. Keep each

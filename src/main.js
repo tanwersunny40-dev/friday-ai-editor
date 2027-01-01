@@ -21,6 +21,7 @@ const state = {
   musicUrl: null,
   style: "romantic",
   aspect: "16:9",
+  frameMode: "fill",
   duration: "auto",
   quality: "720",
   speed: "1",
@@ -82,8 +83,14 @@ app.innerHTML = `
       <h2>3. Video Format</h2>
       <select id="aspect">
         <option value="16:9">Landscape 16:9</option>
-        <option value="9:16">Vertical 9:16</option>
+        <option value="9:16">Vertical 9:16 (Short Video)</option>
       </select>
+      <label for="frameMode">Short video frame</label>
+      <select id="frameMode">
+        <option value="fill" selected>Fill frame (crop edges)</option>
+        <option value="fit">Fit full video (show entire image)</option>
+      </select>
+      <p class="hint">For vertical 9:16 videos: Fill uses the full screen and crops the sides; Fit keeps the whole original picture with space above/below or on the sides.</p>
 
       <h2>Output Duration</h2>
       <select id="duration">
@@ -434,6 +441,10 @@ $("aspect").addEventListener("change", (event) => {
   state.aspect = event.target.value;
 });
 
+$("frameMode").addEventListener("change", (event) => {
+  state.frameMode = event.target.value === "fit" ? "fit" : "fill";
+});
+
 $("duration").addEventListener("change", (event) => {
   state.duration = event.target.value;
 });
@@ -647,10 +658,14 @@ function getVideoFilter(style = state.style, visualStats = null) {
   const height = Number(state.quality);
   const aspect = state.aspect;
   let crop = aspect === "9:16"
-    ? "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+    ? (state.frameMode === "fit"
+      ? "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:black"
+      : "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280")
     : "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720";
   if (height === 480) crop = aspect === "9:16"
-    ? "scale=480:854:force_original_aspect_ratio=increase,crop=480:854"
+    ? (state.frameMode === "fit"
+      ? "scale=480:854:force_original_aspect_ratio=decrease,pad=480:854:(ow-iw)/2:(oh-ih)/2:black"
+      : "scale=480:854:force_original_aspect_ratio=increase,crop=480:854")
     : "scale=854:480:force_original_aspect_ratio=increase,crop=854:480";
   if (state.filterPreset === "none") return crop;
   // Auto mode applies the selected edit-style look plus per-frame correction.
@@ -1209,6 +1224,7 @@ async function exportVideo() {
         clips,
         height: Number(state.quality),
         aspect: state.aspect,
+        frameMode: state.frameMode,
         style: state.style,
         filterPreset: state.filterPreset,
         filterIntensity: state.filterIntensity,

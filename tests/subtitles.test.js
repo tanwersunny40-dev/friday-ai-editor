@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeChunks, toSRT, cleanTranscriptText } from "../src/subtitles.js";
+import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel } from "../src/subtitles.js";
 
 test("normalizeChunks clamps timestamps and rejects malformed ranges", () => {
   const result = normalizeChunks({
@@ -54,4 +54,9 @@ test("normalized ASR chunks contain cleaned text and retain valid timestamps", (
   }, 5);
   assert.deepEqual(cues.map((cue) => cue.text), ["We are here", "नमस्ते दुनिया"]);
   assert.ok(cues.every((cue) => cue.end > cue.start));
+});
+
+test("Android subtitles select the lighter Whisper Tiny model for faster editing", () => {
+  assert.equal(getASRModel(true), "onnx-community/whisper-tiny");
+  assert.equal(getASRModel(false), "onnx-community/whisper-base");
 });

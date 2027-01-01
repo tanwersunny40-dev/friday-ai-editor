@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel } from "../src/subtitles.js";
+import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel, translateCueSafely } from "../src/subtitles.js";
 
 test("normalizeChunks clamps timestamps and rejects malformed ranges", () => {
   const result = normalizeChunks({
@@ -59,4 +59,21 @@ test("normalized ASR chunks contain cleaned text and retain valid timestamps", (
 test("Android subtitles select the lighter Whisper Tiny model for faster editing", () => {
   assert.equal(getASRModel(true), "onnx-community/whisper-tiny");
   assert.equal(getASRModel(false), "onnx-community/whisper-base");
+});
+
+
+test("failed translation preserves the recognized source and marks it unverified", async () => {
+  const result = await translateCueSafely("नमस्ते दुनिया", "en", async () => {
+    throw new Error("model unavailable");
+  });
+  assert.equal(result.text, "नमस्ते दुनिया");
+  assert.equal(result.verified, false);
+  assert.match(result.error, /model unavailable/);
+});
+
+test("successful translation is cleaned and marked verified", async () => {
+  const result = await translateCueSafely("नमस्ते", "en", async () => "Hello  there .");
+  assert.equal(result.text, "Hello there.");
+  assert.equal(result.verified, true);
+  assert.equal(result.error, "");
 });

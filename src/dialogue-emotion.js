@@ -37,6 +37,15 @@ function normalize(text) {
     .replace(/\s+/g, " ").trim();
 }
 
+function isNegated(transcript, phrase) {
+  const index = transcript.indexOf(phrase);
+  if (index < 0) return false;
+  const before = transcript.slice(Math.max(0, index - 48), index).split(" ").filter(Boolean).slice(-4);
+  const after = transcript.slice(index + phrase.length, index + phrase.length + 32).split(" ").filter(Boolean).slice(0, 3);
+  const negations = new Set(["not", "never", "no", "dont", "don't", "didnt", "didn't", "cannot", "can't", "नहीं", "मत", "ना"]);
+  return before.some((word) => negations.has(word)) || after.some((word) => negations.has(word));
+}
+
 export function scoreDialogueEmotion(chunks) {
   const source = (Array.isArray(chunks) ? chunks : [])
     .map((chunk) => normalize(chunk?.sourceText || chunk?.text))
@@ -47,7 +56,8 @@ export function scoreDialogueEmotion(chunks) {
   for (const [category, phrases] of Object.entries(PHRASES)) {
     for (const phrase of phrases) {
       const normalizedPhrase = normalize(phrase);
-      if (!normalizedPhrase || !transcript.includes(normalizedPhrase)) continue;
+      if (!normalizedPhrase || !transcript.includes(normalizedPhrase) ||
+          isNegated(transcript, normalizedPhrase)) continue;
       // Count each phrase once to stop repeated ASR lines from dominating.
       scores[category] += 1;
       evidence[category].push(phrase);

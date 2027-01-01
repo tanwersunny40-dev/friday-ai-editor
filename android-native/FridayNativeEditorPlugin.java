@@ -574,6 +574,9 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             List<SubtitleCue> allSubtitleCues = new ArrayList<>();
             if (subtitleArray != null) {
+                if (subtitleArray.length() > 5000) {
+                    throw new IllegalArgumentException("Too many subtitle cues for reliable Android rendering. Reduce subtitle density or output duration.");
+                }
                 for (int cueIndex = 0; cueIndex < subtitleArray.length(); cueIndex++) {
                     JSONObject cue = subtitleArray.getJSONObject(cueIndex);
                     double cueStart = cue == null ? -1 : cue.optDouble("start", -1);
@@ -586,6 +589,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                             Math.round(cueEnd * 1_000_000L), cueText));
                     }
                 }
+            }
+            if (subtitleArray != null && subtitleArray.length() > 0 && allSubtitleCues.isEmpty()) {
+                throw new IllegalArgumentException("Subtitle data was supplied, but no valid timed subtitle cues remained for MP4 rendering.");
             }
             List<EditedMediaItem> items = new ArrayList<>();
             // Compatibility retry without color effects, but retain both the

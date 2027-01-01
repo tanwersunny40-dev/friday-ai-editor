@@ -60,6 +60,30 @@ function checkCancelled(options) {
   if (options?.shouldCancel?.()) throw new Error("Analysis cancelled by user.");
 }
 
+// Keep sampling policy pure and testable. deviceMemory is a coarse browser
+// estimate, not free RAM; Android WebView commonly omits it, so default to
+// the conservative 4 GB tier instead of assuming the device's physical RAM.
+export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
+  const duration = Number(videoDuration);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("Video duration must be a positive finite number.");
+  }
+  const reported = Number(reportedMemory);
+  const memory = Number.isFinite(reported) && reported > 0 ? reported : 4;
+  const frameLimit = isAndroid
+    ? (memory <= 2 ? 10 : memory <= 4 ? 90 : memory <= 6 ? 120 : 144)
+    : (memory <= 2 ? 12 : memory <= 4 ? 32 : 48);
+  const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 7.5 : memory <= 6 ? 6 : 5;
+  const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(duration / targetInterval)));
+  return {
+    memoryTier: memory,
+    frameLimit,
+    targetInterval,
+    frameCount,
+    actualInterval: duration / frameCount
+  };
+}
+
 function getClassifier(onProgress) {
   // Always route progress to the current analysis attempt. If an earlier
   // attempt timed out, its underlying model download may still be running.
@@ -305,25 +329,8 @@ export async function analyzeScenes(file, options = {}) {
     // an estimate, not a measurement of free RAM.
     const reportedMemory = Number(navigator.deviceMemory);
     const isAndroid = /Android/i.test(navigator.userAgent);
-    // Android WebView may not expose deviceMemory. Avoid silently using
-    // the low sampling tier when the value is absent on a capable phone.
-    // Android WebView often omits deviceMemory. Use a conservative default
-    // rather than assuming the phone has 8 GB free; reported RAM is not free RAM.
-    const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
-      ? reportedMemory
-      : 4;
-    // CLIP inference is serial and expensive on Android CPU. Keep a strict
-    // frame budget rather than increasing it blindly: 30-minute videos use
-    // 90 samples on the common 4 GB reported tier (about 20 seconds apart).
-    // Higher reported tiers permit more samples; deviceMemory is only a
-    // browser estimate, not currently free RAM.
-    const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 90 : memory <= 6 ? 120 : 144)
-      : (memory <= 2 ? 12 : memory <= 4 ? 32 : 48);
-    // Desired interval is a target only; frameLimit takes precedence. For a
-    // 30-minute source, 4 GB tier is therefore capped at 90 / 1800 = 20 sec.
-    const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 7.5 : memory <= 6 ? 6 : 5;
-    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
+    const sampling = getSamplingPlan(videoDuration, reportedMemory, isAndroid);
+    const frameCount = sampling.frameCount;
     const results = [];
     let previousSample = null;
 

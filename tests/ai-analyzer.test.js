@@ -5,16 +5,16 @@ import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames } from "
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
   assert.equal(getSamplingPlan(duration, 2, true).frameCount, 8);
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 48);
-  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 60);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 56);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 64);
   assert.equal(getSamplingPlan(duration, 8, true).frameCount, 72);
 });
 
 test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () => {
   const plan = getSamplingPlan(30 * 60, undefined, true);
   assert.equal(plan.memoryTier, 4);
-  assert.equal(plan.frameCount, 48);
-  assert.equal(plan.actualInterval, 37.5);
+  assert.equal(plan.frameCount, 56);
+  assert.equal(plan.actualInterval, 1800 / 56);
 });
 
 test("short videos use the target interval without exceeding the frame cap", () => {
@@ -103,4 +103,35 @@ test("temporal continuity rejects distant samples after a decode failure", async
   assert.equal(areAdjacentSamples({ time: 10 }, { time: 27 }, 10), false);
   assert.equal(areAdjacentSamples({ time: 20 }, { time: 10 }, 10), false);
   assert.equal(areAdjacentSamples({ time: 10 }, { time: 11 }, 0), false);
+});
+
+
+test("Android adaptive sampling increases long-video temporal coverage by memory tier", () => {
+  const duration = 30 * 60;
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 56);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 64);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 72);
+});
+
+test("single-frame evidence windows stay close to the classified frame", async () => {
+  const { getFrameEvidenceWindow } = await import("../src/ai-analyzer.js");
+  const window = getFrameEvidenceWindow(100, undefined, undefined, 1800, 56);
+  assert.equal(window.start, 95);
+  assert.equal(window.end, 105);
+  assert.ok(window.end - window.start <= 10);
+});
+
+test("neighboring sample boundaries constrain evidence windows", async () => {
+  const { getFrameEvidenceWindow } = await import("../src/ai-analyzer.js");
+  const window = getFrameEvidenceWindow(100, 94, 106, 1800, 56);
+  assert.equal(window.start, 97);
+  assert.equal(window.end, 103);
+});
+
+test("evidence windows remain inside source duration at video edges", async () => {
+  const { getFrameEvidenceWindow } = await import("../src/ai-analyzer.js");
+  const first = getFrameEvidenceWindow(0.2, undefined, 20, 30, 56);
+  const last = getFrameEvidenceWindow(29.8, 10, undefined, 30, 56);
+  assert.ok(first.start >= 0 && first.end <= 30);
+  assert.ok(last.start >= 0 && last.end <= 30);
 });

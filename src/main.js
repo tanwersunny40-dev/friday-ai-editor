@@ -657,16 +657,26 @@ function getPreviewVisualStats(video) {
     if (!context) return null;
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let brightness = 0, brightnessSquared = 0, saturation = 0, warmth = 0, count = 0;
+    let brightness = 0, brightnessSquared = 0, saturation = 0, warmth = 0;
+    let shadowPixels = 0, highlightPixels = 0, count = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
       const red = pixels[offset] / 255, green = pixels[offset + 1] / 255, blue = pixels[offset + 2] / 255;
       const high = Math.max(red, green, blue), low = Math.min(red, green, blue);
       const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
       brightness += luminance; brightnessSquared += luminance * luminance;
-      saturation += high <= 0 ? 0 : (high - low) / high; warmth += red - blue; count++;
+      saturation += high <= 0 ? 0 : (high - low) / high; warmth += red - blue;
+      if (luminance < 0.18) shadowPixels++;
+      if (luminance > 0.86) highlightPixels++;
+      count++;
     }
-    const mean = brightness / Math.max(1, count);
-    return { brightness: mean, saturation: saturation / Math.max(1, count), contrast: Math.sqrt(Math.max(0, brightnessSquared / Math.max(1, count) - mean * mean)), warmth: warmth / Math.max(1, count) };
+    const divisor = Math.max(1, count);
+    const mean = brightness / divisor;
+    return {
+      brightness: mean, saturation: saturation / divisor,
+      contrast: Math.sqrt(Math.max(0, brightnessSquared / divisor - mean * mean)),
+      warmth: warmth / divisor, shadowRatio: shadowPixels / divisor,
+      highlightRatio: highlightPixels / divisor
+    };
   } catch { return null; }
 }
 

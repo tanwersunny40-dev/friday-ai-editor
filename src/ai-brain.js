@@ -1,125 +1,103 @@
-import { scoreDialogueEmotion } from "./dialogue-emotion.js";
-
+// Visual-only decision layer for Friday. It aggregates CLIP frame evidence
+// inside each selected source clip; dialogue/transcripts are intentionally ignored.
 const STYLES = ["romantic", "sad", "fight", "comedy"];
-const clamp = (value, min, max, fallback = 0) => {
+const clamp = (value, min = 0, max = 1) => {
   const number = Number(value);
-  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : min;
 };
 
-function visualEvidence(scenes, start, end) {
-  const frames = (Array.isArray(scenes) ? scenes : []).filter((scene) =>
-    Number.isFinite(Number(scene?.time)) && Number(scene.time) >= start && Number(scene.time) <= end
-  );
-  const scores = Object.fromEntries(STYLES.map((style) => [style, 0]));
-  let count = 0;
-  for (const frame of frames) {
-    const predictions = Array.isArray(frame.predictions) ? frame.predictions : [];
-    for (const style of STYLES) {
-      const item = predictions.find((prediction) => prediction.category === style);
-      scores[style] += clamp(item?.score, 0, 1, 0);
-    }
-    count++;
-  }
-  if (count) for (const style of STYLES) scores[style] /= count;
-  return { scores, frames: count };
-}
-
-function dialogueForClip(chunks, clipIndex, clipStart, clipDuration, timelineStart, dialogueTimeline) {
-  const sourceTimeline = dialogueTimeline === "source";
-  const windowStart = sourceTimeline ? clipStart : timelineStart;
-  const windowEnd = windowStart + clipDuration;
-  return (Array.isArray(chunks) ? chunks : []).filter((chunk) => {
-    const start = Number(chunk?.start);
-    const finish = Number(chunk?.end);
-    return Number.isFinite(start) && Number.isFinite(finish) &&
-      finish > windowStart && start < windowEnd;
-  }).map((chunk) => ({
-    ...chunk,
-    text: chunk.sourceText || chunk.text,
-    sourceText: chunk.sourceText || chunk.text,
-    clipIndex,
-    sourceStart: sourceTimeline ? Math.max(clipStart, Number(chunk.start))
-      : clipStart + Math.max(0, Number(chunk.start) - timelineStart),
-    sourceEnd: sourceTimeline ? Math.min(windowEnd, Number(chunk.end))
-      : clipStart + Math.min(clipDuration, Number(chunk.end) - timelineStart)
-  }));
-}
-
-function blendScores(visual, dialogue, dialogueWeight) {
-  const scores = {};
+function frameStyleScores(scene) {
+  const predictions = Array.isArray(scene?.predictions) ? scene.predictions : [];
+  const result = Object.fromEntries(STYLES.map((style) => [style, 0]));
   for (const style of STYLES) {
-    const visualScore = clamp(visual?.[style], 0, 1, 0);
-    const dialogueScore = clamp(dialogue?.scores?.[style], 0, 1, 0);
-    scores[style] = visualScore * (1 - dialogueWeight) + dialogueScore * dialogueWeight;
+    const item = predictions.find((prediction) => prediction?.category === style);
+    result[style] = clamp(item?.score);
   }
-  return scores;
+  return result;
 }
 
-function chooseWinner(scores, minimum = 0.12, margin = 0.035) {
+function visualEvidence(scenes, start, end) {
+  const frames = (Array.isArray(scenes) ? scenes : [])
+    .filter((scene) => Number.isFinite(Number(scene?.time)) &&
+      Number(scene.time) >= start && Number(scene.time) <= end)
+    .sort((a, b) => Number(a.time) - Number(b.time));
+  const scores = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  if (!frames.length) return { scores, frames: 0, support: 0, lead: 0, strongestStyle: "uncertain" };
+
+  for (const frame of frames) {
+    const frameScores = frameStyleScores(frame);
+    for (const style of STYLES) scores[style] += frameScores[style];
+  }
+  for (const style of STYLES) {
+    const values = frames.map((frame) => frameStyleScores(frame)[style]).sort((a, b) => b - a);
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    // A small top-frame contribution preserves brief highlights without
+    // letting one isolated classifier spike dominate the whole clip.
+    const topCount = Math.max(1, Math.ceil(values.length * 0.3));
+    const topMean = values.slice(0, topCount).reduce((sum, value) => sum + value, 0) / topCount;
+    scores[style] = mean * 0.7 + topMean * 0.3;
+  }
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
-  const first = ranked[0];
+  const best = ranked[0];
   const second = ranked[1];
-  if (!first || first[1] < minimum || first[1] - (second?.[1] || 0) < margin) return "uncertain";
-  return first[0];
+  const supportedFrames = frames.filter((frame) => {
+    const values = frameStyleScores(frame);
+    const ordered = Object.entries(values).sort((a, b) => b[1] - a[1]);
+    return ordered[0][1] >= 0.14 && ordered[0][1] - ordered[1][1] >= 0.025;
+  }).length;
+  const support = supportedFrames / frames.length;
+  const lead = best ? best[1] - (second?.[1] || 0) : 0;
+  return {
+    scores,
+    frames: frames.length,
+    support,
+    lead,
+    strongestStyle: best && best[1] >= 0.12 && lead >= 0.025 && support >= 0.25
+      ? best[0] : "uncertain"
+  };
 }
 
-// Friday's decision layer combines visual frame evidence with dialogue
-// evidence only when transcript timing exists. It never treats absent dialogue
-// as negative evidence and never claims calibrated emotion probabilities.
-export function buildEmotionBrainReport({ scenes = [], clips = [], dialogueChunks = [], selectedStyle = "mixed", dialogueTimeline = "montage" } = {}) {
-  const hasTimedDialogue = Array.isArray(dialogueChunks) &&
-    dialogueChunks.some((chunk) => Number.isFinite(Number(chunk?.start)) && Number.isFinite(Number(chunk?.end)));
-  const clipReports = [];
-  let timelineStart = 0;
-  for (let index = 0; index < clips.length; index++) {
-    const clip = clips[index] || {};
-    const start = clamp(clip.start, 0, Number.MAX_SAFE_INTEGER, 0);
-    const duration = clamp(clip.duration, 0, Number.MAX_SAFE_INTEGER, 0);
+export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle = "mixed" } = {}) {
+  const clipReports = clips.map((clip, index) => {
+    const start = clamp(clip?.start, 0, Number.MAX_SAFE_INTEGER);
+    const duration = clamp(clip?.duration, 0, Number.MAX_SAFE_INTEGER);
     const visual = visualEvidence(scenes, start, start + duration);
-    const chunks = dialogueForClip(dialogueChunks, index, start, duration, timelineStart, dialogueTimeline);
-    const dialogue = scoreDialogueEmotion(chunks);
-    const dialogueScores = Object.fromEntries(STYLES.map((style) => [
-      style, dialogue.matchedPhrases ? dialogue.scores[style] / Math.max(2, dialogue.matchedPhrases) : 0
-    ]));
-    const combined = blendScores(visual.scores, dialogueScores, dialogueWeight);
-    const inferredStyle = chooseWinner(combined, 0.12, 0.025);
-    const mismatch = STYLES.includes(selectedStyle) && inferredStyle !== "uncertain" &&
-      inferredStyle !== selectedStyle;
-    clipReports.push({
+    const inferredStyle = visual.strongestStyle;
+    const mismatch = STYLES.includes(selectedStyle) &&
+      inferredStyle !== "uncertain" && inferredStyle !== selectedStyle;
+    return {
       clipIndex: index,
       sourceStart: start,
       sourceEnd: start + duration,
       visualFrames: visual.frames,
       visualScores: visual.scores,
-      dialogueCategory: dialogue.category,
-      dialogueEvidence: dialogue.evidence,
-      combinedScores: combined,
+      visualSupport: Number(visual.support.toFixed(3)),
+      visualLead: Number(visual.lead.toFixed(5)),
       inferredStyle,
       mismatch
-    });
-    timelineStart += duration;
-  }
-  const counts = Object.fromEntries(STYLES.map((style) => [style,
-    clipReports.filter((clip) => clip.inferredStyle === style).length
+    };
+  });
+  const counts = Object.fromEntries(STYLES.map((style) => [
+    style, clipReports.filter((clip) => clip.inferredStyle === style).length
   ]));
   const mismatches = clipReports.filter((clip) => clip.mismatch).length;
   const uncertain = clipReports.filter((clip) => clip.inferredStyle === "uncertain").length;
   const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
   const summary = !clipReports.length
-    ? "Friday AI Brain has no selected clips to evaluate."
-    : `Friday AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most supported style" : "no single style has clear evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
+    ? "Friday Visual AI Brain has no selected clips to evaluate."
+    : `Friday Visual AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most visually supported style" : "no single style has clear visual evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
   return {
-    model: hasTimedDialogue ? "visual + timed Whisper dialogue evidence" : "visual-only evidence",
-    dialogueUsed: clipReports.some((clip) => clip.dialogueWeight > 0),
+    model: "visual-only CLIP frame evidence",
+    dialogueUsed: false,
     clipReports,
     counts,
     mismatches,
     uncertain,
     summary,
     warning: mismatches
-      ? "Some selected clips do not strongly match the chosen style. Review the AI Brain report; dialogue and visual cues can still miss context."
+      ? "Some clips do not visually match the selected style. Review the frames; visual similarity can still miss story context."
       : uncertain
-        ? "Some clips have ambiguous emotion evidence. Friday avoids pretending these are certain matches."
+        ? "Some clips have ambiguous visual evidence. Friday avoids pretending these are certain matches."
         : ""
   };
 }

@@ -144,11 +144,18 @@ async function seek(video, time) {
   }
 }
 
+let faceDetectorPromise;
 async function detectFaceSignals(canvas) {
-  // Optional FaceDetector returns boxes only, never inferred emotion or lip reading.
+  // Reuse one detector: constructing a detector for every sampled frame adds
+  // avoidable overhead on mobile. This API still returns boxes only.
   if (typeof FaceDetector !== "function") return { available: false, count: 0, faces: [] };
   try {
-    const detector = new FaceDetector({ fastMode: true, maxDetectedFaces: 8 });
+    if (!faceDetectorPromise) {
+      faceDetectorPromise = Promise.resolve().then(() =>
+        new FaceDetector({ fastMode: true, maxDetectedFaces: 8 })
+      ).catch((error) => { faceDetectorPromise = null; throw error; });
+    }
+    const detector = await faceDetectorPromise;
     const detections = await detector.detect(canvas);
     return { available: true, count: detections.length, faces: detections.map((item) => ({
       x: Number(item.boundingBox.x.toFixed(1)), y: Number(item.boundingBox.y.toFixed(1)),
@@ -305,18 +312,16 @@ export async function analyzeScenes(file, options = {}) {
     const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
       ? reportedMemory
       : 4;
-    // CLIP inference runs on the phone CPU. Keep a bounded frame budget to
-    // avoid WebView out-of-memory failures, but sample more densely on Android
-    // devices with a reported 4 GB+ memory tier. deviceMemory is a browser
-    // estimate, not free RAM; therefore the increase is deliberately modest.
-    // Each frame evaluates multiple descriptions and is classified serially.
+    // CLIP inference is serial and expensive on Android CPU. Keep a strict
+    // frame budget rather than increasing it blindly: 30-minute videos use
+    // 90 samples on the common 4 GB reported tier (about 20 seconds apart).
+    // Higher reported tiers permit more samples; deviceMemory is only a
+    // browser estimate, not currently free RAM.
     const frameLimit = isAndroid
       ? (memory <= 2 ? 10 : memory <= 4 ? 90 : memory <= 6 ? 120 : 144)
       : (memory <= 2 ? 12 : memory <= 4 ? 32 : 48);
-    // Denser temporal sampling narrows each candidate's time window and makes
-    // scene boundaries less speculative. Inference remains serial and capped
-    // to avoid retaining a large frame batch on Android WebView.
-    // The 4 GB browser memory tier is still an estimate, not free RAM.
+    // Desired interval is a target only; frameLimit takes precedence. For a
+    // 30-minute source, 4 GB tier is therefore capped at 90 / 1800 = 20 sec.
     const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 7.5 : memory <= 6 ? 6 : 5;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];

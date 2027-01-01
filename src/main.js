@@ -7,6 +7,7 @@ import { registerPlugin, Capacitor } from "@capacitor/core";
 import { createSubtitles, toSRT } from "./subtitles.js";
 import { chooseStyleClips } from "./clip-selector.js";
 import { dialogueStyleWarning } from "./dialogue-emotion.js";
+import { buildEmotionBrainReport } from "./ai-brain.js";
 import { autoGradeCss, autoGradeFfmpeg } from "./auto-filter.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
@@ -1194,6 +1195,16 @@ async function exportVideo() {
                 state.outputNotice = [state.outputNotice, dialogueCheck.warning].filter(Boolean).join(" ");
                 console.warn("Friday dialogue emotion check:", dialogueCheck);
               }
+              state.aiBrainReport = buildEmotionBrainReport({
+                scenes: state.analysisResult?.scenes || [],
+                clips,
+                dialogueChunks: state.subtitleChunks,
+                selectedStyle: state.style
+              });
+              if (state.aiBrainReport.warning) {
+                state.outputNotice = [state.outputNotice, state.aiBrainReport.warning].filter(Boolean).join(" ");
+              }
+              console.info("Friday AI Brain report:", state.aiBrainReport);
             } finally {
               state.nativeSubtitleProcessing = false;
             }
@@ -1405,6 +1416,16 @@ async function exportVideo() {
          state.outputNotice = [state.outputNotice, dialogueCheck.warning].filter(Boolean).join(" ");
          console.warn("Friday dialogue emotion check:", dialogueCheck);
        }
+       state.aiBrainReport = buildEmotionBrainReport({
+         scenes: state.analysisResult?.scenes || [],
+         clips,
+         dialogueChunks: state.subtitleChunks,
+         selectedStyle: state.style
+       });
+       if (state.aiBrainReport.warning) {
+         state.outputNotice = [state.outputNotice, state.aiBrainReport.warning].filter(Boolean).join(" ");
+       }
+       console.info("Friday AI Brain report:", state.aiBrainReport);
       // Remap original-video caption times into the concatenated montage timeline.
       let montageOffset = 0;
       const montageSubtitles = [];

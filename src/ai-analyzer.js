@@ -285,7 +285,8 @@ async function captureFrame(video, time) {
 }
 
 function measureVisualStats(pixels, width, height) {
-  let brightness = 0, brightnessSquared = 0, saturation = 0, warmth = 0, count = 0;
+  let brightness = 0, brightnessSquared = 0, saturation = 0, warmth = 0;
+  let shadowPixels = 0, highlightPixels = 0, count = 0;
   const total = width * height;
   const step = Math.max(1, Math.floor(total / 900));
   for (let pixel = 0; pixel < total; pixel += step) {
@@ -295,10 +296,20 @@ function measureVisualStats(pixels, width, height) {
     const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     brightness += luminance; brightnessSquared += luminance * luminance;
     saturation += high <= 0 ? 0 : (high - low) / high;
-    warmth += red - blue; count++;
+    warmth += red - blue;
+    if (luminance < 0.18) shadowPixels++;
+    if (luminance > 0.86) highlightPixels++;
+    count++;
   }
   const mean = count ? brightness / count : 0.5;
-  return { brightness: Number(mean.toFixed(4)), saturation: Number((count ? saturation / count : 0.3).toFixed(4)), contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)), warmth: Number((count ? warmth / count : 0).toFixed(4)) };
+  return {
+    brightness: Number(mean.toFixed(4)),
+    saturation: Number((count ? saturation / count : 0.3).toFixed(4)),
+    contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)),
+    warmth: Number((count ? warmth / count : 0).toFixed(4)),
+    shadowRatio: Number((count ? shadowPixels / count : 0).toFixed(4)),
+    highlightRatio: Number((count ? highlightPixels / count : 0).toFixed(4))
+  };
 }
 async function captureNativeFrame(framePayload) {
   const base64 = typeof framePayload === "string" ? framePayload : framePayload?.base64;

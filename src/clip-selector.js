@@ -78,6 +78,28 @@ function scoreRun(run, category) {
     Math.min(0.04, motion * (category === "fight" ? 0.16 : 0.06));
 }
 
+function faceFocusFor(scene) {
+  const signals = scene?.faceSignals;
+  if (!signals?.available || !Array.isArray(signals.faces) || !signals.faces.length ||
+      !(signals.width > 0) || !(signals.height > 0)) return null;
+  let weightTotal = 0, xTotal = 0, yTotal = 0;
+  for (const face of signals.faces) {
+    const x = Number(face.x), y = Number(face.y);
+    const width = Number(face.width), height = Number(face.height);
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
+    const weight = Math.sqrt(width * height);
+    xTotal += (x + width / 2) / signals.width * weight;
+    yTotal += (y + height / 2) / signals.height * weight;
+    weightTotal += weight;
+  }
+  if (!weightTotal) return null;
+  return {
+    x: clamp(xTotal / weightTotal, 0.15, 0.85),
+    y: clamp(yTotal / weightTotal, 0.15, 0.85),
+    faceCount: signals.faces.length
+  };
+}
+
 function makeCandidates(runs, category, targetDuration) {
   const rhythm = { fight: 3.8, comedy: 4.8, sad: 7.2, romantic: 7.8 }[category] || 6;
   const budget = Math.max(2.5, Math.min(rhythm, targetDuration / 5 || rhythm));
@@ -91,9 +113,14 @@ function makeCandidates(runs, category, targetDuration) {
     const shot = Math.min(budget, Math.max(1.5, length));
     const stride = shot + 0.25;
     if (length <= shot * 1.12) {
+      const center = run.start + length / 2;
+      const nearest = run.samplesData.reduce((best, item) =>
+        Math.abs(item.time - center) < Math.abs(best.time - center) ? item : best, run.samplesData[0]);
       candidates.push({
         start: run.start, duration: length, category,
-        score: scoreRun(run, category), visualStats: run.samplesData[0]?.beatVisualStats || run.samplesData[0]?.visualStats || null,
+        score: scoreRun(run, category),
+        visualStats: nearest?.beatVisualStats || nearest?.visualStats || null,
+        faceFocus: faceFocusFor(nearest),
         sourceRun: run
       });
       continue;
@@ -108,6 +135,7 @@ function makeCandidates(runs, category, targetDuration) {
         start, duration, category,
         score: scoreRun(run, category) + Math.min(0.035, Number(nearest.score || 0) * 0.035),
         visualStats: nearest.beatVisualStats || nearest.visualStats || null,
+        faceFocus: faceFocusFor(nearest),
         sourceRun: run
       });
     }
@@ -187,7 +215,7 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       if (overlap) continue;
       selected.push({
         start: candidate.start, duration, category: candidate.category,
-        visualStats: candidate.visualStats, score: candidate.score
+        visualStats: candidate.visualStats, faceFocus: candidate.faceFocus, score: candidate.score
       });
       counts[candidate.category]++;
       total += duration;

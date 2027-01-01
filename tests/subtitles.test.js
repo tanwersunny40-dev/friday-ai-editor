@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeChunks, toSRT } from "../src/subtitles.js";
+import { normalizeChunks, toSRT, cleanTranscriptText } from "../src/subtitles.js";
 
 test("normalizeChunks clamps timestamps and rejects malformed ranges", () => {
   const result = normalizeChunks({
@@ -37,4 +37,21 @@ test("toSRT emits standard line breaks and non-overlapping cues", () => {
 test("toSRT handles empty input", () => {
   assert.equal(toSRT([]), "");
   assert.equal(toSRT(null), "");
+});
+
+test("transcript cleanup removes repeated phrase loops without rewriting words", () => {
+  assert.equal(cleanTranscriptText("Hello there friend Hello there friend,  hello   again ."), "Hello there friend, hello again.");
+  assert.equal(cleanTranscriptText("नमस्ते दुनिया नमस्ते दुनिया"), "नमस्ते दुनिया");
+  assert.equal(cleanTranscriptText(""), "");
+});
+
+test("normalized ASR chunks contain cleaned text and retain valid timestamps", () => {
+  const cues = normalizeChunks({
+    chunks: [
+      { timestamp: [0, 2], text: "We are here we are here" },
+      { timestamp: [2, 4], text: "नमस्ते दुनिया नमस्ते दुनिया" }
+    ]
+  }, 5);
+  assert.deepEqual(cues.map((cue) => cue.text), ["We are here", "नमस्ते दुनिया"]);
+  assert.ok(cues.every((cue) => cue.end > cue.start));
 });

@@ -89,3 +89,19 @@ test("neutral sampled frames keep separate matching moments as separate runs", (
   assert.ok(selected.clips.length >= 2, "separated moments should not be merged into one continuous run");
   assert.ok(selected.clips[0].start + selected.clips[0].duration <= selected.clips[1].start);
 });
+
+
+test("malformed scene bounds are clamped inside the source duration", () => {
+  const scenes = [
+    scene(95, "fight", 0.9, { segmentStart: 90, segmentEnd: 140 }),
+    scene(105, "fight", 0.9, { segmentStart: 100, segmentEnd: 160 })
+  ];
+  const selected = chooseStyleClips({ scenes, ranking: [] }, 10, 100, "fight");
+  assert.ok(selected.clips.every((clip) => clip.start >= 0 && clip.start + clip.duration <= 100));
+});
+
+test("invalid durations and unsupported styles fail before clip selection", () => {
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 0, "fight"), /Video duration must be a positive finite number/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, NaN, 30, "fight"), /Requested output duration must be a positive finite number/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 30, "unknown"), /supported Friday editing style/);
+});

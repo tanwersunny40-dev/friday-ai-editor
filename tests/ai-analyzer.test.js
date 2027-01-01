@@ -75,7 +75,7 @@ test("temporal recovery uses original neighbors and does not cascade", () => {
   recoverBorderlineFrames(frames);
   assert.equal(frames[1].category, "other");
   assert.equal(frames[2].category, "other");
-  assert.equal(frames[4].category, "other");
+  assert.equal(frames[4].category, "sad", "a single genuinely bracketed gap should still recover");
 });
 
 test("temporal recovery fills one supported gap between matching frames", () => {

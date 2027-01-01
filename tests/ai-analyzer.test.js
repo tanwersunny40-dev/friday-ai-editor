@@ -162,3 +162,29 @@ test("visual category scoring uses consensus from the two strongest prompts", as
   assert.equal(scores.get("sad"), 0.405);
   assert.equal(scores.get("other"), 0.19);
 });
+
+test("temporal recovery never bridges a missing-frame time gap", async () => {
+  const { recoverBorderlineFrames } = await import("../src/ai-analyzer.js");
+  const frames = [
+    { time: 0, category: "sad", label: "sad", score: 0.4, predictions: [] },
+    { time: 30, category: "other", label: "other", score: 0.18,
+      predictions: [{ category: "sad", score: 0.16 }] },
+    { time: 60, category: "sad", label: "sad", score: 0.4, predictions: [] }
+  ];
+  recoverBorderlineFrames(frames, 10);
+  assert.equal(frames[1].category, "other");
+  assert.equal(frames[1].temporalRecovered, undefined);
+});
+
+test("temporal recovery still fills a truly adjacent supported gap", async () => {
+  const { recoverBorderlineFrames } = await import("../src/ai-analyzer.js");
+  const frames = [
+    { time: 0, category: "fight", label: "fight", score: 0.4, predictions: [] },
+    { time: 10, category: "other", label: "other", score: 0.18,
+      predictions: [{ category: "fight", score: 0.14 }] },
+    { time: 20, category: "fight", label: "fight", score: 0.4, predictions: [] }
+  ];
+  recoverBorderlineFrames(frames, 10);
+  assert.equal(frames[1].category, "fight");
+  assert.equal(frames[1].temporalRecovered, true);
+});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calculateFrameDifference } from "../src/ai-analyzer.js";
+import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calculateFrameDifference, isLocalMotionEvidence } from "../src/ai-analyzer.js";
 
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
@@ -187,4 +187,13 @@ test("temporal recovery still fills a truly adjacent supported gap", async () =>
   recoverBorderlineFrames(frames, 10);
   assert.equal(frames[1].category, "fight");
   assert.equal(frames[1].temporalRecovered, true);
+});
+
+
+test("local motion evidence uses actual adjacent timestamps, not average video spacing", () => {
+  assert.equal(isLocalMotionEvidence(10, 12.4), true);
+  assert.equal(isLocalMotionEvidence(10, 12.6), false);
+  assert.equal(isLocalMotionEvidence(10, 45), false);
+  assert.equal(isLocalMotionEvidence(null, 12), false);
+  assert.equal(isLocalMotionEvidence(12, 10), false);
 });

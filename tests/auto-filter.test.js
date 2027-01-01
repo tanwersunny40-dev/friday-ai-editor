@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { getAutoGrade, autoGradeCss, autoGradeFfmpeg } from "../src/auto-filter.js";
+
+test("auto grade lifts a dark frame more than a correctly exposed frame", () => {
+  const dark = getAutoGrade({ brightness: 0.18, saturation: 0.2, contrast: 0.08 }, "normal", 70);
+  const balanced = getAutoGrade({ brightness: 0.47, saturation: 0.32, contrast: 0.19 }, "normal", 70);
+  assert.ok(dark.brightness > balanced.brightness);
+  assert.ok(dark.brightness > 0);
+});
+
+test("auto grade reduces exposure for bright frames and bounds all adjustments", () => {
+  const grade = getAutoGrade({ brightness: 0.94, saturation: 0.98, contrast: 0.48, warmth: 0.9 }, "normal", 100);
+  assert.ok(grade.brightness < 0);
+  assert.ok(grade.saturation >= 0.92 && grade.saturation <= 1.16);
+  assert.ok(grade.contrast >= 0.99 && grade.contrast <= 1.13);
+  assert.ok(grade.red >= 0.965 && grade.red <= 1.035);
+  assert.ok(grade.blue >= 0.965 && grade.blue <= 1.035);
+});
+
+test("zero intensity leaves the source image unchanged", () => {
+  const grade = getAutoGrade({ brightness: 0.1, saturation: 0.9, contrast: 0.05, warmth: -0.8 }, "fight", 0);
+  assert.deepEqual(grade, { brightness: 0, contrast: 1, saturation: 1, red: 1, blue: 1 });
+});
+
+test("creative styles make restrained changes without changing exposure", () => {
+  const stats = { brightness: 0.48, saturation: 0.3, contrast: 0.2, warmth: 0 };
+  const normal = getAutoGrade(stats, "normal", 70);
+  const sad = getAutoGrade(stats, "sad", 70);
+  const romantic = getAutoGrade(stats, "romantic", 70);
+  const comedy = getAutoGrade(stats, "comedy", 70);
+  assert.ok(sad.saturation < normal.saturation);
+  assert.ok(romantic.red > normal.red);
+  assert.ok(comedy.saturation > normal.saturation);
+});
+
+test("preview and export filter strings are generated and finite for missing stats", () => {
+  assert.match(autoGradeCss({}, "romantic", 70), /^brightness\(/);
+  assert.match(autoGradeFfmpeg({}, "romantic", 70), /^eq=brightness=/);
+  assert.doesNotMatch(autoGradeFfmpeg({ brightness: NaN, saturation: Infinity }, "sad", 70), /NaN|Infinity/);
+});

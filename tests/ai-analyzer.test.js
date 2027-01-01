@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, aggregateCategoryScores } from "../src/ai-analyzer.js";
+import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, aggregateCategoryScores, getFrameRetryTimes } from "../src/ai-analyzer.js";
 
 test("emotion category aggregation is not biased by prompt count", () => {
   const scores = aggregateCategoryScores([
@@ -151,4 +151,19 @@ test("a skipped decode sample resets frame-difference continuity", async () => {
   const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
   const failureBlock = source.slice(source.indexOf("const failures = results.frameFailures"), source.indexOf("continue;", source.indexOf("const failures = results.frameFailures")));
   assert.match(failureBlock, /previousSample = null/);
+});
+
+
+test("frame retry timestamps stay within the source and do not repeat the requested timestamp", () => {
+  const retries = getFrameRetryTimes(30, 120, 10);
+  assert.ok(retries.length > 0);
+  assert.ok(retries.every((time) => time >= 0.05 && time <= 119.85));
+  assert.ok(retries.every((time) => Math.abs(time - 30) >= 0.2));
+  assert.equal(new Set(retries.map((time) => time.toFixed(3))).size, retries.length);
+});
+
+test("frame retry timestamps remain bounded near the beginning and end", () => {
+  assert.ok(getFrameRetryTimes(0.1, 60, 8).every((time) => time >= 0.05 && time <= 59.85));
+  assert.ok(getFrameRetryTimes(59.9, 60, 8).every((time) => time >= 0.05 && time <= 59.85));
+  assert.deepEqual(getFrameRetryTimes(NaN, 60, 8), []);
 });

@@ -84,6 +84,32 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   };
 }
 
+// Reject frames where two different emotional styles are nearly tied. CLIP
+// similarities are not calibrated probabilities, so this is a conservative
+// relative-margin gate rather than a claim of statistical confidence.
+export function selectVisualCategory(categoryScores) {
+  const entries = [...categoryScores.entries()]
+    .map(([category, score]) => [category, Math.max(0, Number(score) || 0)])
+    .sort((left, right) => right[1] - left[1]);
+  const totalSimilarity = entries.reduce((sum, [, score]) => sum + score, 0) || 1;
+  const styleScores = entries.filter(([category]) => category !== "other");
+  const bestStyle = styleScores[0];
+  const secondStyleScore = styleScores[1]?.[1] || 0;
+  const otherScore = entries.find(([category]) => category === "other")?.[1] || 0;
+  const styleLead = bestStyle ? bestStyle[1] - secondStyleScore : 0;
+  const hasClearStyleLead = styleLead / totalSimilarity >= 0.025;
+  const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
+    bestStyle[1] > otherScore + 0.015 && hasClearStyleLead
+      ? bestStyle[0] : "other";
+  const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
+  return {
+    matchedCategory,
+    selectedScore,
+    totalSimilarity,
+    styleMargin: Number((styleLead / totalSimilarity).toFixed(5))
+  };
+}
+
 function getClassifier(onProgress) {
   // Always route progress to the current analysis attempt. If an earlier
   // attempt timed out, its underlying model download may still be running.
@@ -384,20 +410,10 @@ export async function analyzeScenes(file, options = {}) {
       for (const item of scored) {
         categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
       }
-      const styleScores = [...categoryScores.entries()]
-        .filter(([category]) => category !== "other")
-        .sort((a, b) => b[1] - a[1]);
-      const bestStyle = styleScores[0];
-      const otherScore = categoryScores.get("other") || 0;
-      // Require a useful share of the combined visual score and a clear
-      // lead over neutral footage; ambiguous frames remain unclassified.
-      // These are similarity-score aggregates, not calibrated probabilities.
-      // A fixed 0.24 floor rejected many valid frames. Use a lower
-      // floor plus a relative lead over neutral descriptions instead.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
-        bestStyle[1] > otherScore + 0.015 ? bestStyle[0] : "other";
-      const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
-      const totalSimilarity = [...categoryScores.values()].reduce((sum, score) => sum + Number(score || 0), 0) || 1;
+      // Keep near-tied emotional categories neutral instead of guessing a
+      // style from a tiny CLIP lead over another plausible interpretation.
+      const categoryDecision = selectVisualCategory(categoryScores);
+      const { matchedCategory, selectedScore, totalSimilarity } = categoryDecision;
       const sortedCategoryScores = [...categoryScores.entries()].sort((a, b) => b[1] - a[1]);
       const topCategoryMargin = sortedCategoryScores.length > 1
         ? (sortedCategoryScores[0][1] - sortedCategoryScores[1][1]) / totalSimilarity : 0;
@@ -427,6 +443,7 @@ export async function analyzeScenes(file, options = {}) {
         score: Number((selectedScore / totalSimilarity || 0).toFixed(5)),
         rawSimilarity: Number(selectedScore || 0),
         categoryMargin: Number(topCategoryMargin.toFixed(5)),
+        styleMargin: categoryDecision.styleMargin,
         confidenceLabel: topCategoryMargin >= 0.12 ? "strong-relative-match" : topCategoryMargin >= 0.045 ? "tentative-relative-match" : "ambiguous",
         frameDifference: Number(frameDifference.toFixed(4)),
         visualStats: frame.visualStats,

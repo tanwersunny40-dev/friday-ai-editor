@@ -144,6 +144,19 @@ async function seek(video, time) {
   }
 }
 
+async function detectFaceSignals(canvas) {
+  // Optional FaceDetector returns boxes only, never inferred emotion or lip reading.
+  if (typeof FaceDetector !== "function") return { available: false, count: 0, faces: [] };
+  try {
+    const detector = new FaceDetector({ fastMode: true, maxDetectedFaces: 8 });
+    const detections = await detector.detect(canvas);
+    return { available: true, count: detections.length, faces: detections.map((item) => ({
+      x: Number(item.boundingBox.x.toFixed(1)), y: Number(item.boundingBox.y.toFixed(1)),
+      width: Number(item.boundingBox.width.toFixed(1)), height: Number(item.boundingBox.height.toFixed(1))
+    })) };
+  } catch { return { available: false, count: 0, faces: [] }; }
+}
+
 async function captureFrame(video, time) {
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -192,7 +205,7 @@ async function captureFrame(video, time) {
         0.0722 * pixels[offset + 2]
       ));
     }
-    return { image, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+    return { image, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals: await detectFaceSignals(canvas) };
   } catch (error) {
     throw new Error("Could not capture decoded video frame: " + (error?.message || error));
   }
@@ -232,7 +245,7 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals: await detectFaceSignals(canvas) };
 }
 
 export async function analyzeScenes(file, options = {}) {
@@ -304,7 +317,7 @@ export async function analyzeScenes(file, options = {}) {
     // scene boundaries less speculative. Inference remains serial and capped
     // to avoid retaining a large frame batch on Android WebView.
     // The 4 GB browser memory tier is still an estimate, not free RAM.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 20 : memory <= 6 ? 15 : 12;
+    const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 7.5 : memory <= 6 ? 6 : 5;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;
@@ -372,13 +385,16 @@ export async function analyzeScenes(file, options = {}) {
       const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
         bestStyle[1] > otherScore + 0.015 ? bestStyle[0] : "other";
       const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
-      const topPredictions = [...categoryScores.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .map(([category, score]) => ({
-          label: category,
-          category,
-          score: Number(score || 0)
-        }));
+      const totalSimilarity = [...categoryScores.values()].reduce((sum, score) => sum + Number(score || 0), 0) || 1;
+      const sortedCategoryScores = [...categoryScores.entries()].sort((a, b) => b[1] - a[1]);
+      const topCategoryMargin = sortedCategoryScores.length > 1
+        ? (sortedCategoryScores[0][1] - sortedCategoryScores[1][1]) / totalSimilarity : 0;
+      const topPredictions = sortedCategoryScores.map(([category, score]) => ({
+        label: category, category,
+        // Relative similarity share, not a probability or calibrated confidence.
+        score: Number((score / totalSimilarity).toFixed(5)),
+        rawSimilarity: Number(score || 0)
+      }));
       const bestPromptByCategory = Object.fromEntries(
         [...new Set(LABELS.map((item) => item.key))].map((category) => [
           category,
@@ -396,9 +412,13 @@ export async function analyzeScenes(file, options = {}) {
         time,
         category: matchedCategory,
         label: matchedCategory,
-        score: Number(selectedScore || 0),
+        score: Number((selectedScore / totalSimilarity || 0).toFixed(5)),
+        rawSimilarity: Number(selectedScore || 0),
+        categoryMargin: Number(topCategoryMargin.toFixed(5)),
+        confidenceLabel: topCategoryMargin >= 0.12 ? "strong-relative-match" : topCategoryMargin >= 0.045 ? "tentative-relative-match" : "ambiguous",
         frameDifference: Number(frameDifference.toFixed(4)),
         visualStats: frame.visualStats,
+        faceSignals: frame.faceSignals,
         // Motion, flashes and camera pans can raise frame difference without a cut.
         // A higher threshold avoids shrinking valid action-shot intervals.
         sceneChange: frameDifference >= 0.30,
@@ -544,13 +564,13 @@ export async function analyzeScenes(file, options = {}) {
       }));
 
     return {
-      model: "CLIP multi-prompt anime scene classification with temporal consistency filtering",
+      model: "CLIP visual similarity with temporal consistency and optional browser face boxes",
       framesAnalyzed: results.length,
       skippedFrames: frameFailures.length,
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using six descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–56 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 48 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples. On Android, the 4 GB browser memory tier can sample up to 240 frames (about 7.5-second spacing in a 30-minute video); low-memory devices use a smaller cap. Frames are processed serially, so dense analysis takes longer. Optional browser FaceDetector supplies face boxes only—not emotion, tears, eye gaze or lip movement. Audio/dialogue emotion analysis and story understanding are not implemented in this visual analyzer. Scores are normalized shares of CLIP prompt similarity with a relative category margin; they are not calibrated probabilities or real-world confidence percentages. Hybrid mode runs visual inference locally and uses cached model files when available; deviceMemory is only an estimate, not free RAM.`
     };
   } finally {
     if (ownsVideo && video) {

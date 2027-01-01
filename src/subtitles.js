@@ -13,10 +13,18 @@ async function getPipeline() {
 let asrPromise;
 const translationPromises = new Map();
 
+// Whisper Tiny is substantially lighter for Android WebView CPU/WASM. Keep
+// Base on desktop where memory/compute headroom is usually better. This avoids
+// making subtitle generation dominate the editing time on mid-range phones.
+export function getASRModel(isAndroid = /Android/i.test(globalThis.navigator?.userAgent || "")) {
+  return isAndroid ? "onnx-community/whisper-tiny" : "onnx-community/whisper-base";
+}
+
 async function getASR(onProgress) {
   if (!asrPromise) {
+    const model = getASRModel();
     asrPromise = getPipeline().then((pipeline) =>
-      pipeline("automatic-speech-recognition", "onnx-community/whisper-base", {
+      pipeline("automatic-speech-recognition", model, {
         device: "wasm",
         dtype: "q8",
         progress_callback: onProgress
@@ -42,33 +50,38 @@ async function getTranslator(model, onProgress) {
 // Conservative transcript cleanup: remove exact repeated phrase loops and
 // malformed spacing without guessing replacement words or changing vocabulary.
 export function cleanTranscriptText(value) {
-  let text = String(value || "").normalize("NFC")
+  const text = String(value || "").normalize("NFC")
     .replace(/[\t\r ]+/g, " ")
     .replace(/\s+([,.;:!?।])/g, "$1")
     .replace(/([,.;:!?।])\1+/g, "$1")
     .trim();
   if (!text) return "";
   const tokens = text.split(" ");
-  for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 2; size--) {
-    let changed = true;
-    while (changed && tokens.length >= size * 2) {
-      changed = false;
+  const canonical = (word) => word.normalize("NFC").toLocaleLowerCase()
+    .replace(/^[,.;:!?।]+|[,.;:!?।]+$/g, "");
+  // Compare token arrays rather than joined strings so Unicode words and
+  // punctuation are handled consistently across scripts (including Devanagari).
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 1; size--) {
       for (let i = 0; i + size * 2 <= tokens.length; i++) {
-        const leftTokens = tokens.slice(i, i + size);
-        const rightTokens = tokens.slice(i + size, i + size * 2);
-        const normalizeWord = (word) => word.toLocaleLowerCase().replace(/[.,;:!?।]+$/g, "");
-        const left = leftTokens.map(normalizeWord).join(" ");
-        const right = rightTokens.map(normalizeWord).join(" ");
-        if (left === right) {
-          const trailingPunctuation = rightTokens[rightTokens.length - 1].match(/[.,;:!?।]+$/)?.[0] || "";
-          if (trailingPunctuation && !/[.,;:!?।]$/.test(leftTokens[leftTokens.length - 1])) {
-            tokens[i + size - 1] += trailingPunctuation;
+        let equal = true;
+        for (let j = 0; j < size; j++) {
+          if (canonical(tokens[i + j]) !== canonical(tokens[i + size + j])) {
+            equal = false;
+            break;
           }
-          tokens.splice(i + size, size);
-          changed = true;
-          break;
         }
+        if (!equal) continue;
+        const punctuation = tokens[i + size - 1].match(/[,.;:!?।]+$/)?.[0] ||
+          tokens[i + size * 2 - 1].match(/[,.;:!?।]+$/)?.[0] || "";
+        tokens[i + size - 1] = tokens[i + size - 1].replace(/[,.;:!?।]+$/, "") + punctuation;
+        tokens.splice(i + size, size);
+        changed = true;
+        break;
       }
+      if (changed) break;
     }
   }
   return tokens.join(" ").trim();
@@ -195,7 +208,7 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   checkCancelled();
   const asr = await getASR(onProgress);
   checkCancelled();
-  onProgress({ stage: "transcribe", model: "Whisper Base", sampleRate: targetRate });
+  onProgress({ stage: "transcribe", model: getASRModel().includes("tiny") ? "Whisper Tiny (Android fast mode)" : "Whisper Base", sampleRate: targetRate });
   // Shorter overlapping windows reduce missed words around long dialogue/music
   // boundaries while retaining timestamped chunk stitching.
   const result = await asr(audioData, {

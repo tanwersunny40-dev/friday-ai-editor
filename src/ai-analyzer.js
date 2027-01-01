@@ -49,6 +49,18 @@ function checkCancelled(options) {
   if (options?.shouldCancel?.()) throw new Error("Analysis cancelled by user.");
 }
 
+// A failed frame decode creates a real temporal gap. Array neighbors must not
+// be treated as adjacent evidence just because an unreadable sample was skipped.
+export function areAdjacentSamples(previous, current, expectedSpacing) {
+  const previousTime = Number(previous?.time);
+  const currentTime = Number(current?.time);
+  const spacing = Number(expectedSpacing);
+  if (!Number.isFinite(previousTime) || !Number.isFinite(currentTime) ||
+      !Number.isFinite(spacing) || spacing <= 0) return false;
+  const gap = currentTime - previousTime;
+  return gap >= 0 && gap <= spacing * 1.6;
+}
+
 // Keep sampling policy pure and testable. deviceMemory is a coarse browser
 // estimate, not free RAM; Android WebView commonly omits it, so default to
 // the conservative 4 GB tier instead of assuming the device's physical RAM.
@@ -516,12 +528,17 @@ export async function analyzeScenes(file, options = {}) {
     // Temporal consistency pass suppresses weak one-frame false positives
     // while retaining strong isolated moments and recovering borderline frames
     // when both neighboring samples agree on the same category.
+    const expectedSampleSpacing = videoDuration / Math.max(1, frameCount);
     const rawCategories = results.map((item) => item.category);
     for (let index = 0; index < results.length; index++) {
       const item = results[index];
       if (item.category === "other") continue;
-      const previous = rawCategories[index - 1] || "other";
-      const next = rawCategories[index + 1] || "other";
+      const previousItem = results[index - 1];
+      const nextItem = results[index + 1];
+      const previous = previousItem && areAdjacentSamples(previousItem, item, expectedSampleSpacing)
+        ? rawCategories[index - 1] : "other";
+      const next = nextItem && areAdjacentSamples(item, nextItem, expectedSampleSpacing)
+        ? rawCategories[index + 1] : "other";
       const neutralScore = Number(
         item.predictions.find((prediction) => prediction.category === "other")?.score || 0
       );
@@ -595,7 +612,8 @@ export async function analyzeScenes(file, options = {}) {
         finishBeat();
         continue;
       }
-      if (activeBeat && activeBeat.category === item.category) {
+      if (activeBeat && activeBeat.category === item.category &&
+          areAdjacentSamples(results[activeBeat.lastIndex], item, expectedSampleSpacing)) {
         activeBeat.end = item.segmentEnd;
         activeBeat.samples += 1;
         activeBeat.scoreTotal += item.score;

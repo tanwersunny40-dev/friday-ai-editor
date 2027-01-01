@@ -73,3 +73,22 @@ test("highlight-heavy scenes get less exposure and saturation", () => {
   assert.ok(clipped.brightness < clean.brightness);
   assert.ok(clipped.saturation < clean.saturation);
 });
+
+
+test("auto filter protects already bright and contrast-heavy footage from overprocessing", () => {
+  const grade = getAutoGrade({ brightness:  0.78, saturation: 0.88, contrast: 0.42, warmth: 0.02, shadowRatio: 0.01, highlightRatio: 0.03 }, "normal", 100);
+  assert.ok(grade.brightness < 0);
+  assert.ok(grade.contrast < 1.02);
+  assert.ok(grade.saturation < 1.08);
+});
+
+test("creative looks stay subtle and do not alter automatic exposure", () => {
+  const stats = { brightness: 0.42, saturation: 0.25, contrast: 0.12, warmth: 0.1, shadowRatio: 0.2, highlightRatio: 0.1 };
+  const normal = getAutoGrade(stats, "normal", 80);
+  for (const style of ["romantic", "sad", "fight", "comedy"]) {
+    const grade = getAutoGrade(stats, style, 80);
+    assert.equal(grade.brightness, normal.brightness);
+    assert.ok(Math.abs(grade.contrast - normal.contrast) <= 0.04);
+    assert.ok(grade.saturation >= 0.90 && grade.saturation <= 1.17);
+  }
+});

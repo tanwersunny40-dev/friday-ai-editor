@@ -839,10 +839,14 @@ public class FridayNativeEditorPlugin extends Plugin {
                     // Crop uses normalized device coordinates (-1..1). The
                     // following window matches the requested output aspect ratio,
                     // then Presentation performs the final output sizing.
-                    float focusX = Math.max(0.15f, Math.min(0.85f,
-                        (float) faceFocus.optDouble("x", 0.5)));
-                    float focusY = Math.max(0.15f, Math.min(0.85f,
-                        (float) faceFocus.optDouble("y", 0.5)));
+                    double rawFocusX = faceFocus.optDouble("x", 0.5);
+                    double rawFocusY = faceFocus.optDouble("y", 0.5);
+                    // Ignore malformed/non-finite face coordinates; a NaN crop
+                    // can produce a zero-sized frame in Media3's frame processor.
+                    float focusX = (float) (Double.isFinite(rawFocusX)
+                        ? Math.max(0.15, Math.min(0.85, rawFocusX)) : 0.5);
+                    float focusY = (float) (Double.isFinite(rawFocusY)
+                        ? Math.max(0.15, Math.min(0.85, rawFocusY)) : 0.5);
                     int orientedWidth = sourceWidth;
                     int orientedHeight = sourceHeight;
                     if (sourceRotation == 90 || sourceRotation == 270) {
@@ -865,7 +869,18 @@ public class FridayNativeEditorPlugin extends Plugin {
                             center - cropHalfHeight));
                         top = bottom + 2f * cropHalfHeight;
                     }
-                    videoEffects.add(new Crop(left, right, bottom, top));
+                    // Only add Crop for a finite, non-empty window that
+                    // actually changes the frame. Full-frame Crop is redundant
+                    // and can trigger zero-size output on some Android codecs.
+                    float cropWidth = right - left;
+                    float cropHeight = top - bottom;
+                    if (Float.isFinite(left) && Float.isFinite(right) &&
+                        Float.isFinite(bottom) && Float.isFinite(top) &&
+                        cropWidth > 0.01f && cropHeight > 0.01f &&
+                        (Math.abs(left + 1f) > 0.001f || Math.abs(right - 1f) > 0.001f ||
+                         Math.abs(bottom + 1f) > 0.001f || Math.abs(top - 1f) > 0.001f)) {
+                        videoEffects.add(new Crop(left, right, bottom, top));
+                    }
                 }
                 videoEffects.add(presentation);
                 if (!"none".equals(filterPreset)) {

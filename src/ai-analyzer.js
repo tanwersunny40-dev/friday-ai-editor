@@ -298,14 +298,13 @@ export async function analyzeScenes(file, options = {}) {
     // estimate, not free RAM; therefore the increase is deliberately modest.
     // Each frame evaluates multiple descriptions and is classified serially.
     const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 48 : 56)
-      : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
-    // The user's Android target has 8 GB physical RAM, but WebView commonly
-    // reports a 4 GB deviceMemory tier. Raise that tier modestly to 40 frames:
-    // inference is serial and each decoded frame is released after scoring,
-    // so this improves long-video coverage without retaining a large frame batch.
-    // Lower-memory phones keep the conservative 10-frame cap.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 36 : memory <= 6 ? 36 : 30;
+      ? (memory <= 2 ? 10 : memory <= 4 ? 90 : memory <= 6 ? 120 : 144)
+      : (memory <= 2 ? 12 : memory <= 4 ? 32 : 48);
+    // Denser temporal sampling narrows each candidate's time window and makes
+    // scene boundaries less speculative. Inference remains serial and capped
+    // to avoid retaining a large frame batch on Android WebView.
+    // The 4 GB browser memory tier is still an estimate, not free RAM.
+    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 20 : memory <= 6 ? 15 : 12;
     const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
     const results = [];
     let previousSample = null;

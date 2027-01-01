@@ -1169,7 +1169,7 @@ async function exportVideo() {
             try {
               state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
                 if (event.stage === "transcribe") {
-                  setStatus("Whisper Base is transcribing selected dialogue on this phone...");
+                  setStatus("Friday speech recognition is transcribing selected dialogue on this phone...");
                 } else if (event.stage === "translate") {
                   setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
                 } else if (typeof event.progress === "number") {
@@ -1209,6 +1209,11 @@ async function exportVideo() {
             }));
           if (outputTimelineChunks.length === 0) {
             throw new Error("Subtitle model returned no valid timed captions for the selected clips.");
+          }
+          const unverifiedTranslations = outputTimelineChunks.filter((caption) => caption.translationVerified === false).length;
+          if (unverifiedTranslations) {
+            state.outputNotice = (state.outputNotice ? state.outputNotice + " " : "") +
+              unverifiedTranslations + " subtitle cue(s) could not be translated; original recognized words were retained for those cues. Review the separate SRT before publishing.";
           }
           const srt = toSRT(outputTimelineChunks);
           state.subtitleUrl = URL.createObjectURL(new Blob([srt], { type: "text/plain;charset=utf-8" }));

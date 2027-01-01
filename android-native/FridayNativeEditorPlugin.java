@@ -613,9 +613,11 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             List<EditedMediaItem> items = new ArrayList<>();
             List<EditedMediaItem> lowResolutionItemsForFallback = new ArrayList<>();
-            final int compatibilityHeight = outputHeight >= 720 ? 480 : 360;
+            final int compatibilityShortEdge = outputHeight >= 720 ? 480 : 360;
             final int compatibilityWidth = "9:16".equals(aspect)
-                ? compatibilityHeight : (compatibilityHeight == 480 ? 854 : 640);
+                ? compatibilityShortEdge : (compatibilityShortEdge == 480 ? 854 : 640);
+            final int compatibilityFrameHeight = "9:16".equals(aspect)
+                ? (compatibilityShortEdge == 480 ? 854 : 640) : compatibilityShortEdge;
             // Compatibility retry without color effects, but retain both the
             // original source audio and requested timed subtitles.
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
@@ -778,7 +780,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .build());
 
                 Presentation compatibilityPresentation = Presentation.createForWidthAndHeight(
-                    compatibilityWidth, compatibilityHeight,
+                    compatibilityWidth, compatibilityFrameHeight,
                     Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> compatibilityEffects = new ArrayList<>();
                 compatibilityEffects.add(compatibilityPresentation);
@@ -825,7 +827,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                 hasH264EncoderForSize("9:16".equals(aspect) ? outputHeight : (outputHeight == 480 ? 854 : 1280),
                     "9:16".equals(aspect) ? (outputHeight == 480 ? 854 : 1280) : outputHeight) +
                 "; lower-resolution encoder available: " +
-                hasH264EncoderForSize(compatibilityWidth, compatibilityHeight) + ". ";
+                hasH264EncoderForSize(compatibilityWidth, compatibilityFrameHeight) + ". ";
             final String sourceDiagnostic = "Native Android export failed for " + videoMime +
                 " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
                 " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
@@ -860,7 +862,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
-                                int savedHeight = fallbackAttempt[0] >= 3 ? compatibilityHeight : outputHeight;
+                                int savedHeight = fallbackAttempt[0] >= 3 ? compatibilityShortEdge : outputHeight;
                                 Uri saved = saveToMovies(output, savedHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
@@ -871,7 +873,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 } else if (fallbackAttempt[0] == 2) {
                                     result.put("warning", "Android needed compatibility mode. The selected video clips and original source audio were exported, but some visual effects were removed.");
                                 } else if (fallbackAttempt[0] == 3) {
-                                    result.put("warning", "Android used low-resolution compatibility export (" + compatibilityHeight + "p) after higher-quality attempts failed. Original source audio and requested subtitles were retained.");
+                                    result.put("warning", "Android used low-resolution compatibility export (" + compatibilityShortEdge + "p short edge) after higher-quality attempts failed. Original source audio and requested subtitles were retained.");
                                 }
                                 call.resolve(result);
                             } catch (Exception error) {

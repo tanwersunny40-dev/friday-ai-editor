@@ -1,18 +1,16 @@
-// CLIP softmax scores are assigned across all text prompts. Average each
-// category per prompt, then scale to a common six-prompt reference so a
-// category with more descriptions does not win merely because it has more labels.
-export function normalizeCategoryScores(categoryScores, promptCounts, referenceCount = 6) {
-  const normalized = new Map();
-  const safeReference = Number.isFinite(Number(referenceCount)) && Number(referenceCount) > 0
-    ? Number(referenceCount) : 6;
+// Average prompt scores per category, then renormalize the category means.
+// This keeps category confidence bounded and comparable across prompt counts.
+export function normalizeCategoryScores(categoryScores, promptCounts) {
+  const means = new Map();
+  let total = 0;
   for (const [category, score] of categoryScores) {
     const count = Number(promptCounts.get(category) || 0);
-    const numericScore = Number(score);
-    normalized.set(category, count > 0 && Number.isFinite(numericScore)
-      ? (numericScore / count) * safeReference
-      : 0);
+    const value = Number(score);
+    const mean = count > 0 && Number.isFinite(value) && value >= 0 ? value / count : 0;
+    means.set(category, mean);
+    total += mean;
   }
-  return normalized;
+  return new Map([...means].map(([category, mean]) => [category, total > 0 ? mean / total : 0]));
 }
 
 // Keep the frame budget in one pure helper so Android memory-tier behavior is

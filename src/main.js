@@ -1000,38 +1000,84 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
   }
 
   if (joinCode !== 0) {
-    // Last compatibility path: feed each already-rendered segment as a
-    // separate input to the concat filter. This avoids relying on MP4
-    // concat-demuxer timestamps from Android-generated segment files.
-    setStatus("Trying final compatibility join...");
-    const filterArgs = [];
-    for (const part of list) {
-      const match = part.match(/^file '(.+)'$/);
-      if (!match) throw new Error("Invalid temporary clip list entry.");
-      filterArgs.push("-i", match[1]);
+    // Last compatibility path: join small groups instead of opening every
+    // rendered MP4 at once. On Android, the old all-at-once concat filter
+    // could exhaust WebAssembly memory when a 1-3 minute montage contained
+    // many short clips.
+    setStatus("Joining clips in low-memory batches...");
+    const batchSize = 4;
+    const batchFiles = [];
+    const encodeArgs = (args, destination) => {
+      args.push(
+        "-c:v", "libx264", "-preset", "ultrafast",
+        "-crf", String(Math.min(26, videoCrf + 2)), "-pix_fmt", "yuv420p"
+      );
+      if (withAudio) args.push("-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
+      else args.push("-an");
+      args.push("-movflags", "+faststart", destination);
+      return args;
+    };
+    for (let offset = 0; offset < list.length; offset += batchSize) {
+      if (state.cancelRequested) throw new Error("Export cancelled by user.");
+      const batch = list.slice(offset, offset + batchSize);
+      const batchIndex = batchFiles.length;
+      const batchName = `friday-joined-${batchIndex}.mp4`;
+      const inputs = [];
+      for (const part of batch) {
+        const match = part.match(/^file '(.+)'$/);
+        if (!match) throw new Error("Invalid temporary clip list entry.");
+        inputs.push("-i", match[1]);
+      }
+      let batchCode;
+      if (batch.length === 1) {
+        batchCode = await ffmpeg.exec([
+          "-y", "-i", batch[0].match(/^file '(.+)'$/)[1],
+          "-c", "copy", "-movflags", "+faststart", batchName
+        ]);
+      } else {
+        const concatInputs = batch.map((_, index) =>
+          withAudio ? `[${index}:v:0][${index}:a:0]` : `[${index}:v:0]`
+        ).join("");
+        const filter = withAudio
+          ? `${concatInputs}concat=n=${batch.length}:v=1:a=1[outv][outa]`
+          : `${concatInputs}concat=n=${batch.length}:v=1:a=0[outv]`;
+        batchCode = await ffmpeg.exec(encodeArgs([
+          "-y", "-filter_complex_threads", "1", ...inputs,
+          "-filter_complex", filter, "-map", "[outv]",
+          ...(withAudio ? ["-map", "[outa]"] : [])
+        ], batchName));
+      }
+      if (batchCode !== 0) {
+        const details = state.ffmpegLogs.slice(-10).join(" | ");
+        throw new Error(`Low-memory join failed for clip batch ${batchIndex + 1}. FFmpeg: ${details || "No diagnostic log was returned."}`);
+      }
+      batchFiles.push(batchName);
+      setProgress(Math.min(97, 90 + Math.round((batchFiles.length / Math.ceil(list.length / batchSize)) * 7)));
     }
-    // FFmpeg concat filter requires each input's video/audio pads
-    // interleaved by segment: [0:v][0:a][1:v][1:a]...
-    const concatInputs = clips.map((_, index) =>
-      withAudio ? `[${index}:v:0][${index}:a:0]` : `[${index}:v:0]`
-    ).join("");
-    const filter = withAudio
-      ? `${concatInputs}concat=n=${clips.length}:v=1:a=1[outv][outa]`
-      : `${concatInputs}concat=n=${clips.length}:v=1:a=0[outv]`;
-    const finalArgs = [
-      "-y", ...filterArgs, "-filter_complex", filter,
-      "-map", "[outv]"
+    await ffmpeg.writeFile("friday-final-concat.txt",
+      new TextEncoder().encode(batchFiles.map((name) => `file '${name}'`).join("\\n") + "\\n"));
+    const finalListArgs = [
+      "-y", "-f", "concat", "-safe", "0", "-i", "friday-final-concat.txt",
+      "-c", "copy", "-movflags", "+faststart", outputName
     ];
-    if (withAudio) finalArgs.push("-map", "[outa]", "-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
-    else finalArgs.push("-an");
-    finalArgs.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", String(Math.min(26, videoCrf + 2)),
-      "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputName);
-    joinCode = await ffmpeg.exec(finalArgs);
+    joinCode = await ffmpeg.exec(finalListArgs);
+    if (joinCode !== 0) {
+      setStatus("Final low-memory join needs one last compatible encode...");
+      const finalEncode = [
+        "-y", "-f", "concat", "-safe", "0", "-i", "friday-final-concat.txt",
+        "-c:v", "libx264", "-preset", "ultrafast",
+        "-crf", String(Math.min(28, videoCrf + 4)), "-pix_fmt", "yuv420p"
+      ];
+      if (withAudio) finalEncode.push("-c:a", "aac", "-b:a", audioBitrate, "-ar", "44100", "-ac", "2");
+      else finalEncode.push("-an");
+      finalEncode.push("-movflags", "+faststart", outputName);
+      joinCode = await ffmpeg.exec(finalEncode);
+    }
   }
 
   if (joinCode !== 0) {
     const details = state.ffmpegLogs.slice(-16).join(" | ");
-    throw new Error("Could not join rendered clips after three compatibility methods. FFmpeg: " + (details || "No diagnostic log was returned."));
+    throw new Error("Could not join rendered clips after low-memory batch retries. FFmpeg: " + (details || "No diagnostic log was returned."));
   }
 }
 async function cleanupFfmpegWorkspace(ffmpeg) {
@@ -1039,11 +1085,11 @@ async function cleanupFfmpegWorkspace(ffmpeg) {
   // session. Remove only Friday-owned temporary names so failed/previous
   // exports do not keep large MP4/WAV buffers alive and exhaust phone RAM.
   const files = [
-    "input-video.mp4", "friday-output.mp4", "friday-concat.txt",
+    "input-video.mp4", "friday-output.mp4", "friday-concat.txt", "friday-final-concat.txt",
     "friday-subtitles.srt", "friday-subtitled.mp4",
     "background-music", "friday-with-music.mp4"
   ];
-  for (let index = 0; index < 256; index++) files.push(`friday-part-${index}.mp4`);
+  for (let index = 0; index < 256; index++) files.push(`friday-part-${index}.mp4`);\n  for (let index = 0; index < 128; index++) files.push(`friday-joined-${index}.mp4`);
   for (let index = 0; index < 256; index++) {
     files.push("friday-audio-" + String(index).padStart(3, "0") + ".wav");
   }

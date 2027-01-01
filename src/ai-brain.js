@@ -32,6 +32,15 @@ function visualEvidence(scenes, start, end) {
   }
 
   const perFrame = frames.map(frameStyleScores);
+  // Infer the normal sampling interval from successful timestamps. A missing
+  // decode can leave a large time gap between neighboring array entries; those
+  // entries must not be counted as one continuous visual run.
+  const gaps = frames.slice(1).map((frame, index) =>
+    Number(frame.time) - Number(frames[index].time)
+  ).filter((gap) => Number.isFinite(gap) && gap > 0).sort((a, b) => a - b);
+  const expectedSpacing = gaps.length
+    ? gaps[Math.floor((gaps.length - 1) / 2)]
+    : 0;
   for (const style of STYLES) {
     const values = perFrame.map((item) => item[style]).sort((a, b) => b - a);
     const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -51,7 +60,12 @@ function visualEvidence(scenes, start, end) {
   let currentRun = 0;
   let longestRun = 0;
   const supportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
-  for (const values of perFrame) {
+  for (let index = 0; index < perFrame.length; index++) {
+    const values = perFrame[index];
+    const gap = index ? Number(frames[index].time) - Number(frames[index - 1].time) : 0;
+    const temporallyAdjacent = index === 0 ||
+      (expectedSpacing > 0 && gap <= expectedSpacing * 1.6);
+    if (!temporallyAdjacent) currentRun = 0;
     const ordered = Object.entries(values).sort((a, b) => b[1] - a[1]);
     const winner = ordered[0]?.[0];
     const clearLead = ordered[0]?.[1] >= 0.14 &&
@@ -69,7 +83,8 @@ function visualEvidence(scenes, start, end) {
   const supportFrameCount = supportCounts[bestStyle];
   const minimumSupportFrames = frames.length === 1 ? 1 : 2;
   const strongestStyle = bestScore >= 0.12 && lead >= 0.025 &&
-    support >= 0.25 && supportFrameCount >= minimumSupportFrames
+    support >= 0.25 && supportFrameCount >= minimumSupportFrames &&
+    (frames.length === 1 || longestRun >= 2)
       ? bestStyle : "uncertain";
 
   return {

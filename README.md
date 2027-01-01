@@ -69,3 +69,50 @@ Friday currently selects cuts from the visual scene analysis. Automatic soundtra
 ### Subject-aware framing
 
 Friday carries face-box coordinates from analysis into each selected clip. Android frame extraction uses Google's on-device ML Kit face detector because Android WebView does not consistently expose the experimental browser FaceDetector API; browser-based analysis uses FaceDetector when available. Browser FFmpeg export and Android Media3 export use normalized face-group coordinates to position the crop instead of always cropping from the exact center. If face detection is unavailable or a clip has no valid face coordinates, export safely falls back to a centered crop. This is face localization only: it does not infer facial emotion, gaze, tears, or character identity, and it does not replace temporal action or story understanding. The Android build setup installs the ML Kit face-detection dependency automatically.
+
+## Friday's eight AI editing systems
+
+Friday's development target is one connected editing pipeline, not eight disconnected buttons. The systems below share scene timestamps, transcript timing, visual measurements and export metadata. A capability is marked **partial** until its end-to-end behavior is verified on supported Android devices.
+
+1. **AI Brain — story, dialogue and scene context**
+   - Current foundation: sampled-frame scene classification and timestamped speech transcription.
+   - Required next step: align transcript cues with visual scenes, detect dialogue turns and recurring characters, and use the combined evidence to preserve setup/payoff and story continuity.
+   - Limitation: the current visual classifier does not understand a complete plot or reliably identify character identity.
+
+2. **Emotion AI — Sad, Romantic, Comedy and Fight**
+   - Current foundation: multi-prompt visual classification, neutral-scene rejection and temporal recovery of borderline frames.
+   - Required next step: fuse visual, motion and dialogue/emotion evidence; expose confidence and reject ambiguous moments rather than silently guessing.
+
+3. **Smart Editing — strongest moments, fewer repeats**
+   - Current foundation: style-constrained clip selection, chronology, overlap prevention and scene/run diversity.
+   - Required next step: add shot-quality signals (blur, black frames, abrupt cuts), repeated-shot similarity and story-aware pacing before final selection.
+
+4. **Professional Filters — scene-matched natural grading**
+   - Current foundation: shared preview/export auto-grade based on frame brightness, saturation, contrast, warmth, shadow and highlight measurements.
+   - Required next step: stabilize grades across adjacent shots and validate skin/anime color preservation against reference footage.
+
+5. **Face AI — subject-aware crop**
+   - Current foundation: browser face-box signals where supported and Android ML Kit face detection for crop focus.
+   - Required next step: track faces across frames, smooth crop movement and handle rotated/multi-person shots. A single sampled face box is not continuous tracking.
+
+6. **Audio AI — dialogue, music and effects balance**
+   - Current foundation: preserve source audio, optional music, browser mixing/compression and Android per-clip edge fades/peak control.
+   - Required next step: speech/music separation or speech-aware ducking, loudness measurement, beat-aware cuts and optional sound-effect placement. Android currently does not provide full LUFS normalization or true overlapping track crossfades.
+
+7. **Subtitle AI — Hindi/English with timing**
+   - Current foundation: Whisper-based transcription, Hindi/English translation, timestamp normalization, SRT output and timed Android subtitle overlays.
+   - Required next step: improve word-level alignment, punctuation/line breaking, bilingual layout and playback verification for Hindi glyph shaping and sync.
+
+8. **Android Export — long-video reliability**
+   - Current foundation: native Media3 export, cancellation/cleanup, storage checks, retry paths and validation of output tracks/duration.
+   - Required next step: stress-test long inputs across codecs, rotations, variable frame rates and low-storage conditions; verify audio/video sync on actual devices. A successful CI APK build alone is not proof of crash-free phone export.
+
+### End-to-end acceptance checks
+
+- A selected style must not be silently replaced with unrelated footage.
+- A montage should avoid overlapping or near-duplicate shots when other valid moments exist.
+- Dialogue/subtitle timestamps must remain aligned after clip trimming, speed changes and concatenation.
+- Original audio must remain when no music is selected; optional music must not unintentionally bury dialogue.
+- Face-aware crop must remain stable and keep detected subjects inside the output frame.
+- Export must validate duration, video dimensions, audio presence and A/V timing before saving.
+- Each major change must pass automated tests/build checks; Android playback/export claims require real-device verification.

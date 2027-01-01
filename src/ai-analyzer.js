@@ -336,7 +336,6 @@ export async function analyzeScenes(file, options = {}) {
         }
         frameDifference = totalDifference / frame.sample.length / 255;
       }
-      previousSample = frame.sample;
       onProgress({ stage: "classify", current: i + 1, total: frameCount });
       let predictions;
       try {
@@ -344,6 +343,7 @@ export async function analyzeScenes(file, options = {}) {
       } catch (error) {
         checkCancelled(options);
         frameFailures.push({ time, phase: "classification", message: String(error?.message || error) });
+        previousSample = null;
         onProgress({ stage: "frames", current: i + 1, total: frameCount,
           warning: "AI classification failed for one sample at " + time.toFixed(1) + " seconds." });
         continue;
@@ -351,6 +351,7 @@ export async function analyzeScenes(file, options = {}) {
       checkCancelled(options);
       if (!Array.isArray(predictions) || predictions.length === 0) {
         frameFailures.push({ time, phase: "classification", message: "The model returned no predictions." });
+        previousSample = null;
         continue;
       }
       const scored = predictions.map((prediction) => ({
@@ -392,7 +393,9 @@ export async function analyzeScenes(file, options = {}) {
         ])
       );
 
+      previousSample = frame.sample;
       results.push({
+        sampleIndex: i,
         time,
         category: matchedCategory,
         label: matchedCategory,
@@ -423,8 +426,10 @@ export async function analyzeScenes(file, options = {}) {
     for (let index = 0; index < results.length; index++) {
       const item = results[index];
       if (item.category === "other") continue;
-      const previous = rawCategories[index - 1] || "other";
-      const next = rawCategories[index + 1] || "other";
+      const previousItem = results[index - 1];
+      const nextItem = results[index + 1];
+      const previous = previousItem && item.sampleIndex - previousItem.sampleIndex === 1 ? rawCategories[index - 1] : "other";
+      const next = nextItem && nextItem.sampleIndex - item.sampleIndex === 1 ? rawCategories[index + 1] : "other";
       const neutralScore = Number(
         item.predictions.find((prediction) => prediction.category === "other")?.score || 0
       );
@@ -445,7 +450,8 @@ export async function analyzeScenes(file, options = {}) {
       const item = results[index];
       const previous = results[index - 1];
       const next = results[index + 1];
-      if (previous.category === next.category && previous.category !== "other" &&
+      if (previous.sampleIndex + 1 === item.sampleIndex && item.sampleIndex + 1 === next.sampleIndex &&
+          previous.category === next.category && previous.category !== "other" &&
           item.category === "other" && item.score < 0.24) {
         const supported = item.predictions.find((prediction) => prediction.category === previous.category);
         // predictions contain normalized category scores. Keep the recovered
@@ -514,7 +520,8 @@ export async function analyzeScenes(file, options = {}) {
         finishBeat();
         continue;
       }
-      if (activeBeat && activeBeat.category === item.category) {
+      if (activeBeat && activeBeat.category === item.category &&
+          results[activeBeat.lastIndex].sampleIndex + 1 === item.sampleIndex) {
         activeBeat.end = item.segmentEnd;
         activeBeat.samples += 1;
         activeBeat.scoreTotal += item.score;

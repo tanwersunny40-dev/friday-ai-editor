@@ -331,7 +331,18 @@ async function captureNativeFrame(framePayload) {
   const faceSignals = nativeFaces?.available && Array.isArray(nativeFaces.faces)
     ? { ...nativeFaces, width: canvas.width, height: canvas.height }
     : await detectFaceSignals(canvas);
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals };
+  const smileValues = (faceSignals.faces || [])
+    .map((face) => Number(face.smileProbability))
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 1);
+  const expressionSignals = {
+    available: smileValues.length > 0,
+    faceCount: faceSignals.count || 0,
+    smilingFaceCount: smileValues.filter((value) => value >= 0.65).length,
+    meanSmileProbability: smileValues.length
+      ? Number((smileValues.reduce((sum, value) => sum + value, 0) / smileValues.length).toFixed(3))
+      : null
+  };
+  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals, expressionSignals };
 }
 
 export async function analyzeScenes(file, options = {}) {
@@ -477,6 +488,10 @@ export async function analyzeScenes(file, options = {}) {
         frameDifference: Number(frameDifference.toFixed(4)),
         visualStats: frame.visualStats,
         faceSignals: frame.faceSignals,
+        // ML Kit exposes smile/eye openness cues on Android. These are raw
+        // expression observations, not a claim that a smile means comedy or
+        // that a neutral face means sadness.
+        expressionSignals: frame.expressionSignals || { available: false, faceCount: frame.faceSignals?.count || 0, smilingFaceCount: 0, meanSmileProbability: null },
         // Motion, flashes and camera pans can raise frame difference without a cut.
         // A higher threshold avoids shrinking valid action-shot intervals.
         sceneChange: frameDifference >= 0.30,

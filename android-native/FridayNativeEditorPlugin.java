@@ -825,17 +825,26 @@ public class FridayNativeEditorPlugin extends Plugin {
                         .setEndPositionMs(endMs)
                         .build())
                     .build();
+                // Normalize dimensions at the native boundary: Media3's GL processor
+                // requires positive even output dimensions.
                 int outputWidth = outputHeight == 480 ? 854 : 1280;
                 int outputFrameHeight = outputHeight;
                 if ("9:16".equals(aspect)) {
                     outputWidth = outputHeight;
                     outputFrameHeight = outputHeight == 480 ? 854 : 1280;
                 }
+                outputWidth = evenPositiveDimension(outputWidth);
+                outputFrameHeight = evenPositiveDimension(outputFrameHeight);
+                if (outputWidth <= 0 || outputFrameHeight <= 0) {
+                    throw new IllegalArgumentException("Friday calculated an invalid Android output frame size.");
+                }
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
                 JSONObject faceFocus = clip.optJSONObject("faceFocus");
-                if (faceFocus != null && faceFocus.optInt("faceCount", 0) > 0) {
+                // Face coordinates from ML Kit may be in rotated bitmap space.
+                // Do not apply those coordinates to unrotated Media3 input frames.
+                if (sourceRotation == 0 && faceFocus != null && faceFocus.optInt("faceCount", 0) > 0) {
                     // Center the native crop around the detected face-group center.
                     // Crop uses normalized device coordinates (-1..1). The
                     // following window matches the requested output aspect ratio,
@@ -1291,6 +1300,11 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
         } catch (Exception ignored) {}
         return -1L;
+    }
+
+    private int evenPositiveDimension(int value) {
+        if (value <= 0) return 0;
+        return Math.max(2, value & ~1);
     }
 
     private boolean hasH264EncoderForSize(int width, int height) {

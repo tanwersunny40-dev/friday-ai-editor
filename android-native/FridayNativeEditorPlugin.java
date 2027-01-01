@@ -241,12 +241,20 @@ public class FridayNativeEditorPlugin extends Plugin {
                     analysisRetriever = null;
                     analysisUri = null;
                 }
+                if (analysisFaceDetector != null) {
+                    try { analysisFaceDetector.close(); } catch (Exception ignored) {}
+                    analysisFaceDetector = null;
+                }
             });
         } catch (Exception ignored) {
             if (analysisRetriever != null) {
                 try { analysisRetriever.release(); } catch (Exception ignoredAgain) {}
                 analysisRetriever = null;
                 analysisUri = null;
+            }
+            if (analysisFaceDetector != null) {
+                try { analysisFaceDetector.close(); } catch (Exception ignoredAgain) {}
+                analysisFaceDetector = null;
             }
         }
         // Keep the executor available for an in-flight export completion callback.

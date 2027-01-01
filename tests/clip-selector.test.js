@@ -143,3 +143,19 @@ test("clips without supported face detection keep a neutral crop focus", () => {
   }, 8, 20, "romantic");
   assert.ok(selected.clips.every((clip) => clip.faceFocus === null));
 });
+
+
+test("single-style selection spreads clips across independent matching moments", () => {
+  const scenes = [
+    scene(5, "romantic", 0.96, { segmentStart: 0, segmentEnd: 8 }),
+    scene(15, "romantic", 0.96, { segmentStart: 10, segmentEnd: 18 }),
+    scene(35, "romantic", 0.78, { segmentStart: 30, segmentEnd: 38 }),
+    scene(45, "romantic", 0.78, { segmentStart: 40, segmentEnd: 48 }),
+    scene(65, "romantic", 0.74, { segmentStart: 60, segmentEnd: 68 })
+  ];
+  const selected = chooseStyleClips({ scenes, ranking: [] }, 20, 75, "romantic");
+  const early = selected.clips.filter((clip) => clip.start < 20).length;
+  const later = selected.clips.filter((clip) => clip.start >= 30).length;
+  assert.ok(early > 0 && later > 0, "selection should not be monopolized by the highest-scoring run");
+  assert.ok(selected.clips.every((clip) => clip.category === "romantic"));
+});

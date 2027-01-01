@@ -631,8 +631,8 @@ function getVideoFilter(style = state.style, visualStats = null, faceFocus = nul
   const cropHeight = aspect === "9:16" ? (height === 480 ? 854 : 1280) : height;
   const focusX = Number.isFinite(faceFocus?.x) ? Math.max(0.15, Math.min(0.85, faceFocus.x)) : 0.5;
   const focusY = Number.isFinite(faceFocus?.y) ? Math.max(0.15, Math.min(0.85, faceFocus.y)) : 0.5;
-  const xExpr = `max(0,min(in_w-out_w,(in_w-out_w)*${focusX.toFixed(4)}-out_w/2))`;
-  const yExpr = `max(0,min(in_h-out_h,(in_h-out_h)*${focusY.toFixed(4)}-out_h/2))`;
+  const xExpr = `max(0,min(in_w-out_w,in_w*${focusX.toFixed(4)}-out_w/2))`;
+  const yExpr = `max(0,min(in_h-out_h,in_h*${focusY.toFixed(4)}-out_h/2))`;
   const crop = `scale=${cropWidth}:${cropHeight}:force_original_aspect_ratio=increase,crop=${cropWidth}:${cropHeight}:x='${xExpr}':y='${yExpr}'`;
   if (state.filterPreset === "none") return crop;
   // Auto mode applies the selected edit-style look plus per-frame correction.

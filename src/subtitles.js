@@ -54,9 +54,16 @@ export function cleanTranscriptText(value) {
     while (changed && tokens.length >= size * 2) {
       changed = false;
       for (let i = 0; i + size * 2 <= tokens.length; i++) {
-        const left = tokens.slice(i, i + size).join(" ").toLocaleLowerCase();
-        const right = tokens.slice(i + size, i + size * 2).join(" ").toLocaleLowerCase();
+        const leftTokens = tokens.slice(i, i + size);
+        const rightTokens = tokens.slice(i + size, i + size * 2);
+        const normalizeWord = (word) => word.toLocaleLowerCase().replace(/[.,;:!?।]+$/g, "");
+        const left = leftTokens.map(normalizeWord).join(" ");
+        const right = rightTokens.map(normalizeWord).join(" ");
         if (left === right) {
+          const trailingPunctuation = rightTokens[rightTokens.length - 1].match(/[.,;:!?।]+$/)?.[0] || "";
+          if (trailingPunctuation && !/[.,;:!?।]$/.test(leftTokens[leftTokens.length - 1])) {
+            tokens[i + size - 1] += trailingPunctuation;
+          }
           tokens.splice(i + size, size);
           changed = true;
           break;

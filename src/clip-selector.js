@@ -83,7 +83,10 @@ export function getExpressionSupport(scene, category) {
 }
 
 function scoreRun(run, category) {
-  const motion = run.samplesData.reduce((sum, item) => sum + Number(item.frameDifference || 0), 0) / run.samples;
+  const motionSamples = run.samplesData.filter((item) => item.motionEvidenceValid === true);
+  const motion = motionSamples.length
+    ? motionSamples.reduce((sum, item) => sum + Number(item.frameDifference || 0), 0) / motionSamples.length
+    : 0;
   const prompt = run.samplesData.reduce((sum, item) =>
     sum + Number(item.promptSupport?.[category] || 0), 0) / run.samples;
   const confidence = clamp(run.score, 0, 1);

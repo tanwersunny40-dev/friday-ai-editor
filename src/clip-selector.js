@@ -69,13 +69,28 @@ function buildEvidenceRuns(scenes, category, videoDuration) {
   return runs;
 }
 
+export function getExpressionSupport(scene, category) {
+  // ML Kit smile probabilities are a weak supporting cue for comedy only.
+  // A smile alone never changes a scene's CLIP category or makes it eligible.
+  if (category !== "comedy") return 0;
+  const signals = scene?.expressionSignals;
+  if (!signals?.available) return 0;
+  const mean = Number(signals.meanSmileProbability);
+  const smilingFaces = Number(signals.smilingFaceCount);
+  if (!Number.isFinite(mean) || mean < 0 || mean > 1) return 0;
+  const countBoost = Number.isFinite(smilingFaces) && smilingFaces > 0 ? 0.008 : 0;
+  return Math.min(0.025, Math.max(0, mean - 0.55) * 0.055 + countBoost);
+}
+
 function scoreRun(run, category) {
   const motion = run.samplesData.reduce((sum, item) => sum + Number(item.frameDifference || 0), 0) / run.samples;
   const prompt = run.samplesData.reduce((sum, item) =>
     sum + Number(item.promptSupport?.[category] || 0), 0) / run.samples;
   const confidence = clamp(run.score, 0, 1);
+  const expression = run.samplesData.reduce((sum, item) =>
+    sum + getExpressionSupport(item, category), 0) / Math.max(1, run.samplesData.length);
   return confidence + Math.min(0.08, prompt * 0.012) +
-    Math.min(0.04, motion * (category === "fight" ? 0.16 : 0.06));
+    Math.min(0.04, motion * (category === "fight" ? 0.16 : 0.06)) + expression;
 }
 
 function faceFocusFor(scene) {

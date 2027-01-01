@@ -16,7 +16,7 @@ const translationPromises = new Map();
 async function getASR(onProgress) {
   if (!asrPromise) {
     asrPromise = getPipeline().then((pipeline) =>
-      pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {
+      pipeline("automatic-speech-recognition", "onnx-community/whisper-base", {
         device: "wasm",
         dtype: "q8",
         progress_callback: onProgress
@@ -37,6 +37,41 @@ async function getTranslator(model, onProgress) {
     ).catch((error) => { translationPromises.delete(model); throw error; }));
   }
   return translationPromises.get(model);
+}
+
+// Conservative transcript cleanup: remove exact repeated phrase loops and
+// malformed spacing without guessing replacement words or changing vocabulary.
+export function cleanTranscriptText(value) {
+  let text = String(value || "").normalize("NFC")
+    .replace(/[\t\r ]+/g, " ")
+    .replace(/\s+([,.;:!?।])/g, "$1")
+    .replace(/([,.;:!?।])\1+/g, "$1")
+    .trim();
+  if (!text) return "";
+  const tokens = text.split(" ");
+  for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 2; size--) {
+    let changed = true;
+    while (changed && tokens.length >= size * 2) {
+      changed = false;
+      for (let i = 0; i + size * 2 <= tokens.length; i++) {
+        const leftTokens = tokens.slice(i, i + size);
+        const rightTokens = tokens.slice(i + size, i + size * 2);
+        const normalizeWord = (word) => word.toLocaleLowerCase().replace(/[.,;:!?।]+$/g, "");
+        const left = leftTokens.map(normalizeWord).join(" ");
+        const right = rightTokens.map(normalizeWord).join(" ");
+        if (left === right) {
+          const trailingPunctuation = rightTokens[rightTokens.length - 1].match(/[.,;:!?।]+$/)?.[0] || "";
+          if (trailingPunctuation && !/[.,;:!?।]$/.test(leftTokens[leftTokens.length - 1])) {
+            tokens[i + size - 1] += trailingPunctuation;
+          }
+          tokens.splice(i + size, size);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  return tokens.join(" ").trim();
 }
 
 function hasHindi(text) { return /[\u0900-\u097F]/.test(text); }
@@ -98,7 +133,7 @@ export function normalizeChunks(result, duration) {
       const proposedEnd = Number.isFinite(rawEnd) && rawEnd > start
         ? rawEnd : start + 3;
       const end = Math.max(start, Math.min(safeDuration, proposedEnd));
-      return { start, end, text: String(chunk.text || "").trim() };
+      return { start, end, text: cleanTranscriptText(chunk.text) };
     }).filter((item) => item && item.text && item.end > item.start)
       .sort((a, b) => a.start - b.start);
     // Whisper can return slightly overlapping segments. Trim only the
@@ -110,7 +145,7 @@ export function normalizeChunks(result, duration) {
     }
     return normalized.filter((item) => item.end - item.start >= 0.12);
   }
-  const text = String(result?.text || "").trim();
+  const text = cleanTranscriptText(result?.text);
   return text && safeDuration > 0 ? [{ start: 0, end: safeDuration, text }] : [];
 }
 
@@ -160,10 +195,12 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   checkCancelled();
   const asr = await getASR(onProgress);
   checkCancelled();
-  onProgress({ stage: "transcribe" });
+  onProgress({ stage: "transcribe", model: "Whisper Base", sampleRate: targetRate });
+  // Shorter overlapping windows reduce missed words around long dialogue/music
+  // boundaries while retaining timestamped chunk stitching.
   const result = await asr(audioData, {
-    chunk_length_s: 30,
-    stride_length_s: 5,
+    chunk_length_s: 20,
+    stride_length_s: 4,
     return_timestamps: true
   });
   checkCancelled();
@@ -180,35 +217,31 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
       let englishText;
       if (hasHindi(sourceText)) {
         hindiText = sourceText;
-        try { englishText = await translateText(sourceText, "en", onProgress); }
-        catch (error) { console.warn("Hindi-to-English subtitle fallback:", error); englishText = sourceText; }
+        englishText = await translateText(sourceText, "en", onProgress);
       } else if (hasJapanese(sourceText)) {
-        try {
-          englishText = await translateText(sourceText, "en", onProgress);
-          hindiText = await translateText(englishText, "hi", onProgress);
-        } catch (error) {
-          console.warn("Japanese subtitle translation fallback:", error);
-          englishText = englishText || sourceText;
-          hindiText = sourceText;
-        }
+        englishText = await translateText(sourceText, "en", onProgress);
+        hindiText = await translateText(englishText, "hi", onProgress);
       } else {
         englishText = sourceText;
-        try { hindiText = await translateText(sourceText, "hi", onProgress); }
-        catch (error) { console.warn("English-to-Hindi subtitle fallback:", error); hindiText = sourceText; }
+        hindiText = await translateText(sourceText, "hi", onProgress);
+      }
+      if (!hindiText || !englishText) {
+        throw new Error("Bilingual translation returned an empty language result.");
       }
       text = hindiText + "\n" + englishText;
     } else {
+      // Never label source-language speech as translated output.
       try {
         text = await translateText(chunks[i].text, target, onProgress);
       } catch (translationError) {
-        // A single unsupported name, noisy line, or failed model request must
-        // not discard every subtitle already recognized in this clip.
-        console.warn("Friday subtitle translation fallback:", translationError);
-        text = chunks[i].text;
+        throw new Error(
+          "Subtitle translation failed for line " + (i + 1) +
+          " (" + target + "): " + (translationError?.message || translationError)
+        );
       }
     }
     checkCancelled();
-    translated.push({ ...chunks[i], text });
+    translated.push({ ...chunks[i], text, sourceText: chunks[i].text, translationVerified: true });
   }
   return translated;
 }

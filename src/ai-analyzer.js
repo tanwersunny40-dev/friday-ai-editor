@@ -12,35 +12,24 @@ const LABELS = [
   { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
   { key: "romantic", text: "anime romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
   { key: "romantic", text: "anime scene with a couple protecting each other, sharing a meaningful gaze or a heartfelt reunion" },
-  { key: "romantic", text: "anime characters expressing affection through a gentle touch, caring gesture, intimate conversation or joyful reunion" },
-  { key: "romantic", text: "anime romantic moment focused on a couple, mutual affection, a date, a proposal or a tender embrace" },
   // Sad: detect visual grief cues, not only visible tears.
   { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
   { key: "sad", text: "anime character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
   { key: "sad", text: "heartbreaking anime scene showing loss, despair, emotional pain or a character crying" },
   { key: "sad", text: "melancholy anime scene with a lonely character, rain, a farewell, regret or a painful memory" },
-  { key: "sad", text: "anime character grieving after a loss, sitting alone, hiding tears or looking emotionally broken" },
-  { key: "sad", text: "anime farewell scene with separation, mourning, regret, hopelessness or a character comforting someone in pain" },
   // Fight: distinguish active combat poses and impacts from ordinary dramatic close-ups.
   { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
   { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
   { key: "fight", text: "dynamic anime fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
   { key: "fight", text: "anime action battle with speed lines, energy blasts, sword clashes, martial arts or a visible attack impact" },
-  { key: "fight", text: "anime characters in active hand to hand combat, exchanging blows, blocking, kicking or grappling" },
-  { key: "fight", text: "anime battlefield with a clear attack, defensive move, weapon strike, magical projectile or physical collision" },
   // Comedy: include chibi reactions and slapstick visual gags.
   { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
   { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
   { key: "comedy", text: "humorous anime scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
   { key: "comedy", text: "anime gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
-  { key: "comedy", text: "anime character making a silly face, being flustered, embarrassed, confused or caught in a funny situation" },
-  { key: "comedy", text: "anime slapstick scene with a harmless mishap, playful argument, comic surprise or humorous misunderstanding" },
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
   { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
-  { key: "other", text: "anime scene with neutral conversation, routine activity or a character posing without a clear emotional action" },
-  { key: "other", text: "anime scene showing ordinary exposition, a quiet establishing shot or characters talking calmly" },
-  { key: "other", text: "anime scenery, walking, travel, school or daily life without a clear emotional or action highlight" }
 ];
 
 let classifierPromise;
@@ -58,6 +47,83 @@ function withTimeout(task, timeoutMs, label) {
 
 function checkCancelled(options) {
   if (options?.shouldCancel?.()) throw new Error("Analysis cancelled by user.");
+}
+
+// Keep sampling policy pure and testable. deviceMemory is a coarse browser
+// estimate, not free RAM; Android WebView commonly omits it, so default to
+// the conservative 4 GB tier instead of assuming the device's physical RAM.
+export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
+  const duration = Number(videoDuration);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("Video duration must be a positive finite number.");
+  }
+  const reported = Number(reportedMemory);
+  const memory = Number.isFinite(reported) && reported > 0 ? reported : 4;
+  // Keep Android inference bounded: CLIP runs once per sampled frame, so
+  // sampling every few seconds on a 20–30 minute video can take many minutes.
+  // A 72-frame ceiling still gives broad temporal coverage while roughly
+  // halving worst-case mobile inference compared with the previous 144 cap.
+  const frameLimit = isAndroid
+    ? (memory <= 2 ? 8 : memory <= 4 ? 48 : memory <= 6 ? 60 : 72)
+    : (memory <= 2 ? 12 : memory <= 4 ? 32 : 48);
+  const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 12 : memory <= 6 ? 10 : 8;
+  const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(duration / targetInterval)));
+  return {
+    memoryTier: memory,
+    frameLimit,
+    targetInterval,
+    frameCount,
+    actualInterval: duration / frameCount
+  };
+}
+
+// Reject frames where two different emotional styles are nearly tied. CLIP
+// similarities are not calibrated probabilities, so this is a conservative
+// relative-margin gate rather than a claim of statistical confidence.
+export function selectVisualCategory(categoryScores) {
+  const entries = [...categoryScores.entries()]
+    .map(([category, score]) => [category, Math.max(0, Number(score) || 0)])
+    .sort((left, right) => right[1] - left[1]);
+  const totalSimilarity = entries.reduce((sum, [, score]) => sum + score, 0) || 1;
+  const styleScores = entries.filter(([category]) => category !== "other");
+  const bestStyle = styleScores[0];
+  const secondStyleScore = styleScores[1]?.[1] || 0;
+  const otherScore = entries.find(([category]) => category === "other")?.[1] || 0;
+  const styleLead = bestStyle ? bestStyle[1] - secondStyleScore : 0;
+  const hasClearStyleLead = styleLead / totalSimilarity >= 0.025;
+  const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
+    bestStyle[1] > otherScore + 0.015 && hasClearStyleLead
+      ? bestStyle[0] : "other";
+  const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
+  return {
+    matchedCategory,
+    selectedScore,
+    totalSimilarity,
+    styleMargin: Number((styleLead / totalSimilarity).toFixed(5))
+  };
+}
+
+// Recover only a single neutral sample bracketed by matching categories in
+// the immutable pre-recovery snapshot. Reading live mutations here can make
+// later recovery decisions depend on earlier recovered frames.
+export function recoverBorderlineFrames(results) {
+  const originalCategories = results.map((item) => item.category);
+  for (let index = 1; index < results.length - 1; index++) {
+    const item = results[index];
+    const previousCategory = originalCategories[index - 1];
+    const nextCategory = originalCategories[index + 1];
+    if (previousCategory === nextCategory && previousCategory !== "other" &&
+        originalCategories[index] === "other" && item.score < 0.24) {
+      const supported = item.predictions.find((prediction) => prediction.category === previousCategory);
+      if (supported && supported.score >= 0.10) {
+        item.category = previousCategory;
+        item.label = previousCategory;
+        item.score = supported.score;
+        item.temporalRecovered = true;
+      }
+    }
+  }
+  return results;
 }
 
 function getClassifier(onProgress) {
@@ -144,6 +210,26 @@ async function seek(video, time) {
   }
 }
 
+let faceDetectorPromise;
+async function detectFaceSignals(canvas) {
+  // Reuse one detector: constructing a detector for every sampled frame adds
+  // avoidable overhead on mobile. This API still returns boxes only.
+  if (typeof FaceDetector !== "function") return { available: false, count: 0, width: canvas.width, height: canvas.height, faces: [] };
+  try {
+    if (!faceDetectorPromise) {
+      faceDetectorPromise = Promise.resolve().then(() =>
+        new FaceDetector({ fastMode: true, maxDetectedFaces: 8 })
+      ).catch((error) => { faceDetectorPromise = null; throw error; });
+    }
+    const detector = await faceDetectorPromise;
+    const detections = await detector.detect(canvas);
+    return { available: true, count: detections.length, width: canvas.width, height: canvas.height, faces: detections.map((item) => ({
+      x: Number(item.boundingBox.x.toFixed(1)), y: Number(item.boundingBox.y.toFixed(1)),
+      width: Number(item.boundingBox.width.toFixed(1)), height: Number(item.boundingBox.height.toFixed(1))
+    })) };
+  } catch { return { available: false, count: 0, width: canvas.width, height: canvas.height, faces: [] }; }
+}
+
 async function captureFrame(video, time) {
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -192,7 +278,7 @@ async function captureFrame(video, time) {
         0.0722 * pixels[offset + 2]
       ));
     }
-    return { image, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+    return { image, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals: await detectFaceSignals(canvas) };
   } catch (error) {
     throw new Error("Could not capture decoded video frame: " + (error?.message || error));
   }
@@ -214,7 +300,9 @@ function measureVisualStats(pixels, width, height) {
   const mean = count ? brightness / count : 0.5;
   return { brightness: Number(mean.toFixed(4)), saturation: Number((count ? saturation / count : 0.3).toFixed(4)), contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)), warmth: Number((count ? warmth / count : 0).toFixed(4)) };
 }
-async function captureNativeFrame(base64) {
+async function captureNativeFrame(framePayload) {
+  const base64 = typeof framePayload === "string" ? framePayload : framePayload?.base64;
+  if (!base64) throw new Error("Android did not return a decoded frame image.");
   const image = new Image();
   image.src = "data:image/jpeg;base64," + base64;
   await image.decode();
@@ -232,7 +320,22 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height) };
+  const nativeFaces = framePayload && typeof framePayload === "object" ? framePayload.faceSignals : null;
+  const faceSignals = nativeFaces?.available && Array.isArray(nativeFaces.faces)
+    ? { ...nativeFaces, width: canvas.width, height: canvas.height }
+    : await detectFaceSignals(canvas);
+  const smileValues = (faceSignals.faces || [])
+    .map((face) => Number(face.smileProbability))
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 1);
+  const expressionSignals = {
+    available: smileValues.length > 0,
+    faceCount: faceSignals.count || 0,
+    smilingFaceCount: smileValues.filter((value) => value >= 0.65).length,
+    meanSmileProbability: smileValues.length
+      ? Number((smileValues.reduce((sum, value) => sum + value, 0) / smileValues.length).toFixed(3))
+      : null
+  };
+  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals, expressionSignals };
 }
 
 export async function analyzeScenes(file, options = {}) {
@@ -285,28 +388,8 @@ export async function analyzeScenes(file, options = {}) {
     // an estimate, not a measurement of free RAM.
     const reportedMemory = Number(navigator.deviceMemory);
     const isAndroid = /Android/i.test(navigator.userAgent);
-    // Android WebView may not expose deviceMemory. Avoid silently using
-    // the low sampling tier when the value is absent on a capable phone.
-    // Android WebView often omits deviceMemory. Use a conservative default
-    // rather than assuming the phone has 8 GB free; reported RAM is not free RAM.
-    const memory = Number.isFinite(reportedMemory) && reportedMemory > 0
-      ? reportedMemory
-      : 4;
-    // CLIP inference runs on the phone CPU. Keep a bounded frame budget to
-    // avoid WebView out-of-memory failures, but sample more densely on Android
-    // devices with a reported 4 GB+ memory tier. deviceMemory is a browser
-    // estimate, not free RAM; therefore the increase is deliberately modest.
-    // Each frame evaluates multiple descriptions and is classified serially.
-    const frameLimit = isAndroid
-      ? (memory <= 2 ? 10 : memory <= 4 ? 48 : 56)
-      : (memory <= 2 ? 12 : memory <= 4 ? 24 : 32);
-    // The user's Android target has 8 GB physical RAM, but WebView commonly
-    // reports a 4 GB deviceMemory tier. Raise that tier modestly to 40 frames:
-    // inference is serial and each decoded frame is released after scoring,
-    // so this improves long-video coverage without retaining a large frame batch.
-    // Lower-memory phones keep the conservative 10-frame cap.
-    const targetInterval = memory <= 2 ? 180 : memory <= 4 ? 36 : memory <= 6 ? 36 : 30;
-    const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(videoDuration / targetInterval)));
+    const sampling = getSamplingPlan(videoDuration, reportedMemory, isAndroid);
+    const frameCount = sampling.frameCount;
     const results = [];
     let previousSample = null;
 
@@ -360,26 +443,19 @@ export async function analyzeScenes(file, options = {}) {
       for (const item of scored) {
         categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
       }
-      const styleScores = [...categoryScores.entries()]
-        .filter(([category]) => category !== "other")
-        .sort((a, b) => b[1] - a[1]);
-      const bestStyle = styleScores[0];
-      const otherScore = categoryScores.get("other") || 0;
-      // Require a useful share of the combined visual score and a clear
-      // lead over neutral footage; ambiguous frames remain unclassified.
-      // These are similarity-score aggregates, not calibrated probabilities.
-      // A fixed 0.24 floor rejected many valid frames. Use a lower
-      // floor plus a relative lead over neutral descriptions instead.
-      const matchedCategory = bestStyle && bestStyle[1] >= 0.14 &&
-        bestStyle[1] > otherScore + 0.015 ? bestStyle[0] : "other";
-      const selectedScore = matchedCategory === "other" ? otherScore : bestStyle[1];
-      const topPredictions = [...categoryScores.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .map(([category, score]) => ({
-          label: category,
-          category,
-          score: Number(score || 0)
-        }));
+      // Keep near-tied emotional categories neutral instead of guessing a
+      // style from a tiny CLIP lead over another plausible interpretation.
+      const categoryDecision = selectVisualCategory(categoryScores);
+      const { matchedCategory, selectedScore, totalSimilarity } = categoryDecision;
+      const sortedCategoryScores = [...categoryScores.entries()].sort((a, b) => b[1] - a[1]);
+      const topCategoryMargin = sortedCategoryScores.length > 1
+        ? (sortedCategoryScores[0][1] - sortedCategoryScores[1][1]) / totalSimilarity : 0;
+      const topPredictions = sortedCategoryScores.map(([category, score]) => ({
+        label: category, category,
+        // Relative similarity share, not a probability or calibrated confidence.
+        score: Number((score / totalSimilarity).toFixed(5)),
+        rawSimilarity: Number(score || 0)
+      }));
       const bestPromptByCategory = Object.fromEntries(
         [...new Set(LABELS.map((item) => item.key))].map((category) => [
           category,
@@ -397,9 +473,18 @@ export async function analyzeScenes(file, options = {}) {
         time,
         category: matchedCategory,
         label: matchedCategory,
-        score: Number(selectedScore || 0),
+        score: Number((selectedScore / totalSimilarity || 0).toFixed(5)),
+        rawSimilarity: Number(selectedScore || 0),
+        categoryMargin: Number(topCategoryMargin.toFixed(5)),
+        styleMargin: categoryDecision.styleMargin,
+        confidenceLabel: topCategoryMargin >= 0.12 ? "strong-relative-match" : topCategoryMargin >= 0.045 ? "tentative-relative-match" : "ambiguous",
         frameDifference: Number(frameDifference.toFixed(4)),
         visualStats: frame.visualStats,
+        faceSignals: frame.faceSignals,
+        // ML Kit exposes smile/eye openness cues on Android. These are raw
+        // expression observations, not a claim that a smile means comedy or
+        // that a neutral face means sadness.
+        expressionSignals: frame.expressionSignals || { available: false, faceCount: frame.faceSignals?.count || 0, smilingFaceCount: 0, meanSmileProbability: null },
         // Motion, flashes and camera pans can raise frame difference without a cut.
         // A higher threshold avoids shrinking valid action-shot intervals.
         sceneChange: frameDifference >= 0.30,
@@ -442,21 +527,7 @@ export async function analyzeScenes(file, options = {}) {
         item.temporalSuppressed = true;
       }
     }
-    for (let index = 1; index < results.length - 1; index++) {
-      const item = results[index];
-      const previous = results[index - 1];
-      const next = results[index + 1];
-      if (previous.category === next.category && previous.category !== "other" &&
-          item.category === "other" && item.score < 0.24) {
-        const supported = item.predictions.find((prediction) => prediction.category === previous.category);
-        if (supported && supported.score >= 0.10) {
-          item.category = previous.category;
-          item.label = previous.category;
-          item.score = supported.score;
-          item.temporalRecovered = true;
-        }
-      }
-    }
+    recoverBorderlineFrames(results);
 
     // Sparse samples cannot reliably locate exact shot cuts: a large visual
     // difference may simply be character motion or a camera pan. Keep each
@@ -545,13 +616,13 @@ export async function analyzeScenes(file, options = {}) {
       }));
 
     return {
-      model: "CLIP multi-prompt anime scene classification with temporal consistency filtering",
+      model: "CLIP visual similarity with temporal consistency and native Android ML Kit or optional browser face boxes",
       framesAnalyzed: results.length,
       skippedFrames: frameFailures.length,
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples from ${frameCount} attempts using six descriptions per style, per-prompt support signals, temporal consistency filtering and adjacent-sample sequence grouping. On Android, sampling is capped at 10–56 frames depending on the browser-reported memory tier; the common 4 GB WebView tier can analyze up to 48 frames. Hybrid mode downloads the model when online, performs inference locally on the phone, and reuses the browser cache when available offline; it does not send video frames to a cloud AI service. Browser-reported deviceMemory is only an estimate; speed and free RAM vary. Sparse sampling can still miss short moments. This model classifies still images: it does not understand dialogue, plot, emotion over time or full-motion action. In the Android APK inference runs in the app WebView on the phone CPU, not a dedicated native AI accelerator. Scores are visual similarity estimates, not probabilities; review selected moments.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples. Android frame limits are 8 (reported memory <=2 GB), 48 (<=4 GB), 60 (<=6 GB) and 72 (>6 GB); when Android WebView hides deviceMemory, Friday assumes the conservative 4 GB tier. For a 30-minute video this means at most 48 frames (about 37.5 seconds apart) on that default tier, or 72 frames on a reported >6 GB tier. Desktop limits are 12, 32 and 48 frames by reported memory tier. Frames are processed serially, so analysis time depends heavily on the phone and model runtime; no completion-time guarantee is possible without device benchmarks. Android frame extraction uses on-device ML Kit face localization; browser analysis uses FaceDetector only when that API exists. Both supply face boxes only—not emotion, tears, eye gaze or lip movement. Audio/dialogue emotion analysis, temporal action recognition and story understanding are not implemented in this visual analyzer. Scores are normalized shares of CLIP prompt similarity with a relative category margin; they are not calibrated probabilities or real-world confidence percentages. Hybrid mode runs visual inference locally and uses cached model files when available; deviceMemory is only an estimate, not free RAM.`
     };
   } finally {
     if (ownsVideo && video) {

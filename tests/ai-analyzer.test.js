@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames } from "../src/ai-analyzer.js";
+
+test("Android sampling caps long videos by reported memory tier", () => {
+  const duration = 30 * 60;
+  assert.equal(getSamplingPlan(duration, 2, true).frameCount, 8);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 48);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 60);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 72);
+});
+
+test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () => {
+  const plan = getSamplingPlan(30 * 60, undefined, true);
+  assert.equal(plan.memoryTier, 4);
+  assert.equal(plan.frameCount, 48);
+  assert.equal(plan.actualInterval, 37.5);
+});
+
+test("short videos use the target interval without exceeding the frame cap", () => {
+  const plan = getSamplingPlan(60, 4, true);
+  assert.equal(plan.frameCount, 8);
+  assert.equal(plan.actualInterval, 7.5);
+});
+
+test("desktop sampling uses smaller device-memory-specific caps", () => {
+  assert.equal(getSamplingPlan(30 * 60, 2, false).frameCount, 12);
+  assert.equal(getSamplingPlan(30 * 60, 4, false).frameCount, 32);
+  assert.equal(getSamplingPlan(30 * 60, 8, false).frameCount, 48);
+});
+
+test("invalid video durations are rejected before sampling", () => {
+  assert.throws(() => getSamplingPlan(0, 4, true), /positive finite number/);
+  assert.throws(() => getSamplingPlan(Number.NaN, 4, true), /positive finite number/);
+});
+
+test("ambiguous ties between emotional styles remain unclassified", () => {
+  const decision = selectVisualCategory(new Map([
+    ["romantic", 0.31], ["sad", 0.30], ["fight", 0.05], ["comedy", 0.04], ["other", 0.12]
+  ]));
+  assert.equal(decision.matchedCategory, "other");
+});
+
+test("clear style lead over other styles and neutral footage is retained", () => {
+  const decision = selectVisualCategory(new Map([
+    ["fight", 0.48], ["romantic", 0.08], ["sad", 0.06], ["comedy", 0.04], ["other", 0.14]
+  ]));
+  assert.equal(decision.matchedCategory, "fight");
+  assert.ok(decision.styleMargin >= 0.025);
+});
+
+test("a strong style that does not beat neutral remains unclassified", () => {
+  const decision = selectVisualCategory(new Map([
+    ["sad", 0.25], ["romantic", 0.08], ["fight", 0.05], ["comedy", 0.04], ["other", 0.30]
+  ]));
+  assert.equal(decision.matchedCategory, "other");
+});
+
+test("temporal recovery uses original neighbors and does not cascade", () => {
+  const make = (category, score = 0.18) => ({
+    category, label: category, score,
+    predictions: [
+      { category: "sad", score: 0.16 },
+      { category: "other", score: 0.12 }
+    ]
+  });
+  const frames = [
+    make("sad", 0.31),
+    make("other", 0.18),
+    make("other", 0.18),
+    make("sad", 0.31),
+    make("other", 0.18),
+    make("sad", 0.31)
+  ];
+  recoverBorderlineFrames(frames);
+  assert.equal(frames[1].category, "other");
+  assert.equal(frames[2].category, "other");
+  assert.equal(frames[4].category, "sad", "a single genuinely bracketed gap should still recover");
+});
+
+test("temporal recovery fills one supported gap between matching frames", () => {
+  const frames = [
+    { category: "fight", label: "fight", score: 0.4, predictions: [] },
+    { category: "other", label: "other", score: 0.18, predictions: [{ category: "fight", score: 0.14 }] },
+    { category: "fight", label: "fight", score: 0.4, predictions: [] }
+  ];
+  recoverBorderlineFrames(frames);
+  assert.equal(frames[1].category, "fight");
+  assert.equal(frames[1].temporalRecovered, true);
+});
+
+
+test("native Android face boxes and facial expression cues are passed through to crop analysis", async () => {
+  const source = await import("node:fs/promises");
+  const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(analyzer, /const nativeFaces = framePayload && typeof framePayload === "object" \? framePayload\.faceSignals : null/);
+  assert.match(analyzer, /faceSignals,\s*expressionSignals\s*\};/);
+});

@@ -43,3 +43,103 @@ test("mixed mode only uses detected styles and reports missing categories", () =
 test("invalid or empty scenes fail clearly", () => {
   assert.throws(() => chooseStyleClips({ scenes: [], ranking: [] }, 10, 30, "fight"), /No clear fight moments/);
 });
+
+
+test("long continuous matching scene can supply multiple distinct portions", () => {
+  const scenes = [];
+  for (let time = 4; time <= 84; time += 8) scenes.push(scene(time, "romantic"));
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: scenes.length }, 45, 90, "romantic");
+  const total = selected.clips.reduce((sum, clip) => sum + clip.duration, 0);
+  assert.ok(total >= 44, `expected near-complete coverage, got ${total}`);
+  assert.ok(selected.clips.length >= 5, "should use multiple moments from the long scene");
+  for (let i = 1; i < selected.clips.length; i++) {
+    assert.ok(selected.clips[i].start >= selected.clips[i - 1].start + selected.clips[i - 1].duration);
+  }
+});
+
+test("borderline matching predictions are retained without mixing unrelated categories", () => {
+  const scenes = Array.from({ length: 12 }, (_, index) => ({
+    ...scene(index * 5 + 3, "other", 0.18),
+    predictions: [
+      { category: "romantic", score: 0.22 },
+      { category: "other", score: 0.20 },
+      { category: "fight", score: 0.10 }
+    ]
+  }));
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: scenes.length }, 25, 65, "romantic");
+  assert.ok(selected.clips.length > 0);
+  assert.ok(selected.clips.every((clip) => clip.category === "romantic"));
+});
+
+test("insufficient evidence reports a duration shortfall rather than duplicating footage", () => {
+  const scenes = [scene(5, "fight"), scene(15, "fight")];
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: 2 }, 40, 30, "fight");
+  assert.ok(selected.clips.length > 0);
+  assert.ok(selected.selectedDuration < 40);
+  assert.match(selected.outputNotice, /not enough to safely fill/);
+});
+
+test("neutral sampled frames keep separate matching moments as separate runs", () => {
+  const scenes = [
+    scene(5, "romantic", 0.8, { segmentStart: 0, segmentEnd: 10 }),
+    scene(15, "other", 0.8, { segmentStart: 10, segmentEnd: 20 }),
+    scene(25, "romantic", 0.8, { segmentStart: 20, segmentEnd: 30 })
+  ];
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: 3 }, 18, 30, "romantic");
+  assert.ok(selected.clips.length >= 2, "separated moments should not be merged into one continuous run");
+  assert.ok(selected.clips[0].start + selected.clips[0].duration <= selected.clips[1].start);
+});
+
+
+test("malformed scene bounds are clamped inside the source duration", () => {
+  const scenes = [
+    scene(95, "fight", 0.9, { segmentStart: 90, segmentEnd: 140 }),
+    scene(105, "fight", 0.9, { segmentStart: 100, segmentEnd: 160 })
+  ];
+  const selected = chooseStyleClips({ scenes, ranking: [] }, 10, 100, "fight");
+  assert.ok(selected.clips.every((clip) => clip.start >= 0 && clip.start + clip.duration <= 100));
+});
+
+test("invalid durations and unsupported styles fail before clip selection", () => {
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 0, "fight"), /Video duration must be a positive finite number/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, NaN, 30, "fight"), /Requested output duration must be a positive finite number/);
+  assert.throws(() => chooseStyleClips({ scenes: [] }, 10, 30, "unknown"), /supported Friday editing style/);
+});
+
+
+test("mixed mode fairly includes every available style before repeating a category", () => {
+  const scenes = [
+    scene(5, "romantic", 0.95),
+    scene(25, "sad", 0.72),
+    scene(45, "fight", 0.68),
+    scene(65, "comedy", 0.64)
+  ];
+  const selected = chooseStyleClips({ scenes, ranking: [] }, 30, 75, "mixed");
+  const included = new Set(selected.clips.map((clip) => clip.category));
+  assert.deepEqual([...included].sort(), ["comedy", "fight", "romantic", "sad"]);
+});
+
+
+test("selected clips carry a normalized face focus when face boxes are available", () => {
+  const focused = scene(5, "romantic", 0.9, {
+    faceSignals: {
+      available: true, width: 320, height: 180,
+      faces: [{ x: 220, y: 40, width: 50, height: 70 }]
+    }
+  });
+  const selected = chooseStyleClips({
+    scenes: [focused, scene(15, "romantic", 0.9)], ranking: []
+  }, 8, 20, "romantic");
+  const faceClip = selected.clips.find((clip) => clip.faceFocus);
+  assert.ok(faceClip);
+  assert.ok(faceClip.faceFocus.x > 0.7);
+  assert.ok(faceClip.faceFocus.x <= 0.85);
+  assert.equal(faceClip.faceFocus.faceCount, 1);
+});
+
+test("clips without supported face detection keep a neutral crop focus", () => {
+  const selected = chooseStyleClips({
+    scenes: [scene(5, "romantic"), scene(15, "romantic")], ranking: []
+  }, 8, 20, "romantic");
+  assert.ok(selected.clips.every((clip) => clip.faceFocus === null));
+});

@@ -5,11 +5,14 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaExtractor;
 import android.media.MediaMuxer;
 import android.media.MediaFormat;
 import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import java.nio.ByteBuffer;
 import android.net.Uri;
 import android.os.Build;
@@ -20,6 +23,13 @@ import android.provider.OpenableColumns;
 import androidx.activity.result.ActivityResult;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.Face;
+import com.google.mlkit.vision.face.FaceDetection;
+import com.google.mlkit.vision.face.FaceDetector;
+import com.google.mlkit.vision.face.FaceDetectorOptions;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -29,9 +39,14 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.common.audio.BaseAudioProcessor;
+import java.nio.ByteOrder;
 import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.Presentation;
+import androidx.media3.effect.Crop;
 import androidx.media3.effect.Brightness;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.Contrast;
@@ -66,10 +81,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 @CapacitorPlugin(name = "FridayNativeEditor")
 public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // Reuse ML Kit across sampled frames instead of rebuilding its detector.
+    private FaceDetector analysisFaceDetector;
     private MediaMetadataRetriever analysisRetriever;
     private String analysisUri;
     private volatile Transformer activeTransformer;
@@ -88,6 +108,94 @@ public class FridayNativeEditorPlugin extends Plugin {
             this.text = text;
         }
     }
+
+    /**
+     * Per-clip PCM finishing: short edge ramps prevent hard audio clicks at cuts,
+     * while a smoothed peak compressor reins in sudden loud transients. This is
+     * deliberately not described as LUFS loudness normalization or a true
+     * overlapping crossfade (Media3 Composition does not support track crossfades).
+     */
+    private static final class ClipAudioFinisher extends BaseAudioProcessor {
+        private final long durationUs;
+        private final boolean edgeFades;
+        private final boolean compression;
+        private long framePosition;
+        private long totalFrames;
+        private long fadeFrames;
+        private float gainEnvelope = 1f;
+
+        ClipAudioFinisher(long durationUs, boolean edgeFades, boolean compression) {
+            this.durationUs = Math.max(0L, durationUs);
+            this.edgeFades = edgeFades;
+            this.compression = compression;
+        }
+
+        @Override
+        protected AudioFormat onConfigure(AudioFormat inputAudioFormat)
+                throws AudioProcessor.UnhandledAudioFormatException {
+            if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT ||
+                    (!edgeFades && !compression)) {
+                return AudioFormat.NOT_SET;
+            }
+            totalFrames = durationUs > 0
+                ? Math.max(1L, Math.round(durationUs * inputAudioFormat.sampleRate / 1_000_000d))
+                : Long.MAX_VALUE;
+            fadeFrames = Math.max(1L, Math.round(inputAudioFormat.sampleRate * 0.075d));
+            return inputAudioFormat;
+        }
+
+        @Override
+        public void queueInput(ByteBuffer inputBuffer) {
+            int bytes = inputBuffer.remaining();
+            ByteBuffer output = replaceOutputBuffer(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer input = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+            int channels = Math.max(1, inputAudioFormat.channelCount);
+            while (input.remaining() >= channels * 2) {
+                int frameStart = input.position();
+                float peak = 0f;
+                for (int channel = 0; channel < channels; channel++) {
+                    peak = Math.max(peak, Math.abs(input.getShort(frameStart + channel * 2) / 32768f));
+                }
+                float desiredGain = 1f;
+                if (compression && peak > 0.68f) {
+                    float compressedPeak = 0.68f + (peak - 0.68f) / 3f;
+                    desiredGain = compressedPeak / Math.max(peak, 0.0001f);
+                }
+                float smoothing = desiredGain < gainEnvelope ? 0.35f : 0.012f;
+                gainEnvelope += (desiredGain - gainEnvelope) * smoothing;
+
+                float edgeGain = 1f;
+                if (edgeFades && totalFrames != Long.MAX_VALUE) {
+                    long remainingFrames = Math.max(0L, totalFrames - framePosition);
+                    float fadeIn = Math.min(1f, framePosition / (float) fadeFrames);
+                    float fadeOut = Math.min(1f, remainingFrames / (float) fadeFrames);
+                    edgeGain = Math.min(fadeIn, fadeOut);
+                }
+                float gain = gainEnvelope * edgeGain;
+                for (int channel = 0; channel < channels; channel++) {
+                    short sample = input.getShort();
+                    int scaled = Math.round(sample * gain);
+                    output.putShort((short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, scaled)));
+                }
+                framePosition++;
+            }
+            inputBuffer.position(inputBuffer.limit());
+            output.flip();
+        }
+
+        @Override
+        protected void onFlush(StreamMetadata streamMetadata) {
+            framePosition = 0L;
+            gainEnvelope = 1f;
+        }
+    }
+
+    private List<AudioProcessor> createClipAudioFinishing(long durationUs,
+            boolean edgeFades, boolean compression) {
+        if (!edgeFades && !compression) return Collections.emptyList();
+        return Collections.singletonList(new ClipAudioFinisher(durationUs, edgeFades, compression));
+    }
+
 
     private Effect createTimedSubtitleEffect(List<SubtitleCue> cues) {
         if (cues == null || cues.isEmpty()) return null;
@@ -225,6 +333,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         }
         worker.execute(() -> {
             Bitmap frame = null;
+            Bitmap scaled = null;
             try {
                 if (analysisRetriever == null || !uriText.equals(analysisUri)) {
                     if (analysisRetriever != null) {
@@ -253,16 +362,76 @@ public class FridayNativeEditorPlugin extends Plugin {
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
                 int targetHeight = Math.max(1, Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));
-                Bitmap scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
+                scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
                 java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
                 scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes);
-                if (scaled != frame) scaled.recycle();
                 JSObject out = new JSObject();
                 out.put("base64", android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP));
+                // Android WebView does not consistently expose the experimental
+                // FaceDetector API. Use ML Kit face localization on the native
+                // decoded frame so Android can provide boxes to the cropper.
+                FaceDetectorOptions faceOptions = new FaceDetectorOptions.Builder()
+                    .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                    .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+                    .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+                    .setMinFaceSize(0.08f)
+                    .build();
+                if (analysisFaceDetector == null) analysisFaceDetector = FaceDetection.getClient(faceOptions);
+                FaceDetector faceDetector = analysisFaceDetector;
+                CountDownLatch faceLatch = new CountDownLatch(1);
+                AtomicReference<List<Face>> detectedFaces = new AtomicReference<>(Collections.emptyList());
+                try {
+                    faceDetector.process(InputImage.fromBitmap(scaled, 0))
+                        .addOnSuccessListener(faces -> { detectedFaces.set(faces); faceLatch.countDown(); })
+                        .addOnFailureListener(error -> faceLatch.countDown());
+                    if (faceLatch.await(4, TimeUnit.SECONDS)) {
+                        List<Face> faces = detectedFaces.get();
+                        JSONArray faceArray = new JSONArray();
+                        for (Face detected : faces) {
+                            Rect bounds = detected.getBoundingBox();
+                            JSONObject face = new JSONObject();
+                            face.put("x", bounds.left);
+                            face.put("y", bounds.top);
+                            face.put("width", bounds.width());
+                            face.put("height", bounds.height());
+                            Float smile = detected.getSmilingProbability();
+                            Float leftEye = detected.getLeftEyeOpenProbability();
+                            Float rightEye = detected.getRightEyeOpenProbability();
+                            if (smile != null) face.put("smileProbability", smile.doubleValue());
+                            if (leftEye != null) face.put("leftEyeOpenProbability", leftEye.doubleValue());
+                            if (rightEye != null) face.put("rightEyeOpenProbability", rightEye.doubleValue());
+                            faceArray.put(face);
+                        }
+                        JSObject signals = new JSObject();
+                        signals.put("available", true);
+                        signals.put("count", faces.size());
+                        signals.put("width", scaled.getWidth());
+                        signals.put("height", scaled.getHeight());
+                        signals.put("faces", faceArray);
+                        out.put("faceSignals", signals);
+                    } else {
+                        JSObject signals = new JSObject();
+                        signals.put("available", false);
+                        signals.put("count", 0);
+                        signals.put("width", scaled.getWidth());
+                        signals.put("height", scaled.getHeight());
+                        signals.put("faces", new JSONArray());
+                        out.put("faceSignals", signals);
+                    }
+                } catch (Exception faceError) {
+                    JSObject signals = new JSObject();
+                    signals.put("available", false);
+                    signals.put("count", 0);
+                    signals.put("width", scaled.getWidth());
+                    signals.put("height", scaled.getHeight());
+                    signals.put("faces", new JSONArray());
+                    out.put("faceSignals", signals);
+                }
                 call.resolve(out);
             } catch (Exception error) {
                 call.reject("Native frame extraction failed: " + error.getMessage(), error);
             } finally {
+                if (scaled != null && scaled != frame && !scaled.isRecycled()) scaled.recycle();
                 if (frame != null && !frame.isRecycled()) frame.recycle();
             }
         });
@@ -472,6 +641,11 @@ public class FridayNativeEditorPlugin extends Plugin {
         String musicUriText = call.getString("musicUri");
         String style = call.getString("style", "romantic");
         String filterPreset = call.getString("filterPreset", "auto");
+        boolean browserOnlyFinishingRequested =
+            Boolean.TRUE.equals(call.getBoolean("cinematicFades", false)) ||
+            Boolean.TRUE.equals(call.getBoolean("smoothSlowMotion", false));
+        final boolean nativeEdgeFades = Boolean.TRUE.equals(call.getBoolean("crossfadeTransitions", false));
+        final boolean nativeAudioPolish = Boolean.TRUE.equals(call.getBoolean("audioPolish", false));
         float playbackSpeed = call.getFloat("speed", 1.0f);
         if (!Float.isFinite(playbackSpeed) || playbackSpeed < 0.5f || playbackSpeed > 2.0f) playbackSpeed = 1.0f;
         final float outputSpeed = playbackSpeed;
@@ -495,6 +669,21 @@ public class FridayNativeEditorPlugin extends Plugin {
         worker.execute(() -> {
         File cachedSource = null;
         try {
+            // Check free space before copying a potentially very large source.
+            StatFs initialStats = new StatFs(getContext().getCacheDir().getAbsolutePath());
+            long initialAvailable = initialStats.getAvailableBytes();
+            long declaredSourceBytes = querySourceSize(Uri.parse(uriText));
+            long estimatedSourceBytes = declaredSourceBytes > 0 ? declaredSourceBytes : 0L;
+            long preflightRequired = Math.max(512L * 1024L * 1024L,
+                estimatedSourceBytes > Long.MAX_VALUE / 3L ? Long.MAX_VALUE : estimatedSourceBytes * 3L);
+            if (initialAvailable < preflightRequired) {
+                exportStarting = false;
+                exportCancelled = false;
+                call.reject("Not enough free app storage before copying the source. Friday estimates at least " +
+                    (preflightRequired / (1024L * 1024L)) + " MB free; available: " +
+                    (initialAvailable / (1024L * 1024L)) + " MB. Free phone storage and retry.");
+                return;
+            }
             // Copy SAF/cloud-provider content URIs to a seekable app-cache file.
             // Media3 may request random access repeatedly when rendering many
             // clipped segments; some document providers cannot reliably seek.
@@ -502,7 +691,8 @@ public class FridayNativeEditorPlugin extends Plugin {
             final File sourceCache = cachedSource;
             StatFs cacheStats = new StatFs(getContext().getCacheDir().getAbsolutePath());
             long availableBytes = cacheStats.getAvailableBytes();
-            long requiredBytes = Math.max(256L * 1024L * 1024L, sourceCache.length());
+            long requiredBytes = Math.max(384L * 1024L * 1024L,
+                sourceCache.length() > Long.MAX_VALUE / 2L ? Long.MAX_VALUE : sourceCache.length() * 2L);
             if (availableBytes < requiredBytes) {
                 sourceCache.delete();
                 exportStarting = false;
@@ -526,12 +716,14 @@ public class FridayNativeEditorPlugin extends Plugin {
             long sourceDurationMs;
             int sourceWidth;
             int sourceHeight;
+            int sourceRotation = 0;
             MediaMetadataRetriever boundsRetriever = new MediaMetadataRetriever();
             try {
                 boundsRetriever.setDataSource(getContext(), source);
                 sourceDurationMs = parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                 sourceWidth = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                 sourceHeight = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                sourceRotation = (int) parseLong(boundsRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
             } finally {
                 try { boundsRetriever.release(); } catch (Exception ignored) {}
             }
@@ -574,6 +766,9 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             List<SubtitleCue> allSubtitleCues = new ArrayList<>();
             if (subtitleArray != null) {
+                if (subtitleArray.length() > 5000) {
+                    throw new IllegalArgumentException("Too many subtitle cues for reliable Android rendering. Reduce subtitle density or output duration.");
+                }
                 for (int cueIndex = 0; cueIndex < subtitleArray.length(); cueIndex++) {
                     JSONObject cue = subtitleArray.getJSONObject(cueIndex);
                     double cueStart = cue == null ? -1 : cue.optDouble("start", -1);
@@ -587,7 +782,17 @@ public class FridayNativeEditorPlugin extends Plugin {
                     }
                 }
             }
+            if (subtitleArray != null && subtitleArray.length() > 0 && allSubtitleCues.isEmpty()) {
+                throw new IllegalArgumentException("Subtitle data was supplied, but no valid timed subtitle cues remained for MP4 rendering.");
+            }
             List<EditedMediaItem> items = new ArrayList<>();
+            List<EditedMediaItem> lowResolutionItemsForFallback = new ArrayList<>();
+            List<EditedMediaItem> noVideoEffectsItemsForFallback = new ArrayList<>();
+            final int compatibilityShortEdge = outputHeight >= 720 ? 480 : 360;
+            final int compatibilityWidth = "9:16".equals(aspect)
+                ? compatibilityShortEdge : (compatibilityShortEdge == 480 ? 854 : 640);
+            final int compatibilityFrameHeight = "9:16".equals(aspect)
+                ? (compatibilityShortEdge == 480 ? 854 : 640) : compatibilityShortEdge;
             // Compatibility retry without color effects, but retain both the
             // original source audio and requested timed subtitles.
             List<EditedMediaItem> plainItemsForFallback = new ArrayList<>();
@@ -629,6 +834,55 @@ public class FridayNativeEditorPlugin extends Plugin {
                 Presentation presentation = Presentation.createForWidthAndHeight(
                     outputWidth, outputFrameHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
                 List<Effect> videoEffects = new ArrayList<>();
+                JSONObject faceFocus = clip.optJSONObject("faceFocus");
+                if (faceFocus != null && faceFocus.optInt("faceCount", 0) > 0) {
+                    // Center the native crop around the detected face-group center.
+                    // Crop uses normalized device coordinates (-1..1). The
+                    // following window matches the requested output aspect ratio,
+                    // then Presentation performs the final output sizing.
+                    double rawFocusX = faceFocus.optDouble("x", 0.5);
+                    double rawFocusY = faceFocus.optDouble("y", 0.5);
+                    // Ignore malformed/non-finite face coordinates; a NaN crop
+                    // can produce a zero-sized frame in Media3's frame processor.
+                    float focusX = (float) (Double.isFinite(rawFocusX)
+                        ? Math.max(0.15, Math.min(0.85, rawFocusX)) : 0.5);
+                    float focusY = (float) (Double.isFinite(rawFocusY)
+                        ? Math.max(0.15, Math.min(0.85, rawFocusY)) : 0.5);
+                    int orientedWidth = sourceWidth;
+                    int orientedHeight = sourceHeight;
+                    if (sourceRotation == 90 || sourceRotation == 270) {
+                        orientedWidth = sourceHeight;
+                        orientedHeight = sourceWidth;
+                    }
+                    float sourceAspect = orientedWidth / (float) Math.max(1, orientedHeight);
+                    float targetAspect = outputWidth / (float) outputFrameHeight;
+                    float left = -1f, right = 1f, bottom = -1f, top = 1f;
+                    if (sourceAspect > targetAspect) {
+                        float cropHalfWidth = targetAspect / sourceAspect;
+                        float center = focusX * 2f - 1f;
+                        left = Math.max(-1f, Math.min(1f - 2f * cropHalfWidth,
+                            center - cropHalfWidth));
+                        right = left + 2f * cropHalfWidth;
+                    } else if (sourceAspect < targetAspect) {
+                        float cropHalfHeight = sourceAspect / targetAspect;
+                        float center = 1f - focusY * 2f;
+                        bottom = Math.max(-1f, Math.min(1f - 2f * cropHalfHeight,
+                            center - cropHalfHeight));
+                        top = bottom + 2f * cropHalfHeight;
+                    }
+                    // Only add Crop for a finite, non-empty window that
+                    // actually changes the frame. Full-frame Crop is redundant
+                    // and can trigger zero-size output on some Android codecs.
+                    float cropWidth = right - left;
+                    float cropHeight = top - bottom;
+                    if (Float.isFinite(left) && Float.isFinite(right) &&
+                        Float.isFinite(bottom) && Float.isFinite(top) &&
+                        cropWidth > 0.01f && cropHeight > 0.01f &&
+                        (Math.abs(left + 1f) > 0.001f || Math.abs(right - 1f) > 0.001f ||
+                         Math.abs(bottom + 1f) > 0.001f || Math.abs(top - 1f) > 0.001f)) {
+                        videoEffects.add(new Crop(left, right, bottom, top));
+                    }
+                }
                 videoEffects.add(presentation);
                 if (!"none".equals(filterPreset)) {
                 String clipStyle = "mixed".equals(style) ? clip.optString("category", "romantic") : style;
@@ -733,7 +987,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
                         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
                     })
-                    .setEffects(new Effects(Collections.emptyList(), videoEffects))
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), videoEffects))
                     .build());
 
                 // Retry without optional color grading while preserving framing,
@@ -746,7 +1002,40 @@ public class FridayNativeEditorPlugin extends Plugin {
                         @Override public float getSpeed(long timeUs) { return outputSpeed; }
                         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
                     })
-                    .setEffects(new Effects(Collections.emptyList(), fallbackVideoEffects))
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), fallbackVideoEffects))
+                    .build());
+
+                Presentation compatibilityPresentation = Presentation.createForWidthAndHeight(
+                    compatibilityWidth, compatibilityFrameHeight,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP);
+                List<Effect> compatibilityEffects = new ArrayList<>();
+                compatibilityEffects.add(compatibilityPresentation);
+                if (subtitleEffect != null) compatibilityEffects.add(subtitleEffect);
+                lowResolutionItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), compatibilityEffects))
+                    .build());
+
+                // Last-resort Android compatibility path: do not attach any
+                // Media3 video effects (including Presentation, Crop or subtitle
+                // overlays). Some device decoders report invalid frame dimensions
+                // while Media3's GL frame processor initializes. Export the
+                // selected source segments at their native dimensions instead.
+                noVideoEffectsItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), Collections.emptyList()))
                     .build());
                 montageOffsetSeconds += clipOutputDurationSeconds;
             }
@@ -776,12 +1065,20 @@ public class FridayNativeEditorPlugin extends Plugin {
                 composition = new Composition.Builder(videoSequence).build();
             }
             File output = new File(getContext().getCacheDir(), "friday-native-" + System.currentTimeMillis() + ".mp4");
+            final long expectedMontageDurationMs = Math.round(montageOffsetSeconds * 1000.0);
             // Media3 Transformer is application-thread confined: construct, start,
             // query, cancel, and retry it only on the Android main thread.
+            final String encoderDiagnostic =
+                "H.264 encoder supports requested output size: " +
+                hasH264EncoderForSize("9:16".equals(aspect) ? outputHeight : (outputHeight == 480 ? 854 : 1280),
+                    "9:16".equals(aspect) ? (outputHeight == 480 ? 854 : 1280) : outputHeight) +
+                "; lower-resolution encoder available: " +
+                hasH264EncoderForSize(compatibilityWidth, compatibilityFrameHeight) + ". ";
             final String sourceDiagnostic = "Native Android export failed for " + videoMime +
                 " (" + sourceWidth + "x" + sourceHeight + ", " + sourceDurationMs +
                 " ms; audio=" + audioMime + ", audio tracks=" + audioTrackCount +
-                ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "): ";
+                ", video tracks=" + videoTrackCount + ", clips=" + items.size() + "). " +
+                encoderDiagnostic + "Codec/decoder detail: ";
             getActivity().runOnUiThread(() -> {
                 try {
                 Transformer transformer = new Transformer.Builder(getContext())
@@ -811,16 +1108,38 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
-                                Uri saved = saveToMovies(output, outputHeight, sourceHasAudio);
+                                int savedHeight = fallbackAttempt[0] >= 3 ? compatibilityShortEdge : outputHeight;
+                                // A successful Transformer callback is not enough: some device codecs
+                                // can produce a truncated MP4 after a long multi-clip composition.
+                                // Refuse to publish a file that is materially shorter than the
+                                // montage timeline Friday assembled from the selected clips.
+                                long reportedDurationMs = exportResult.durationMs;
+                                long allowedShortfallMs = Math.max(2000L,
+                                    Math.round(expectedMontageDurationMs * 0.03));
+                                if (expectedMontageDurationMs > 0 && reportedDurationMs > 0 &&
+                                    reportedDurationMs + allowedShortfallMs < expectedMontageDurationMs) {
+                                    throw new IllegalStateException("Android rendered only " + reportedDurationMs +
+                                        " ms of the expected " + expectedMontageDurationMs +
+                                        " ms montage. The incomplete video was not saved.");
+                                }
+                                Uri saved = saveToMovies(output, savedHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
                                 result.put("durationMs", exportResult.durationMs);
                                 result.put("fileName", displayName(saved));
+                                StringBuilder warnings = new StringBuilder();
                                 if (fallbackAttempt[0] == 1) {
-                                    result.put("warning", "Android could not export the optional background music. The selected video clips and original source audio were exported without the added music.");
+                                    warnings.append("Android could not export the optional background music; original source audio was retained.");
                                 } else if (fallbackAttempt[0] == 2) {
-                                    result.put("warning", "Android needed compatibility mode. The selected video clips and original source audio were exported, but some visual effects were removed.");
+                                    warnings.append("Android used compatibility mode; some optional color effects were removed.");
+                                } else if (fallbackAttempt[0] == 3) {
+                                    warnings.append("Android used low-resolution compatibility export (" + compatibilityShortEdge + "p short edge) after higher-quality attempts failed.");
                                 }
+                                if (browserOnlyFinishingRequested) {
+                                    if (warnings.length() > 0) warnings.append(" ");
+                                    warnings.append("Android applied per-clip audio edge fades and/or peak compression when selected; true overlapping audio/video crossfades, cinematic video fades and motion interpolation are not available in this native pipeline.");
+                                }
+                                if (warnings.length() > 0) result.put("warning", warnings.toString());
                                 call.resolve(result);
                             } catch (Exception error) {
                                 call.reject("Export finished but saving to Movies failed: " + error.getMessage(), error);
@@ -886,11 +1205,45 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     error.addSuppressed(retryError);
                                 }
                             }
-                            // Never silently drop the original soundtrack. If the normal
-                            // export, no-added-music retry, and effects-free retry all fail,
-                            // stop and report the codec error instead of returning a silent MP4.
-                            if (fallbackAttempt[0] <= 2) {
+                            // Final retry lowers output resolution to reduce encoder
+                            // surface size and memory pressure, retaining original audio/subtitles.
+                            if (fallbackAttempt[0] <= 2 && !lowResolutionItemsForFallback.isEmpty()) {
                                 fallbackAttempt[0] = 3;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence lowResolutionSequence =
+                                        new EditedMediaItemSequence.Builder(lowResolutionItemsForFallback).build();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(lowResolutionSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
+                            }
+                            if (fallbackAttempt[0] <= 3 && !noVideoEffectsItemsForFallback.isEmpty()) {
+                                fallbackAttempt[0] = 4;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence safeSequence =
+                                        new EditedMediaItemSequence.Builder(noVideoEffectsItemsForFallback).build();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(safeSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
                             }
                             output.delete();
                             sourceCache.delete();
@@ -917,8 +1270,43 @@ public class FridayNativeEditorPlugin extends Plugin {
             exportStarting = false;
             exportCancelled = false;
             call.reject("Could not prepare/start native Android export: " + error.getMessage(), error);
+        } finally {
+            if (cachedSource != null && !activeTransformerIsUsingSource(cachedSource)) {
+                try { cachedSource.delete(); } catch (Exception ignored) {}
+            }
         }
         });
+    }
+
+    private boolean activeTransformerIsUsingSource(File source) {
+        return activeTransformer != null || exportStarting;
+    }
+
+    private long querySourceSize(Uri source) {
+        try (Cursor cursor = getContext().getContentResolver().query(
+                source, new String[] { OpenableColumns.SIZE }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) return Math.max(0L, cursor.getLong(index));
+            }
+        } catch (Exception ignored) {}
+        return -1L;
+    }
+
+    private boolean hasH264EncoderForSize(int width, int height) {
+        try {
+            MediaCodecList codecs = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : codecs.getCodecInfos()) {
+                if (!info.isEncoder()) continue;
+                for (String type : info.getSupportedTypes()) {
+                    if (!MimeTypes.VIDEO_H264.equalsIgnoreCase(type)) continue;
+                    MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
+                    MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
+                    if (video != null && video.areSizeAndRateSupported(width, height, 30.0)) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     private File copySourceToCache(Uri source) throws Exception {

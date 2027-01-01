@@ -1,181 +1,242 @@
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, Number(value) || 0));
+}
+
+function requestedScore(scene, category) {
+  if (scene.category === category) return clamp(scene.score, 0, 1);
+  const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
+  const requested = predictions.find((item) => item.category === category);
+  if (!requested) return 0;
+  const score = clamp(requested.score, 0, 1);
+  const strongest = predictions
+    .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item.category))
+    .sort((a, b) => Number(b.score) - Number(a.score))[0];
+  const neutral = Number(predictions.find((item) => item.category === "other")?.score || 0);
+  // Recover borderline frames only when the chosen style is still the
+  // strongest emotional label and is not materially weaker than neutral.
+  return strongest?.category === category && score >= neutral - 0.015 ? score : 0;
+}
+
+function sceneBounds(scene, index, scenes, videoDuration) {
+  const fallbackHalf = Math.max(1, videoDuration / Math.max(2, scenes.length) / 2);
+  const rawStart = Number.isFinite(scene.segmentStart)
+    ? scene.segmentStart
+    : Math.max(0, scene.time - fallbackHalf);
+  const rawEnd = Number.isFinite(scene.segmentEnd)
+    ? scene.segmentEnd
+    : Math.min(videoDuration, scene.time + fallbackHalf);
+  // Clamp the start first, then clamp the end against that already-safe
+  // start. An out-of-range raw start must not push the end beyond the source.
+  const start = clamp(rawStart, 0, videoDuration);
+  const end = Math.max(start, Math.min(videoDuration, Number(rawEnd) || 0));
+  return [start, end];
+}
+
+function buildEvidenceRuns(scenes, category, videoDuration) {
+  const ordered = scenes.slice().sort((a, b) => a.time - b.time);
+  const runs = [];
+  let active = null;
+  const finish = () => {
+    if (!active) return;
+    active.score = active.scoreTotal / active.samples;
+    active.end = clamp(active.end, active.start, videoDuration);
+    runs.push(active);
+    active = null;
+  };
+
+  ordered.forEach((scene, index) => {
+    const score = requestedScore(scene, category);
+    // A slightly lower floor retains useful but less obvious moments. The
+    // neutral margin check above prevents arbitrary footage being relabelled.
+    if (score < 0.105) { finish(); return; }
+    const [start, end] = sceneBounds(scene, index, ordered, videoDuration);
+    if (end - start < 0.15) { finish(); return; }
+    // Compare against the end of the active evidence run, not the
+    // immediately preceding sampled frame. The latter may be a neutral frame
+    // and would make two separate emotional moments appear continuous.
+    const gap = active ? Math.max(0, start - active.end) : 0;
+    if (active && gap <= 0.35) {
+      active.end = end;
+      active.scoreTotal += score;
+      active.samples++;
+      active.samplesData.push(scene);
+    } else {
+      finish();
+      active = { start, end, scoreTotal: score, samples: 1, samplesData: [scene] };
+    }
+  });
+  finish();
+  return runs;
+}
+
+function scoreRun(run, category) {
+  const motion = run.samplesData.reduce((sum, item) => sum + Number(item.frameDifference || 0), 0) / run.samples;
+  const prompt = run.samplesData.reduce((sum, item) =>
+    sum + Number(item.promptSupport?.[category] || 0), 0) / run.samples;
+  const confidence = clamp(run.score, 0, 1);
+  return confidence + Math.min(0.08, prompt * 0.012) +
+    Math.min(0.04, motion * (category === "fight" ? 0.16 : 0.06));
+}
+
+function faceFocusFor(scene) {
+  const signals = scene?.faceSignals;
+  if (!signals?.available || !Array.isArray(signals.faces) || !signals.faces.length ||
+      !(signals.width > 0) || !(signals.height > 0)) return null;
+  let weightTotal = 0, xTotal = 0, yTotal = 0;
+  for (const face of signals.faces) {
+    const x = Number(face.x), y = Number(face.y);
+    const width = Number(face.width), height = Number(face.height);
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
+    const weight = Math.sqrt(width * height);
+    xTotal += (x + width / 2) / signals.width * weight;
+    yTotal += (y + height / 2) / signals.height * weight;
+    weightTotal += weight;
+  }
+  if (!weightTotal) return null;
+  return {
+    x: clamp(xTotal / weightTotal, 0.15, 0.85),
+    y: clamp(yTotal / weightTotal, 0.15, 0.85),
+    faceCount: signals.faces.length
+  };
+}
+
+function makeCandidates(runs, category, targetDuration) {
+  const rhythm = { fight: 3.8, comedy: 4.8, sad: 7.2, romantic: 7.8 }[category] || 6;
+  const budget = Math.max(2.5, Math.min(rhythm, targetDuration / 5 || rhythm));
+  const candidates = [];
+  for (const run of runs) {
+    const length = run.end - run.start;
+    if (length < 1.35) continue;
+    // Split long continuous scenes into several usable moments. This makes it
+    // possible to use multiple distinct portions of one scene without
+    // repeatedly exporting the exact same frames.
+    const shot = Math.min(budget, Math.max(1.5, length));
+    const stride = shot + 0.25;
+    if (length <= shot * 1.12) {
+      const center = run.start + length / 2;
+      const nearest = run.samplesData.reduce((best, item) =>
+        Math.abs(item.time - center) < Math.abs(best.time - center) ? item : best, run.samplesData[0]);
+      candidates.push({
+        start: run.start, duration: length, category,
+        score: scoreRun(run, category),
+        visualStats: nearest?.beatVisualStats || nearest?.visualStats || null,
+        faceFocus: faceFocusFor(nearest),
+        sourceRun: run
+      });
+      continue;
+    }
+    for (let start = run.start; start + 1.35 <= run.end; start += stride) {
+      const duration = Math.min(shot, run.end - start);
+      if (duration < 1.35) continue;
+      const center = start + duration / 2;
+      const nearest = run.samplesData.reduce((best, item) =>
+        Math.abs(item.time - center) < Math.abs(best.time - center) ? item : best, run.samplesData[0]);
+      candidates.push({
+        start, duration, category,
+        score: scoreRun(run, category) + Math.min(0.035, Number(nearest.score || 0) * 0.035),
+        visualStats: nearest.beatVisualStats || nearest.visualStats || null,
+        faceFocus: faceFocusFor(nearest),
+        sourceRun: run
+      });
+    }
+  }
+  return candidates;
+}
+
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
-  // Callers convert the requested output duration into source-time once,
-  // accounting for playback speed. Do not multiply here again: doing so
-  // doubled the footage budget at 2x and halved it at 0.5x.
-  const boundedSourceTargetDuration = Math.max(
-    0,
-    Math.min(videoDuration, Number(sourceTargetDuration) || 0)
-  );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const safeVideoDuration = Number(videoDuration);
+  const requestedDuration = Number(sourceTargetDuration);
+  if (!Number.isFinite(safeVideoDuration) || safeVideoDuration <= 0) {
+    throw new Error("Video duration must be a positive finite number before selecting clips.");
+  }
+  if (!Number.isFinite(requestedDuration) || requestedDuration <= 0) {
+    throw new Error("Requested output duration must be a positive finite number.");
+  }
+  if (!["romantic", "sad", "fight", "comedy", "mixed"].includes(style)) {
+    throw new Error("Choose a supported Friday editing style before selecting clips.");
+  }
+  videoDuration = safeVideoDuration;
+  const target = clamp(requestedDuration, 0, videoDuration);
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : [style];
-  // Prefer the analyzer's final label, but retain a narrowly gated
-  // prediction fallback for borderline frames. This prevents a style from
-  // failing merely because its top score narrowly missed the global label
-  // threshold, while still requiring that the requested style is the
-  // strongest non-neutral visual match for that frame.
-  const matchingByCategory = Object.fromEntries(
-    categories.map((category) => [
-      category,
-      allScenes.filter((scene) => {
-        if (scene.category === category) return true;
-        const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
-        const requested = predictions.find((item) => item.category === category);
-        if (!requested || Number(requested.score) < 0.16) return false;
-        const strongestStyle = predictions
-          .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item.category))
-          .sort((a, b) => Number(b.score) - Number(a.score))[0];
-        // A style prediction is only a fallback when it clearly beats both
-        // the other style labels and the neutral/other score. A near tie is
-        // not enough evidence to turn an ordinary frame into a highlight.
-        const neutralScore = Number(
-          predictions.find((item) => item.category === "other")?.score || 0
-        );
-        return strongestStyle?.category === category &&
-          Number(requested.score) >= neutralScore + 0.035 &&
-          Number(requested.score) >= Number(scene.score || 0) + 0.025;
-      }).map((scene) => scene.category === category ? scene : {
-        ...scene,
-        category,
-        score: Number(scene.predictions.find((item) => item.category === category).score),
-        recoveredFromPrediction: true
-      })
-    ])
-  );
-  const availableCategories = categories.filter((category) => matchingByCategory[category].length);
-  if (!availableCategories.length) {
+  const scenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const candidatesByCategory = {};
+  for (const category of categories) {
+    const runs = buildEvidenceRuns(scenes, category, videoDuration);
+    candidatesByCategory[category] = makeCandidates(runs, category, target)
+      .sort((a, b) => b.score - a.score);
+  }
+  const available = categories.filter((category) => candidatesByCategory[category].length);
+  if (!available.length) {
     const best = (result.ranking || []).slice(0, 3).map((item) => item.category).join(" / ");
-    throw new Error(`No clear ${style === "mixed" ? "romantic, sad, fight or comedy" : style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another style.`);
+    throw new Error(`No clear ${style === "mixed" ? "romantic, sad, fight or comedy" : style} moments were detected. Strongest styles: ${best || "unclear"}. Analyze again or choose another video.`);
   }
 
-  const allMatching = availableCategories.flatMap((category) =>
-    matchingByCategory[category].map((scene) => ({ ...scene, selectedCategory: category }))
-  );
-  if (!allMatching.length) {
-    throw new Error("Friday could not find enough reliable scenes for the selected editing style. Try a shorter output duration or analyze another video.");
+  // Choose high-quality moments first, but spread picks across source time and
+  // across separate runs. A second portion from the same scene is allowed only
+  // when it does not overlap an already selected portion.
+  let pool;
+  if (style === "mixed") {
+    // A global score sort can fill the whole montage with only the strongest
+    // category, even when other requested styles have clear usable moments.
+    // Interleave category rankings so each available emotion gets a fair
+    // opportunity before a second clip from any one category is selected.
+    pool = [];
+    const maxCandidates = Math.max(...available.map((category) => candidatesByCategory[category].length));
+    for (let rank = 0; rank < maxCandidates; rank++) {
+      const round = available
+        .map((category) => candidatesByCategory[category][rank])
+        .filter(Boolean)
+        .sort((a, b) => b.score - a.score);
+      pool.push(...round);
+    }
+  } else {
+    pool = candidatesByCategory[style].slice();
+    pool.sort((a, b) => b.score - a.score);
   }
-
-  // Give each editing style its own shot rhythm instead of using long,
-  // identical 6–16 second cuts for every genre. Fight edits need quicker
-  // pacing; emotional/romantic edits need more time for a moment to land.
-  const shotLengthFor = (category) => {
-    const suggested = {
-      fight: 3.8,
-      comedy: 4.8,
-      sad: 7.2,
-      romantic: 7.8
-    }[category] || 6;
-    const footageBudget = boundedSourceTargetDuration / Math.max(4, allMatching.length);
-    return Math.max(2.8, Math.min(suggested, footageBudget, 10));
-  };
-
-  const candidatesByCategory = Object.fromEntries(availableCategories.map((category) => [
-    category,
-    matchingByCategory[category].map((scene) => {
-      const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
-      const available = Math.max(0, segmentEnd - segmentStart);
-      const duration = Math.min(clipLength, available);
-      return {
-        category,
-        visualStats: scene.beatVisualStats || scene.visualStats || null,
-        start: Math.max(0, Math.min(Math.max(0, videoDuration - duration), scene.time - duration / 2, segmentEnd - duration)),
-        duration,
-        // Score local category continuity, visual confidence and motion.
-        // Strong shot boundaries are penalized so a chosen clip is less likely
-        // to straddle a cut; fight clips still receive a modest motion bonus.
-        score: (() => {
-          const index = matchingByCategory[category].indexOf(scene);
-          // Only count genuinely neighboring samples as continuity evidence.
-          // The old videoDuration/24 window could span 75 seconds in a 30-minute
-          // video and incorrectly reward unrelated scenes far apart in time.
-          const sampleSpacing = videoDuration / Math.max(1, Number(result.framesAnalyzed) || allScenes.length);
-          const continuityWindow = Math.max(1, sampleSpacing * 1.6);
-          const nearby = matchingByCategory[category].filter((other) =>
-            other !== scene && Math.abs(other.time - scene.time) <= continuityWindow
-          ).length;
-          const continuity = Math.min(0.12, nearby * 0.03) +
-        Math.min(0.10, Math.max(0, Number(scene.sequenceSupport || 1) - 1) * 0.025);
-          const motionWeight = category === "fight" ? 0.18 : 0.05;
-          // Sparse-frame difference is motion evidence, not a reliable cut detector.
-          // Do not penalize fast action as if it were an unsafe scene boundary.
-          const promptSupport = Math.max(0, Math.min(6,
-            Number(scene.promptSupport?.[category]) || 0));
-          const bestPromptScore = Math.max(0, Math.min(1,
-            Number(scene.bestPromptByCategory?.[category]) || 0));
-          // Reward a category supported by more than one visual description.
-          // A single high-scoring wording is weaker evidence than several
-          // independent prompts agreeing on the same frame.
-          const promptAgreement = Math.min(0.075, promptSupport * 0.0125) +
-            Math.min(0.035, bestPromptScore * 0.035);
-          // A large frame-to-frame change is a weak warning that a
-          // candidate may straddle a cut. Penalize it lightly, but do not
-          // punish fast fight footage where motion itself is expected.
-          const boundaryPenalty = scene.sceneChange
-            ? (category === "fight" ? 0.025 : 0.055)
-            : 0;
-          return Math.max(0, Math.min(1, scene.score || 0)) +
-            continuity +
-            promptAgreement +
-            Math.min(0.06, Math.max(0, scene.frameDifference || 0) * motionWeight) -
-            boundaryPenalty;
-        })()
-      };
-    }).filter((candidate) => candidate.duration >= 2.5).sort((a, b) => b.score - a.score)
-  ]));
-
-  let outputNotice = "";
-  const chosen = [];
+  const selected = [];
+  const counts = Object.fromEntries(categories.map((category) => [category, 0]));
   let total = 0;
-  const selectedCounts = Object.fromEntries(categories.map((category) => [category, 0]));
-  const cursor = Object.fromEntries(categories.map((category) => [category, 0]));
-  // Mixed mode cycles through romantic, sad, fight and comedy candidates so one
-  // high-scoring category cannot consume the entire requested duration.
-  let madeProgress = true;
-  while (total < boundedSourceTargetDuration && madeProgress) {
-    madeProgress = false;
-    for (const category of categories) {
-      const candidates = candidatesByCategory[category] || [];
-      let candidate = null;
-      while (cursor[category] < candidates.length) {
-        const next = candidates[cursor[category]++];
-        const length = Math.min(next.duration, boundedSourceTargetDuration - total, videoDuration - next.start);
-        const end = next.start + length;
-        const overlaps = chosen.some((clip) =>
-          next.start < clip.start + clip.duration + 0.25 &&
-          end > clip.start - 0.25
-        );
-        if (!overlaps && length >= 1.5) {
-          candidate = { start: next.start, duration: length, category, visualStats: next.visualStats || null, score: next.score };
-          break;
-        }
-      }
-      if (!candidate) continue;
-      chosen.push(candidate);
-      selectedCounts[category]++;
-      total += candidate.duration;
-      madeProgress = true;
-      if (total >= boundedSourceTargetDuration) break;
+  const maxPasses = 3;
+  for (let pass = 0; pass < maxPasses && total < target - 0.05; pass++) {
+    for (const candidate of pool) {
+      if (total >= target - 0.05) break;
+      if (pass > 0 && selected.some((clip) => clip.sourceRun === candidate.sourceRun &&
+          Math.abs((clip.start + clip.duration / 2) - (candidate.start + candidate.duration / 2)) < 1.0)) continue;
+      const remaining = target - total;
+      const duration = Math.min(candidate.duration, remaining, videoDuration - candidate.start);
+      if (duration < 1.25) continue;
+      const end = candidate.start + duration;
+      const overlap = selected.some((clip) =>
+        candidate.start < clip.start + clip.duration + 0.18 &&
+        end > clip.start - 0.18
+      );
+      if (overlap) continue;
+      selected.push({
+        start: candidate.start, duration, category: candidate.category,
+        visualStats: candidate.visualStats, faceFocus: candidate.faceFocus, score: candidate.score
+      });
+      counts[candidate.category]++;
+      total += duration;
     }
   }
 
-  if (!chosen.length || total < 5) {
-    const label = style === "mixed" ? "mixed romantic/sad/fight/comedy" : style;
-    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${label} footage. Try another video or a shorter duration.`);
+  if (!selected.length || total < 4) {
+    throw new Error(`Friday found only about ${Math.floor(total)} seconds of usable ${style} footage. Try another video or a shorter output duration.`);
   }
-  const missing = categories.filter((category) => !selectedCounts[category]);
-  if (style === "mixed") {
-    const found = categories.filter((category) => selectedCounts[category]).join(", ");
-    outputNotice = missing.length
-      ? `Mixed edit used: ${found}. No reliable ${missing.join(", ")} moments were detected, so Friday did not invent or add unrelated clips.`
-      : `Mixed edit: ${selectedCounts.romantic} romantic + ${selectedCounts.sad} sad + ${selectedCounts.fight} fight + ${selectedCounts.comedy} comedy clips.`;
-  } else {
-    outputNotice = total < boundedSourceTargetDuration * 0.85
-      ? `Only about ${Math.floor(total)} seconds of distinct ${style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(boundedSourceTargetDuration)} seconds.`
-      : "";
-  }
-  return { clips: chosen.sort((a, b) => a.start - b.start), outputNotice };
-}
 
+  // Keep story chronology rather than arranging clips only by classifier score.
+  // Category transitions remain in source order so an emotional change or
+  // action escalation is not accidentally reversed during the montage.
+  selected.sort((a, b) => a.start - b.start);
+  const missing = categories.filter((category) => !counts[category]);
+  const shortfall = Math.max(0, target - total);
+  let outputNotice = "";
+  if (shortfall > 0.75) {
+    outputNotice = `Friday found ${Math.floor(total)} seconds of distinct ${style} footage, not enough to safely fill the requested ${Math.floor(target)} seconds. It used multiple non-overlapping moments where available; it did not duplicate footage or insert unrelated scenes.`;
+  } else if (style === "mixed" && missing.length) {
+    outputNotice = `Mixed edit used ${available.join(", ")}. No reliable ${missing.join(", ")} moments were detected.`;
+  }
+  return { clips: selected, outputNotice, selectedDuration: total, requestedDuration: target };
+}

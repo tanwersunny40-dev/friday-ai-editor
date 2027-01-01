@@ -50,18 +50,21 @@ function visualEvidence(scenes, start, end) {
   // confident but alternating styles could incorrectly support one another.
   let currentRun = 0;
   let longestRun = 0;
+  const supportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
   for (const values of perFrame) {
     const ordered = Object.entries(values).sort((a, b) => b[1] - a[1]);
-    const frameSupportsWinner = ordered[0]?.[0] === bestStyle &&
-      ordered[0][1] >= 0.14 && ordered[0][1] - (ordered[1]?.[1] || 0) >= 0.025;
-    if (frameSupportsWinner) {
-      supportByStyle[bestStyle]++;
+    const winner = ordered[0]?.[0];
+    const clearLead = ordered[0]?.[1] >= 0.14 &&
+      ordered[0][1] - (ordered[1]?.[1] || 0) >= 0.025;
+    if (clearLead && STYLES.includes(winner)) supportCounts[winner]++;
+    if (winner === bestStyle && clearLead) {
       currentRun++;
       longestRun = Math.max(longestRun, currentRun);
     } else {
       currentRun = 0;
     }
   }
+  for (const style of STYLES) supportByStyle[style] = supportCounts[style] / frames.length;
   const support = supportByStyle[bestStyle] / frames.length;
   const minimumSupportFrames = frames.length === 1 ? 1 : 2;
   const strongestStyle = bestScore >= 0.12 && lead >= 0.025 &&

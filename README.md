@@ -55,3 +55,12 @@ Android native export passes validated timed subtitle overlays into Media3 and a
 
 ### Audio and cut timing
 Friday currently selects cuts from the visual scene analysis. Automatic soundtrack-beat snapping is not enabled. Background music is optional; when no music is selected, the editor is designed to retain the source video's audio. Android native export and browser export use different media pipelines, so feature behavior and codec compatibility can differ.
+
+
+### AI Analyzer accuracy and limits
+
+- Android visual sampling is capped by the browser-reported memory tier; the common 4 GB tier now targets up to 240 serially analyzed frames (about 7.5-second spacing for a 30-minute source). Low-memory devices use fewer frames. This is denser, not frame-by-frame action recognition, and it can still miss very brief events.
+- When the browser exposes the experimental FaceDetector API, the analyzer records face bounding boxes. This is face localization only; it does not identify a person or classify facial emotion, tears, eye gaze, or lip movement. Unsupported browsers continue without face boxes.
+- Audio/dialogue emotion analysis and story-level reasoning are not yet implemented in the visual analyzer.
+- CLIP values are reported as normalized shares of prompt similarity plus a relative category margin. They are not calibrated probabilities or validated confidence percentages; they should not be interpreted as such.
+- Dense serial analysis can take longer and may still be constrained by Android WebView CPU, decoder and memory limits. Validate on target devices and real long-form footage.

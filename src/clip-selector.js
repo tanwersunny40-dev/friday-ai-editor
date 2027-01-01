@@ -1,4 +1,11 @@
 export function chooseStyleClips(result, sourceTargetDuration, videoDuration, style) {
+  if (!Number.isFinite(Number(videoDuration)) || Number(videoDuration) <= 0) {
+    throw new Error("Video duration is invalid; Friday cannot select clips safely.");
+  }
+  const allowedStyles = ["romantic", "sad", "fight", "comedy", "mixed"];
+  if (!allowedStyles.includes(style)) {
+    throw new Error("Unknown editing style: " + String(style) + ". Choose romantic, sad, fight, comedy or mixed.");
+  }
   // Callers convert the requested output duration into source-time once,
   // accounting for playback speed. Do not multiply here again: doing so
   // doubled the footage budget at 2x and halved it at 0.5x.
@@ -6,7 +13,13 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     0,
     Math.min(videoDuration, Number(sourceTargetDuration) || 0)
   );
-  const allScenes = [...(result.scenes || [])].sort((a, b) => a.time - b.time);
+  const allScenes = [...(result.scenes || [])]
+    .filter((scene) =>
+      scene && Number.isFinite(Number(scene.time)) &&
+      Number(scene.time) >= 0 && Number(scene.time) <= videoDuration &&
+      ["romantic", "sad", "fight", "comedy", "other"].includes(scene.category)
+    )
+    .sort((a, b) => Number(a.time) - Number(b.time));
   const categories = style === "mixed"
     ? ["romantic", "sad", "fight", "comedy"]
     : [style];
@@ -74,8 +87,12 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
     category,
     matchingByCategory[category].map((scene) => {
       const clipLength = shotLengthFor(category);
-      const segmentStart = Number.isFinite(scene.segmentStart) ? scene.segmentStart : Math.max(0, scene.time - clipLength / 2);
-      const segmentEnd = Number.isFinite(scene.segmentEnd) ? scene.segmentEnd : Math.min(videoDuration, scene.time + clipLength / 2);
+      const rawStart = Number.isFinite(Number(scene.segmentStart))
+        ? Number(scene.segmentStart) : Number(scene.time) - clipLength / 2;
+      const rawEnd = Number.isFinite(Number(scene.segmentEnd))
+        ? Number(scene.segmentEnd) : Number(scene.time) + clipLength / 2;
+      const segmentStart = Math.max(0, Math.min(videoDuration, rawStart));
+      const segmentEnd = Math.max(segmentStart, Math.min(videoDuration, rawEnd));
       const available = Math.max(0, segmentEnd - segmentStart);
       const duration = Math.min(clipLength, available);
       return {
@@ -87,7 +104,6 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
         // Strong shot boundaries are penalized so a chosen clip is less likely
         // to straddle a cut; fight clips still receive a modest motion bonus.
         score: (() => {
-          const index = matchingByCategory[category].indexOf(scene);
           // Only count genuinely neighboring samples as continuity evidence.
           // The old videoDuration/24 window could span 75 seconds in a 30-minute
           // video and incorrectly reward unrelated scenes far apart in time.
@@ -176,6 +192,17 @@ export function chooseStyleClips(result, sourceTargetDuration, videoDuration, st
       ? `Only about ${Math.floor(total)} seconds of distinct ${style} footage were found. Friday will export a shorter video rather than add unrelated scenes. Requested: ${Math.floor(boundedSourceTargetDuration)} seconds.`
       : "";
   }
-  return { clips: chosen.sort((a, b) => a.start - b.start), outputNotice };
+  const sortedClips = chosen.sort((a, b) => a.start - b.start);
+  const selectedSourceDuration = sortedClips.reduce((sum, clip) => sum + clip.duration, 0);
+  const coverage = boundedSourceTargetDuration > 0
+    ? Math.min(1, selectedSourceDuration / boundedSourceTargetDuration) : 0;
+  return {
+    clips: sortedClips,
+    outputNotice,
+    requestedSourceDuration: boundedSourceTargetDuration,
+    selectedSourceDuration,
+    coverage,
+    selectedCounts
+  };
 }
 

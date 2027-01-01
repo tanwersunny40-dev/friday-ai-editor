@@ -307,7 +307,9 @@ function measureVisualStats(pixels, width, height) {
   const mean = count ? brightness / count : 0.5;
   return { brightness: Number(mean.toFixed(4)), saturation: Number((count ? saturation / count : 0.3).toFixed(4)), contrast: Number(Math.sqrt(Math.max(0, (count ? brightnessSquared / count : 0.25) - mean * mean)).toFixed(4)), warmth: Number((count ? warmth / count : 0).toFixed(4)) };
 }
-async function captureNativeFrame(base64) {
+async function captureNativeFrame(framePayload) {
+  const base64 = typeof framePayload === "string" ? framePayload : framePayload?.base64;
+  if (!base64) throw new Error("Android did not return a decoded frame image.");
   const image = new Image();
   image.src = "data:image/jpeg;base64," + base64;
   await image.decode();
@@ -325,7 +327,11 @@ async function captureNativeFrame(base64) {
     const offset = pixel * 4;
     sample.push(Math.round(0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2]));
   }
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals: await detectFaceSignals(canvas) };
+  const nativeFaces = framePayload && typeof framePayload === "object" ? framePayload.faceSignals : null;
+  const faceSignals = nativeFaces?.available && Array.isArray(nativeFaces.faces)
+    ? { ...nativeFaces, width: canvas.width, height: canvas.height }
+    : await detectFaceSignals(canvas);
+  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals };
 }
 
 export async function analyzeScenes(file, options = {}) {

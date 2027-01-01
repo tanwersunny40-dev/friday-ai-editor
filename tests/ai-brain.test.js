@@ -126,3 +126,18 @@ test("visual support ratio is not divided by frame count twice", () => {
   assert.equal(report.clipReports[0].visualSupportFrames, 4);
   assert.equal(report.clipReports[0].supportByStyle.fight, 1);
 });
+
+test("visual evidence separated by skipped sample intervals is not treated as continuous", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] },
+    { time: 3, predictions: [{ category: "sad", score: 0.42 }, { category: "fight", score: 0.08 }] },
+    { time: 5, predictions: [{ category: "sad", score: 0.42 }, { category: "fight", score: 0.08 }] },
+    { time: 11, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 12 }]
+  });
+  assert.equal(report.clipReports[0].visualSupportFrames, 2);
+  assert.equal(report.clipReports[0].longestConsistentRun, 1);
+  assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+});

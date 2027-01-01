@@ -47,12 +47,11 @@ function buildEvidenceRuns(scenes, category, videoDuration) {
     if (score < 0.105) { finish(); return; }
     const [start, end] = sceneBounds(scene, index, ordered, videoDuration);
     if (end - start < 0.15) { finish(); return; }
-    const previous = ordered[index - 1];
-    const previousEnd = previous
-      ? sceneBounds(previous, index - 1, ordered, videoDuration)[1]
-      : start;
-    const gap = Math.max(0, start - previousEnd);
-    if (active && gap <= Math.max(2.5, (videoDuration / Math.max(1, ordered.length)) * 0.8)) {
+    // Compare against the end of the active evidence run, not the
+    // immediately preceding sampled frame. The latter may be a neutral frame
+    // and would make two separate emotional moments appear continuous.
+    const gap = active ? Math.max(0, start - active.end) : 0;
+    if (active && gap <= 0.35) {
       active.end = end;
       active.scoreTotal += score;
       active.samples++;

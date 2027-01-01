@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chooseStyleClips } from "../src/clip-selector.js";
+import { chooseStyleClips, getExpressionSupport } from "../src/clip-selector.js";
 
 function scene(time, category, score = 0.8, extra = {}) {
   return {
@@ -158,4 +158,10 @@ test("single-style selection spreads clips across independent matching moments",
   const later = selected.clips.filter((clip) => clip.start >= 30).length;
   assert.ok(early > 0 && later > 0, "selection should not be monopolized by the highest-scoring run");
   assert.ok(selected.clips.every((clip) => clip.category === "romantic"));
+});
+test("smile cues provide only a small comedy ranking boost", () => {
+  assert.equal(getExpressionSupport({ expressionSignals: { available: true, meanSmileProbability: 0.95, smilingFaceCount: 2 } }, "sad"), 0);
+  assert.equal(getExpressionSupport({ expressionSignals: { available: false, meanSmileProbability: 0.95, smilingFaceCount: 2 } }, "comedy"), 0);
+  assert.ok(getExpressionSupport({ expressionSignals: { available: true, meanSmileProbability: 0.95, smilingFaceCount: 2 } }, "comedy") <= 0.025);
+  assert.equal(getExpressionSupport({ expressionSignals: { available: true, meanSmileProbability: 0.2, smilingFaceCount: 0 } }, "comedy"), 0);
 });

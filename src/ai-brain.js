@@ -69,7 +69,6 @@ function chooseWinner(scores, minimum = 0.12, margin = 0.035) {
 export function buildEmotionBrainReport({ scenes = [], clips = [], dialogueChunks = [], selectedStyle = "mixed", dialogueTimeline = "montage" } = {}) {
   const hasTimedDialogue = Array.isArray(dialogueChunks) &&
     dialogueChunks.some((chunk) => Number.isFinite(Number(chunk?.start)) && Number.isFinite(Number(chunk?.end)));
-  const dialogueWeight = hasTimedDialogue ? 0.38 : 0;
   const clipReports = [];
   let timelineStart = 0;
   for (let index = 0; index < clips.length; index++) {
@@ -111,7 +110,7 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], dialogueChunk
     : `Friday AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most supported style" : "no single style has clear evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
   return {
     model: hasTimedDialogue ? "visual + timed Whisper dialogue evidence" : "visual-only evidence",
-    dialogueUsed: hasTimedDialogue,
+    dialogueUsed: clipReports.some((clip) => clip.dialogueWeight > 0),
     clipReports,
     counts,
     mismatches,

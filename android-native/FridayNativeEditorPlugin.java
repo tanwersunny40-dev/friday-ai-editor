@@ -84,6 +84,8 @@ import java.util.concurrent.atomic.AtomicReference;
 @CapacitorPlugin(name = "FridayNativeEditor")
 public class FridayNativeEditorPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // Reuse ML Kit across sampled frames instead of rebuilding its detector.
+    private FaceDetector analysisFaceDetector;
     private MediaMetadataRetriever analysisRetriever;
     private String analysisUri;
     private volatile Transformer activeTransformer;
@@ -239,6 +241,7 @@ public class FridayNativeEditorPlugin extends Plugin {
         }
         worker.execute(() -> {
             Bitmap frame = null;
+            Bitmap scaled = null;
             try {
                 if (analysisRetriever == null || !uriText.equals(analysisUri)) {
                     if (analysisRetriever != null) {
@@ -267,10 +270,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());
                 int targetHeight = Math.max(1, Math.round(frame.getHeight() * (targetWidth / (float) frame.getWidth())));
-                Bitmap scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
+                scaled = Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true);
                 java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
                 scaled.compress(Bitmap.CompressFormat.JPEG, 82, bytes);
-                if (scaled != frame) scaled.recycle();
                 JSObject out = new JSObject();
                 out.put("base64", android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP));
                 // Android WebView does not consistently expose the experimental
@@ -282,7 +284,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                     .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
                     .setMinFaceSize(0.08f)
                     .build();
-                FaceDetector faceDetector = FaceDetection.getClient(faceOptions);
+                if (analysisFaceDetector == null) analysisFaceDetector = FaceDetection.getClient(faceOptions);
+                FaceDetector faceDetector = analysisFaceDetector;
                 CountDownLatch faceLatch = new CountDownLatch(1);
                 AtomicReference<List<Face>> detectedFaces = new AtomicReference<>(Collections.emptyList());
                 try {
@@ -332,6 +335,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             } catch (Exception error) {
                 call.reject("Native frame extraction failed: " + error.getMessage(), error);
             } finally {
+                if (scaled != null && scaled != frame && !scaled.isRecycled()) scaled.recycle();
                 if (frame != null && !frame.isRecycled()) frame.recycle();
             }
         });

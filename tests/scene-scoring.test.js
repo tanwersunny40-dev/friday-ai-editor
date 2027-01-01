@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeCategoryScores, getAnalysisFrameBudget } from "../src/scene-scoring.js";
+import { normalizeCategoryScores, getAnalysisFrameBudget, classifyCategoryScores } from "../src/scene-scoring.js";
 
 test("normalizes categories with different prompt counts", () => {
   const scores = new Map([["romantic", 0.18], ["other", 0.36]]);
@@ -42,20 +42,28 @@ test("invalid video durations are rejected before model work starts", () => {
   assert.throws(() => getAnalysisFrameBudget(Number.NaN, 4, true), /positive finite number/);
 });
 
-test("ambiguous category scores stay neutral instead of forcing a style", async () => {
-  const { classifyCategoryScores } = await import("../src/scene-scoring.js");
+test("ambiguous category scores stay neutral instead of forcing a style", () => {
   assert.equal(classifyCategoryScores(new Map([["sad", 0.2], ["other", 0.19]])).category, "other");
 });
 
-test("clear category lead selects the matching style with bounded confidence", async () => {
-  const { classifyCategoryScores } = await import("../src/scene-scoring.js");
+test("clear category lead selects the matching style with bounded confidence", () => {
   const result = classifyCategoryScores(new Map([["fight", 0.42], ["sad", 0.1], ["other", 0.2]]));
   assert.equal(result.category, "fight");
   assert.equal(result.score, 0.42);
   assert.ok(result.margin > 0.015 && result.score <= 1);
 });
 
-test("non-finite category scores cannot win classification", async () => {
-  const { classifyCategoryScores } = await import("../src/scene-scoring.js");
+test("non-finite category scores cannot win classification", () => {
   assert.equal(classifyCategoryScores(new Map([["comedy", Number.NaN], ["other", 0.4]])).category, "other");
+});
+
+test("style decision rejects a high style score that does not beat neutral by the required margin", () => {
+  const result = classifyCategoryScores(new Map([["romantic", 0.3], ["other", 0.29]]));
+  assert.equal(result.category, "other");
+  assert.ok(result.margin < 0.015);
+});
+
+test("style decision supports explicit stricter thresholds", () => {
+  const result = classifyCategoryScores(new Map([["comedy", 0.4], ["other", 0.2]]), { minimumScore: 0.45 });
+  assert.equal(result.category, "other");
 });

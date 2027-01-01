@@ -60,26 +60,52 @@ function visualEvidence(scenes, start, end) {
   // Crucial: support must agree with the clip's winning style. Previously,
   // confident but alternating styles could incorrectly support one another.
   let currentRun = 0;
+  let currentRunStyle = null;
   let longestRun = 0;
+  let longestRunStyle = null;
+  const rawSupportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
   const supportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  const commitRun = () => {
+    // Isolated alternating labels are not temporal support. Count only
+    // runs with at least two adjacent, confident frames.
+    if (currentRunStyle && currentRun >= 2) {
+      supportCounts[currentRunStyle] += currentRun;
+    }
+    if (currentRun > longestRun) {
+      longestRun = currentRun;
+      longestRunStyle = currentRunStyle;
+    }
+  };
   for (let index = 0; index < perFrame.length; index++) {
     const values = perFrame[index];
     const gap = index ? Number(frames[index].time) - Number(frames[index - 1].time) : 0;
     const temporallyAdjacent = index === 0 ||
       (expectedSpacing > 0 && gap <= expectedSpacing * 1.6);
-    if (!temporallyAdjacent) currentRun = 0;
+    if (!temporallyAdjacent) {
+      commitRun();
+      currentRun = 0;
+      currentRunStyle = null;
+    }
     const ordered = Object.entries(values).sort((a, b) => b[1] - a[1]);
     const winner = ordered[0]?.[0];
     const clearLead = ordered[0]?.[1] >= 0.14 &&
       ordered[0][1] - (ordered[1]?.[1] || 0) >= 0.025;
-    if (clearLead && STYLES.includes(winner)) supportCounts[winner]++;
-    if (winner === bestStyle && clearLead) {
-      currentRun++;
-      longestRun = Math.max(longestRun, currentRun);
+    if (clearLead && STYLES.includes(winner)) rawSupportCounts[winner]++;
+    if (clearLead && STYLES.includes(winner)) {
+      if (currentRunStyle === winner) currentRun++;
+      else {
+        commitRun();
+        currentRunStyle = winner;
+        currentRun = 1;
+      }
     } else {
+      commitRun();
       currentRun = 0;
+      currentRunStyle = null;
     }
   }
+  commitRun();
+  if (longestRunStyle !== bestStyle) longestRun = 0;
   for (const style of STYLES) supportByStyle[style] = supportCounts[style] / frames.length;
   const support = supportByStyle[bestStyle];
   const supportFrameCount = supportCounts[bestStyle];

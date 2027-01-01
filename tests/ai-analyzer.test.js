@@ -104,3 +104,13 @@ test("temporal continuity rejects distant samples after a decode failure", async
   assert.equal(areAdjacentSamples({ time: 20 }, { time: 10 }, 10), false);
   assert.equal(areAdjacentSamples({ time: 10 }, { time: 11 }, 0), false);
 });
+
+
+test("Android export retries without GL video effects before lowering output resolution", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../android-native/FridayNativeEditorPlugin.java", import.meta.url), "utf8");
+  const bypass = source.indexOf("if (fallbackAttempt[0] <= 2 && !noVideoEffectsItemsForFallback.isEmpty())");
+  const lowResolution = source.indexOf("if (fallbackAttempt[0] <= 3 && !lowResolutionItemsForFallback.isEmpty())");
+  assert.ok(bypass >= 0 && lowResolution > bypass, "no-effects retry must run before the lower-resolution GL retry");
+  assert.match(source, /int savedHeight = fallbackAttempt\[0\] == 4 \? compatibilityShortEdge : outputHeight;/);
+});

@@ -37,10 +37,10 @@ export function getAnalysisFrameBudget(videoDuration, reportedMemory, isAndroid)
  * Ambiguous frames stay neutral instead of being forced into a genre.
  */
 export function classifyCategoryScores(scores, options = {}) {
-  const minimumScore = Number.isFinite(Number(options.minimumScore))
-    ? Number(options.minimumScore) : 0.14;
-  const minimumLead = Number.isFinite(Number(options.minimumLead))
-    ? Number(options.minimumLead) : 0.015;
+  const minimumScore = typeof options.minimumScore === "number" && Number.isFinite(options.minimumScore)
+    ? Math.max(0, Math.min(1, options.minimumScore)) : 0.14;
+  const minimumLead = typeof options.minimumLead === "number" && Number.isFinite(options.minimumLead)
+    ? Math.max(0, Math.min(1, options.minimumLead)) : 0.015;
   const entries = [...scores.entries()].map(([category, value]) => [
     category,
     Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0

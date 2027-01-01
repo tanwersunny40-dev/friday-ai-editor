@@ -43,3 +43,38 @@ test("mixed mode only uses detected styles and reports missing categories", () =
 test("invalid or empty scenes fail clearly", () => {
   assert.throws(() => chooseStyleClips({ scenes: [], ranking: [] }, 10, 30, "fight"), /No clear fight moments/);
 });
+
+
+test("long continuous matching scene can supply multiple distinct portions", () => {
+  const scenes = [];
+  for (let time = 4; time <= 84; time += 8) scenes.push(scene(time, "romantic"));
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: scenes.length }, 45, 90, "romantic");
+  const total = selected.clips.reduce((sum, clip) => sum + clip.duration, 0);
+  assert.ok(total >= 44, `expected near-complete coverage, got ${total}`);
+  assert.ok(selected.clips.length >= 5, "should use multiple moments from the long scene");
+  for (let i = 1; i < selected.clips.length; i++) {
+    assert.ok(selected.clips[i].start >= selected.clips[i - 1].start + selected.clips[i - 1].duration);
+  }
+});
+
+test("borderline matching predictions are retained without mixing unrelated categories", () => {
+  const scenes = Array.from({ length: 12 }, (_, index) => ({
+    ...scene(index * 5 + 3, "other", 0.18),
+    predictions: [
+      { category: "romantic", score: 0.22 },
+      { category: "other", score: 0.20 },
+      { category: "fight", score: 0.10 }
+    ]
+  }));
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: scenes.length }, 25, 65, "romantic");
+  assert.ok(selected.clips.length > 0);
+  assert.ok(selected.clips.every((clip) => clip.category === "romantic"));
+});
+
+test("insufficient evidence reports a duration shortfall rather than duplicating footage", () => {
+  const scenes = [scene(5, "fight"), scene(15, "fight")];
+  const selected = chooseStyleClips({ scenes, framesAnalyzed: 2 }, 40, 30, "fight");
+  assert.ok(selected.clips.length > 0);
+  assert.ok(selected.selectedDuration < 40);
+  assert.match(selected.outputNotice, /not enough to safely fill/);
+});

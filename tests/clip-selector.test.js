@@ -118,3 +118,28 @@ test("mixed mode fairly includes every available style before repeating a catego
   const included = new Set(selected.clips.map((clip) => clip.category));
   assert.deepEqual([...included].sort(), ["comedy", "fight", "romantic", "sad"]);
 });
+
+
+test("selected clips carry a normalized face focus when face boxes are available", () => {
+  const focused = scene(5, "romantic", 0.9, {
+    faceSignals: {
+      available: true, width: 320, height: 180,
+      faces: [{ x: 220, y: 40, width: 50, height: 70 }]
+    }
+  });
+  const selected = chooseStyleClips({
+    scenes: [focused, scene(15, "romantic", 0.9)], ranking: []
+  }, 8, 20, "romantic");
+  const faceClip = selected.clips.find((clip) => clip.faceFocus);
+  assert.ok(faceClip);
+  assert.ok(faceClip.faceFocus.x > 0.7);
+  assert.ok(faceClip.faceFocus.x <= 0.85);
+  assert.equal(faceClip.faceFocus.faceCount, 1);
+});
+
+test("clips without supported face detection keep a neutral crop focus", () => {
+  const selected = chooseStyleClips({
+    scenes: [scene(5, "romantic"), scene(15, "romantic")], ranking: []
+  }, 8, 20, "romantic");
+  assert.ok(selected.clips.every((clip) => clip.faceFocus === null));
+});

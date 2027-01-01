@@ -130,11 +130,11 @@ app.innerHTML = `
       <p id="filterInfo">Choose a filter and adjust its strength. Preview updates immediately.</p>
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
-        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades</label>
+        <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades (Browser Export)</label>
         <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries (Browser Export)</label>
-        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio</label>
+        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio (Browser Export)</label>
       </div>
-      <p class="hint">Professional finishing is applied during browser export. Android native export keeps its native color and audio pipeline.</p>
+      <p class="hint">Browser export includes cinematic fades, clip-boundary audio fades and audio leveling. Android native export currently applies native color filters, speed changes, subtitles and optional music; those browser-only finishing effects are not applied on Android.</p>
     </section>
 
     <section class="panel">
@@ -1212,6 +1212,10 @@ async function exportVideo() {
         filterIntensity: state.filterIntensity,
         speed: Number(state.speed),
         subtitles: outputTimelineChunks,
+        cinematicFades: state.cinematicFades,
+        crossfadeTransitions: state.crossfadeTransitions,
+        audioPolish: state.audioPolish,
+        smoothSlowMotion: state.smoothSlowMotion,
         musicUri: state.nativeMusicUri || undefined
       }); } finally {
         state.nativeExportStarted = false;

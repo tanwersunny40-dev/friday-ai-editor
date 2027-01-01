@@ -12,8 +12,8 @@ test("emotion category aggregation is not biased by prompt count", () => {
     { category: "other", score: 0.35 },
     { category: "other", score: 0.35 }
   ]);
-  assert.equal(scores.get("sad"), 0.35);
-  assert.equal(scores.get("other"), 0.35);
+  assert.ok(Math.abs(scores.get("sad") - 0.35) < 1e-12);
+  assert.ok(Math.abs(scores.get("other") - 0.35) < 1e-12);
   assert.equal(selectVisualCategory(scores).matchedCategory, "other");
 });
 

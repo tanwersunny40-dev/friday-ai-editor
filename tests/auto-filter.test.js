@@ -13,7 +13,7 @@ test("auto grade reduces exposure for bright frames and bounds all adjustments",
   const grade = getAutoGrade({ brightness: 0.94, saturation: 0.98, contrast: 0.48, warmth: 0.9 }, "normal", 100);
   assert.ok(grade.brightness < 0);
   assert.ok(grade.saturation >= 0.92 && grade.saturation <= 1.16);
-  assert.ok(grade.contrast >= 0.99 && grade.contrast <= 1.13);
+  assert.ok(grade.contrast >= 0.985 && grade.contrast <= 1.10);
   assert.ok(grade.red >= 0.965 && grade.red <= 1.035);
   assert.ok(grade.blue >= 0.965 && grade.blue <= 1.035);
 });

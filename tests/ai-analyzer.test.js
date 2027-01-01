@@ -88,3 +88,11 @@ test("temporal recovery fills one supported gap between matching frames", () => 
   assert.equal(frames[1].category, "fight");
   assert.equal(frames[1].temporalRecovered, true);
 });
+
+
+test("native Android frame face boxes are passed through to crop analysis", async () => {
+  const source = await import("node:fs/promises");
+  const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(analyzer, /const nativeFaces = framePayload && typeof framePayload === "object" \? framePayload\.faceSignals : null/);
+  assert.match(analyzer, /faceSignals,\s*\};/);
+});

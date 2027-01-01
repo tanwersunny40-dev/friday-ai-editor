@@ -1140,9 +1140,9 @@ async function exportVideo() {
         setStatus("Running on-device AI scene analysis...");
         state.analysisResult = await analyzeScenes(null, {
           duration: metadata.duration,
-          nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
+          nativeFrameProvider: async (time) => NativeEditor.extractFrame({
             uri: state.nativeVideoUri, time
-          })).base64,
+          }),
           shouldCancel: () => state.cancelRequested,
           onProgress: (event) => {
             if (state.cancelRequested) throw new Error("Export cancelled by user.");

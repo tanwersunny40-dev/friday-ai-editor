@@ -1,3 +1,5 @@
+import { scoreDialogueEmotion } from "./dialogue-emotion.js";
+
 // Visual-only decision layer for Friday. It aggregates CLIP frame evidence
 // inside each selected source clip; dialogue/transcripts are intentionally ignored.
 const STYLES = ["romantic", "sad", "fight", "comedy"];
@@ -101,7 +103,7 @@ function visualEvidence(scenes, start, end) {
   };
 }
 
-export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle = "mixed" } = {}) {
+export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle = "mixed", dialogueChunks = [] } = {}) {
   const clipReports = clips.map((clip, index) => {
     const start = clamp(clip?.start, 0, Number.MAX_SAFE_INTEGER);
     const duration = clamp(clip?.duration, 0, Number.MAX_SAFE_INTEGER);
@@ -124,6 +126,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       mismatch
     };
   });
+  const dialogueEvidence = scoreDialogueEmotion(dialogueChunks);
+  const dialogueUsed = Array.isArray(dialogueChunks) && dialogueChunks.length > 0;
   const counts = Object.fromEntries(STYLES.map((style) => [
     style, clipReports.filter((clip) => clip.inferredStyle === style).length
   ]));
@@ -135,7 +139,9 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
     : `Friday Visual AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most visually supported style" : "no single style has clear visual evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
   return {
     model: "visual-only CLIP frame evidence with style-consistent temporal support",
-    dialogueUsed: false,
+    dialogueUsed,
+    dialogueEvidence,
+    dialogueNote: dialogueUsed ? dialogueEvidence.note : "No dialogue transcript supplied; visual classification is unchanged.",
     clipReports,
     counts,
     mismatches,

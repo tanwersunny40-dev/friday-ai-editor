@@ -114,3 +114,10 @@ test("Android export retries without GL video effects before lowering output res
   assert.ok(bypass >= 0 && lowResolution > bypass, "no-effects retry must run before the lower-resolution GL retry");
   assert.match(source, /int savedHeight = fallbackAttempt\[0\] == 4 \? compatibilityShortEdge : outputHeight;/);
 });
+
+test("a skipped decode sample resets frame-difference continuity", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  const failureBlock = source.slice(source.indexOf("const failures = results.frameFailures"), source.indexOf("continue;", source.indexOf("const failures = results.frameFailures")));
+  assert.match(failureBlock, /previousSample = null/);
+});

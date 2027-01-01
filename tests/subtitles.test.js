@@ -77,3 +77,9 @@ test("successful translation is cleaned and marked verified", async () => {
   assert.equal(result.verified, true);
   assert.equal(result.error, "");
 });
+
+
+test("transcript cleanup preserves natural repeated single-word dialogue", () => {
+  assert.equal(cleanTranscriptText("No no, please stop."), "No no, please stop.");
+  assert.equal(cleanTranscriptText("very very good"), "very very good");
+});

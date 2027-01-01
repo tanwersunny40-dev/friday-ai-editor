@@ -787,6 +787,7 @@ public class FridayNativeEditorPlugin extends Plugin {
             }
             List<EditedMediaItem> items = new ArrayList<>();
             List<EditedMediaItem> lowResolutionItemsForFallback = new ArrayList<>();
+            List<EditedMediaItem> noVideoEffectsItemsForFallback = new ArrayList<>();
             final int compatibilityShortEdge = outputHeight >= 720 ? 480 : 360;
             final int compatibilityWidth = "9:16".equals(aspect)
                 ? compatibilityShortEdge : (compatibilityShortEdge == 480 ? 854 : 640);
@@ -1021,6 +1022,21 @@ public class FridayNativeEditorPlugin extends Plugin {
                         createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
                             nativeEdgeFades, nativeAudioPolish), compatibilityEffects))
                     .build());
+
+                // Last-resort Android compatibility path: do not attach any
+                // Media3 video effects (including Presentation, Crop or subtitle
+                // overlays). Some device decoders report invalid frame dimensions
+                // while Media3's GL frame processor initializes. Export the
+                // selected source segments at their native dimensions instead.
+                noVideoEffectsItemsForFallback.add(new EditedMediaItem.Builder(media)
+                    .setSpeed(new SpeedProvider() {
+                        @Override public float getSpeed(long timeUs) { return outputSpeed; }
+                        @Override public long getNextSpeedChangeTimeUs(long timeUs) { return androidx.media3.common.C.TIME_UNSET; }
+                    })
+                    .setEffects(new Effects(
+                        createClipAudioFinishing(Math.round(clipOutputDurationSeconds * 1_000_000L),
+                            nativeEdgeFades, nativeAudioPolish), Collections.emptyList()))
+                    .build());
                 montageOffsetSeconds += clipOutputDurationSeconds;
             }
             if (exportCancelled) {
@@ -1205,6 +1221,25 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     activeTransformer = fallback;
                                     fallback.addListener(this);
                                     fallback.start(new Composition.Builder(lowResolutionSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
+                            }
+                            if (fallbackAttempt[0] <= 3 && !noVideoEffectsItemsForFallback.isEmpty()) {
+                                fallbackAttempt[0] = 4;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence safeSequence =
+                                        new EditedMediaItemSequence.Builder(noVideoEffectsItemsForFallback).build();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(safeSequence).build(), output.getAbsolutePath());
                                     return;
                                 } catch (Exception retryError) {
                                     error.addSuppressed(retryError);

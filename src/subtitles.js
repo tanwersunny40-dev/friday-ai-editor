@@ -224,11 +224,11 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   onProgress({ stage: "transcribe", model: getASRModel().includes("tiny") ? "Whisper Tiny (Android fast mode)" : "Whisper Base", sampleRate: targetRate });
   // Shorter overlapping windows reduce missed words around long dialogue/music
   // boundaries while retaining timestamped chunk stitching.
-  const result = await asr(audioData, {
+  const result = await withSubtitleTimeout(asr(audioData, {
     chunk_length_s: 20,
     stride_length_s: 4,
     return_timestamps: true
-  });
+  }), 240000, "Whisper transcription");
   checkCancelled();
   const chunks = normalizeChunks(result, duration);
   if (!chunks.length) throw new Error("No speech was detected in this video.");

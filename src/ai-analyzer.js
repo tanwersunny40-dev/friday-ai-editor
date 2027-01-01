@@ -126,6 +126,24 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
 // Reject frames where two different emotional styles are nearly tied. CLIP
 // similarities are not calibrated probabilities, so this is a conservative
 // relative-margin gate rather than a claim of statistical confidence.
+// Aggregate multiple CLIP descriptions without letting one unusually high
+// wording dominate a category. The mean of the two strongest prompts rewards
+// repeatable evidence while retaining a category when only one description
+// matches strongly. All categories use the same number of prompts.
+export function aggregateCategorySimilarities(scored, categories = ["romantic", "sad", "fight", "comedy", "other"]) {
+  const result = new Map();
+  for (const category of categories) {
+    const values = scored.filter((item) => item.category === category)
+      .map((item) => Math.max(0, Number(item.score) || 0))
+      .sort((a, b) => b - a);
+    const strongest = values.slice(0, Math.min(2, values.length));
+    result.set(category, strongest.length
+      ? strongest.reduce((sum, value) => sum + value, 0) / strongest.length
+      : 0);
+  }
+  return result;
+}
+
 export function selectVisualCategory(categoryScores) {
   const entries = [...categoryScores.entries()]
     .map(([category, score]) => [category, Math.max(0, Number(score) || 0)])
@@ -495,13 +513,9 @@ export async function analyzeScenes(file, options = {}) {
         ...prediction,
         category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
       }));
-      // Sum the softmax similarity assigned to all descriptions for each
-      // category. Taking only the single highest prompt made one unusual
-      // wording dominate the decision and caused false style matches.
-      const categoryScores = new Map();
-      for (const item of scored) {
-        categoryScores.set(item.category, (categoryScores.get(item.category) || 0) + (item.score || 0));
-      }
+      // Use the two strongest independent descriptions per category.
+      // This reduces one-prompt false positives while retaining repeatable matches.
+      const categoryScores = aggregateCategorySimilarities(scored);
       // Keep near-tied emotional categories neutral instead of guessing a
       // style from a tiny CLIP lead over another plausible interpretation.
       const categoryDecision = selectVisualCategory(categoryScores);

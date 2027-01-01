@@ -187,7 +187,9 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   try {
     const bytes = wavBytes instanceof Uint8Array ? wavBytes : new Uint8Array(wavBytes);
     const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    audioBuffer = await audioContext.decodeAudioData(copy);
+    audioBuffer = await withSubtitleTimeout(
+      audioContext.decodeAudioData(copy), 120000, "Subtitle audio decoding"
+    );
   } finally {
     try { await audioContext.close(); } catch {}
   }

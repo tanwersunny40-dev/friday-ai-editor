@@ -64,7 +64,7 @@ export function cleanTranscriptText(value) {
   let changed = true;
   while (changed) {
     changed = false;
-    for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 1; size--) {
+    for (let size = Math.min(8, Math.floor(tokens.length / 2)); size >= 2; size--) {
       for (let i = 0; i + size * 2 <= tokens.length; i++) {
         let equal = true;
         for (let j = 0; j < size; j++) {

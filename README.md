@@ -59,8 +59,8 @@ Friday currently selects cuts from the visual scene analysis. Automatic soundtra
 
 ### AI Analyzer accuracy and limits
 
-- Android visual sampling is capped by the browser-reported memory tier; the common 4 GB tier now targets up to 240 serially analyzed frames (about 7.5-second spacing for a 30-minute source). Low-memory devices use fewer frames. This is denser, not frame-by-frame action recognition, and it can still miss very brief events.
-- When the browser exposes the experimental FaceDetector API, the analyzer records face bounding boxes. This is face localization only; it does not identify a person or classify facial emotion, tears, eye gaze, or lip movement. Unsupported browsers continue without face boxes.
+- Android visual sampling is capped by the browser-reported memory tier: up to 10 frames at 2 GB or below, 90 at the common 4 GB tier, 120 at 6 GB, and 144 above 6 GB. For a 30-minute source this means roughly 20-second spacing on the common 4 GB tier, not 7.5 seconds. When Android WebView does not expose deviceMemory, Friday assumes the conservative 4 GB tier. These are serial CLIP classifications, not frame-by-frame action recognition, and brief events can be missed.
+- When the browser exposes the experimental FaceDetector API, the analyzer reuses one detector instance and records face bounding boxes. This is face localization only; it does not identify a person or classify facial emotion, tears, eye gaze, or lip movement. Unsupported browsers continue without face boxes.
 - Audio/dialogue emotion analysis and story-level reasoning are not yet implemented in the visual analyzer.
 - CLIP values are reported as normalized shares of prompt similarity plus a relative category margin. They are not calibrated probabilities or validated confidence percentages; they should not be interpreted as such.
 - Dense serial analysis can take longer and may still be constrained by Android WebView CPU, decoder and memory limits. Validate on target devices and real long-form footage.

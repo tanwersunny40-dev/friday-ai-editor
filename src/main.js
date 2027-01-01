@@ -1107,6 +1107,9 @@ async function exportVideo() {
   setProgress(0);
 
   let outputUrl = null;
+  // Keep a stable reference so cleanup still reaches the FFmpeg virtual
+  // filesystem if the UI clears state.ffmpeg while handling cancellation.
+  let exportEngine = null;
 
   try {
     if (state.nativeVideoUri) {
@@ -1280,6 +1283,7 @@ async function exportVideo() {
     const metadata = await getVideoMetadata(state.video);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
     const ffmpeg = await loadFFmpeg();
+    exportEngine = ffmpeg;
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
     setStatus("Clearing temporary files from previous exports...");
     await cleanupFfmpegWorkspace(ffmpeg);
@@ -1537,20 +1541,11 @@ async function exportVideo() {
         ? ". This export used Android Media3. SharedArrayBuffer and FFmpeg worker messages do not diagnose this native export failure."
         : ". If this mentions SharedArrayBuffer, the browser needs cross-origin isolation. If it mentions worker/core, check the bundled FFmpeg engine.");
   } finally {
-    if (state.ffmpeg?.loaded) {
-      const temporaryFiles = [
-        "input-video.mp4", "friday-concat.txt", "background-music",
-        "friday-with-music.mp4", "friday-output.mp4",
-        "friday-subtitles.srt", "friday-subtitled.mp4"
-      ];
-      // Subtitle extraction can create up to 60 thirty-second WAV chunks for
-      // a 30-minute source. Remove every generated chunk even after a failure.
-      for (let i = 0; i < 256; i++) {
-        temporaryFiles.push("friday-audio-" + String(i).padStart(3, "0") + ".wav");
-      }
-      for (let i = 0; i < 256; i++) temporaryFiles.push("friday-part-" + i + ".mp4");
-      for (const name of temporaryFiles) {
-        try { await state.ffmpeg.deleteFile(name); } catch {}
+    if (exportEngine?.loaded && !state.cancelRequested) {
+      try {
+        await cleanupFfmpegWorkspace(exportEngine);
+      } catch (cleanupError) {
+        console.warn("Friday temporary workspace cleanup failed:", cleanupError);
       }
     }
     state.busy = false;

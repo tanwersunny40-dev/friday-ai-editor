@@ -328,8 +328,6 @@ public class FridayNativeEditorPlugin extends Plugin {
                     signals.put("height", scaled.getHeight());
                     signals.put("faces", new JSONArray());
                     out.put("faceSignals", signals);
-                } finally {
-                    try { faceDetector.close(); } catch (Exception ignored) {}
                 }
                 call.resolve(out);
             } catch (Exception error) {

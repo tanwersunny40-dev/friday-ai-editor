@@ -41,9 +41,9 @@ The GitHub Actions workflow **Build Friday Android APK** performs this process a
 
 ## Subtitles
 
-Friday can transcribe speech and translate subtitle text to Hindi and/or English. Subtitle generation requires a readable audio track and downloads the speech/translation models on first use.
+Friday uses the quantized Whisper Base model for on-device speech recognition, then translates Hindi/English subtitle text with local translation models. Base is larger and slower than Tiny but generally provides stronger recognition. First use downloads and caches the speech/translation models. Long recordings are processed with overlapping 20-second windows to reduce word loss at chunk boundaries. A conservative cleanup removes exact repeated phrase loops; it does not invent replacement words. If a requested translation fails, Friday stops subtitle generation with the failing line number instead of silently presenting untranslated source text as a translation.
 
-Android native export now passes timed subtitle overlays into Media3 and also offers a separate SRT file. The overlay path is implemented in code but still requires real-device playback verification; do not treat subtitle rendering or synchronization as confirmed until the exported MP4 is checked on the target phone. Browser export may embed a subtitle track when the FFmpeg build supports it; otherwise Friday provides a separate SRT file.
+Android native export passes validated timed subtitle overlays into Media3 and also offers a separate SRT file. The native path rejects oversized or wholly invalid cue sets rather than silently exporting a subtitle-free MP4. This validates cue hand-off and the exported video container, not the visual correctness of every burned-in cue: actual subtitle visibility, Hindi glyph shaping, timing and synchronization still require playback verification on the target phone. Browser export may embed a subtitle track when the FFmpeg build supports it; otherwise Friday provides a separate SRT file.
 
 ## Troubleshooting
 

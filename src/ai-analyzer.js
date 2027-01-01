@@ -576,7 +576,7 @@ export async function analyzeScenes(file, options = {}) {
       for (const frame of beatFrames) frame.sequenceSupport = activeBeat.samples;
       const validStats = beatFrames.map((frame) => frame.visualStats).filter(Boolean);
       if (validStats.length) {
-        const keys = ["brightness", "saturation", "contrast", "warmth"];
+        const keys = ["brightness", "saturation", "contrast", "warmth", "shadowRatio", "highlightRatio"];
         const averaged = Object.fromEntries(keys.map((key) => [
           key, Number((validStats.reduce((sum, stats) => sum + Number(stats[key] || 0), 0) / validStats.length).toFixed(4))
         ]));

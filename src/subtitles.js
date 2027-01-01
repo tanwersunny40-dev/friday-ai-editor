@@ -43,9 +43,9 @@ async function getTranslator(model, onProgress) {
 // malformed spacing without guessing replacement words or changing vocabulary.
 export function cleanTranscriptText(value) {
   const text = String(value || "").normalize("NFC")
-    .replace(/[\\t\\r ]+/g, " ")
-    .replace(/\\s+([,.;:!?।])/g, "$1")
-    .replace(/([,.;:!?।])\\1+/g, "$1")
+    .replace(/[\t\r ]+/g, " ")
+    .replace(/\s+([,.;:!?।])/g, "$1")
+    .replace(/([,.;:!?।])\1+/g, "$1")
     .trim();
   if (!text) return "";
   const tokens = text.split(" ");

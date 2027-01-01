@@ -55,3 +55,27 @@ test("AI Brain maps concatenated transcript timestamps back to later source clip
   assert.equal(report.clipReports[1].dialogueCategory, "romantic");
   assert.equal(report.clipReports[0].dialogueCategory, "uncertain");
 });
+
+
+test("neutral transcript does not weaken clear visual evidence", () => {
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight",
+    scenes: [{ time: 5, predictions: [{ category: "fight", score: 0.72 }, { category: "sad", score: 0.08 }] }],
+    clips: [{ start: 0, duration: 10 }],
+    dialogueChunks: [{ start: 1, end: 3, text: "We should go home now." }]
+  });
+  assert.equal(report.clipReports[0].dialogueWeight, 0);
+  assert.equal(report.clipReports[0].inferredStyle, "fight");
+  assert.equal(report.dialogueUsed, false);
+});
+
+test("dialogue weighting is enabled only for multiple agreeing cues", () => {
+  const report = buildEmotionBrainReport({
+    selectedStyle: "romantic",
+    scenes: [{ time: 5, predictions: [{ category: "romantic", score: 0.55 }] }],
+    clips: [{ start: 0, duration: 10 }],
+    dialogueChunks: [{ start: 1, end: 4, text: "I love you. Stay with me." }]
+  });
+  assert.equal(report.clipReports[0].dialogueWeight, 0.32);
+  assert.equal(report.dialogueUsed, true);
+});

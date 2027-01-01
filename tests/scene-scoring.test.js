@@ -6,8 +6,8 @@ test("normalizes categories with different prompt counts", () => {
   const scores = new Map([["romantic", 0.18], ["other", 0.36]]);
   const counts = new Map([["romantic", 6], ["other", 12]]);
   const balanced = normalizeCategoryScores(scores, counts);
-  assert.equal(balanced.get("romantic"), 0.18);
-  assert.equal(balanced.get("other"), 0.18);
+  assert.equal(balanced.get("romantic"), 0.5);
+  assert.equal(balanced.get("other"), 0.5);
 });
 
 test("handles missing prompt counts and non-finite scores safely", () => {

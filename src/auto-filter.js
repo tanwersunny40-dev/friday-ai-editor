@@ -22,7 +22,6 @@ export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
   // Small creative bias only; style should not destroy the source palette.
   if (style === "sad") { saturationTarget *= 0.96; blue += 0.012; }
   if (style === "romantic") { saturationTarget *= 1.015; red += 0.012; }
-  if (style === "fight") contrastTarget; // Fight gets a restrained contrast lift below.
   if (style === "comedy") saturationTarget *= 1.025;
   const finalContrast = 1 + (contrastTarget * (style === "fight" ? 1.025 : 1) - 1) * amount;
   const finalSaturation = 1 + (clamp(saturationTarget, 0.92, 1.16, 1) - 1) * amount;
@@ -37,8 +36,9 @@ export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
 
 export function autoGradeCss(stats, style, intensity) {
   const grade = getAutoGrade(stats, style, intensity);
-  const sepia = clamp((grade.red - grade.blue) * 0.22, -0.02, 0.02, 0);
-  return `brightness(${(1 + grade.brightness).toFixed(3)}) saturate(${grade.saturation.toFixed(3)}) contrast(${grade.contrast.toFixed(3)}) sepia(${Math.max(0, sepia).toFixed(3)})`;
+  const warmth = clamp((grade.red - grade.blue) * 0.22, -0.02, 0.02, 0);
+  const hueShift = clamp((grade.blue - grade.red) * 95, -4, 4, 0);
+  return `brightness(${(1 + grade.brightness).toFixed(3)}) saturate(${grade.saturation.toFixed(3)}) contrast(${grade.contrast.toFixed(3)}) sepia(${Math.max(0, warmth).toFixed(3)}) hue-rotate(${hueShift.toFixed(2)}deg)`;
 }
 
 export function autoGradeFfmpeg(stats, style, intensity) {

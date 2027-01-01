@@ -268,7 +268,9 @@ async function detectFaceSignals(canvas) {
       ).catch((error) => { faceDetectorPromise = null; throw error; });
     }
     const detector = await faceDetectorPromise;
-    const detections = await detector.detect(canvas);
+    // Face detection is optional evidence, never a reason to stall the full
+    // visual analysis. Bound each mobile frame's detector work independently.
+    const detections = await withTimeout(detector.detect(canvas), 8000, "Face detection");
     return { available: true, count: detections.length, width: canvas.width, height: canvas.height, faces: detections.map((item) => ({
       x: Number(item.boundingBox.x.toFixed(1)), y: Number(item.boundingBox.y.toFixed(1)),
       width: Number(item.boundingBox.width.toFixed(1)), height: Number(item.boundingBox.height.toFixed(1))

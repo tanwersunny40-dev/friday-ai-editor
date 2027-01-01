@@ -1055,7 +1055,7 @@ async function exportSceneMontage(ffmpeg, inputName, outputName, clips, videoFil
       setProgress(Math.min(97, 90 + Math.round((batchFiles.length / Math.ceil(list.length / batchSize)) * 7)));
     }
     await ffmpeg.writeFile("friday-final-concat.txt",
-      new TextEncoder().encode(batchFiles.map((name) => `file '${name}'`).join("\\n") + "\\n"));
+      new TextEncoder().encode(batchFiles.map((name) => `file '${name}'`).join("\n") + "\n"));
     const finalListArgs = [
       "-y", "-f", "concat", "-safe", "0", "-i", "friday-final-concat.txt",
       "-c", "copy", "-movflags", "+faststart", outputName
@@ -1089,7 +1089,8 @@ async function cleanupFfmpegWorkspace(ffmpeg) {
     "friday-subtitles.srt", "friday-subtitled.mp4",
     "background-music", "friday-with-music.mp4"
   ];
-  for (let index = 0; index < 256; index++) files.push(`friday-part-${index}.mp4`);\n  for (let index = 0; index < 128; index++) files.push(`friday-joined-${index}.mp4`);
+  for (let index = 0; index < 256; index++) files.push(`friday-part-${index}.mp4`);
+  for (let index = 0; index < 128; index++) files.push(`friday-joined-${index}.mp4`);
   for (let index = 0; index < 256; index++) {
     files.push("friday-audio-" + String(index).padStart(3, "0") + ".wav");
   }

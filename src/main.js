@@ -1188,9 +1188,22 @@ async function exportVideo() {
             state.nativeSubtitleProcessing = true;
             try {
               state.subtitleChunks = await createSubtitles(audioBytes, audio.durationSeconds, target, (event) => {
-                if (event.stage === "transcribe") setStatus("Friday is transcribing with Whisper Base on this phone...");
-                else if (event.stage === "translate") setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
-                else setStatus("Loading offline subtitle model...");
+                if (event.stage === "transcribe") {
+                  setStatus("Whisper Base is transcribing selected dialogue on this phone...");
+                } else if (event.stage === "translate") {
+                  setStatus("Translating subtitle " + event.current + "/" + event.total + "...");
+                } else if (typeof event.progress === "number") {
+                  const percent = Math.max(0, Math.min(100, Math.round(event.progress)));
+                  const file = event.file ? String(event.file).split("/").pop() : "Whisper model files";
+                  setProgress(percent);
+                  setStatus(percent >= 100
+                    ? "Subtitle model files downloaded. Initializing offline Whisper engine..."
+                    : "Downloading offline subtitle model: " + percent + "% — " + file);
+                } else if (event.status === "done") {
+                  setStatus("Offline subtitle model is ready. Preparing speech recognition...");
+                } else {
+                  setStatus("Loading offline subtitle model. Keep Friday open and internet connected for the first download...");
+                }
               }, () => state.cancelRequested);
               if (!Array.isArray(state.subtitleChunks) || state.subtitleChunks.length === 0) {
                 throw new Error("No speech captions were detected in the selected highlight clips. Check that the source audio is clear and contains dialogue.");

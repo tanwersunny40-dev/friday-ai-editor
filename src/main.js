@@ -131,10 +131,10 @@ app.innerHTML = `
       <button id="resetFiltersBtn" type="button">Reset Filters</button>
       <div class="pro-options">
         <label><input id="cinematicFades" type="checkbox" checked> Cinematic opening and ending fades (Browser Export)</label>
-        <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries (Browser Export)</label>
-        <label><input id="audioPolish" type="checkbox" checked> Smooth and level original audio (Browser Export)</label>
+        <label><input id="crossfadeTransitions" type="checkbox" checked> Short audio fades at clip boundaries</label>
+        <label><input id="audioPolish" type="checkbox" checked> Smooth original audio and control peaks</label>
       </div>
-      <p class="hint">Browser export includes cinematic fades, clip-boundary audio fades and audio leveling. Android native export now applies short per-clip audio edge fades and smoothed peak compression when selected, and uses face-aware crop positioning. True overlapping audio/video crossfades, full LUFS loudness normalization and motion interpolation remain unavailable in the native Media3 export path.</p>
+      <p class="hint">Browser export supports cinematic fades, overlapping video/audio crossfades and audio filtering/compression. Android native export applies short per-clip audio edge fades and smoothed peak compression when selected, plus face-aware crop positioning. Native export does not provide full LUFS loudness normalization, overlapping track crossfades or motion interpolation.</p>
     </section>
 
     <section class="panel">
@@ -1332,7 +1332,7 @@ async function exportVideo() {
     // Beat snapping remains disabled until audio can be extracted reliably
     // from MP4 containers without decoding the full source into Android RAM.
     const videoFilter = getVideoFilter();
-  setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Professional finishing: ${state.cinematicFades ? "cinematic fades" : "clean cuts"} + ${state.audioPolish ? "audio leveling" : "original dynamics"}.`);
+  setStatus(state.outputNotice || `Friday selected ${clips.length} ${state.style} clips. Professional finishing: ${state.cinematicFades ? "cinematic fades" : "clean cuts"} + ${state.audioPolish ? "audio peak control" : "original dynamics"}.`);
     if (state.cancelRequested) throw new Error("Export cancelled by user.");
 
     let audioAvailable = await hasAudioStream(ffmpeg, inputName);

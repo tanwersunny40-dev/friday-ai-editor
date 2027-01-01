@@ -6,6 +6,7 @@ import { analyzeScenes } from "./ai-analyzer.js";
 import { registerPlugin, Capacitor } from "@capacitor/core";
 import { createSubtitles, toSRT } from "./subtitles.js";
 import { chooseStyleClips } from "./clip-selector.js";
+import { dialogueStyleWarning } from "./dialogue-emotion.js";
 import { autoGradeCss, autoGradeFfmpeg } from "./auto-filter.js";
 
 const NativeEditor = registerPlugin("FridayNativeEditor");
@@ -1188,6 +1189,11 @@ async function exportVideo() {
               if (!Array.isArray(state.subtitleChunks) || state.subtitleChunks.length === 0) {
                 throw new Error("No speech captions were detected in the selected highlight clips. Check that the source audio is clear and contains dialogue.");
               }
+              const dialogueCheck = dialogueStyleWarning(state.subtitleChunks, state.style);
+              if (dialogueCheck.warning) {
+                state.outputNotice = [state.outputNotice, dialogueCheck.warning].filter(Boolean).join(" ");
+                console.warn("Friday dialogue emotion check:", dialogueCheck);
+              }
             } finally {
               state.nativeSubtitleProcessing = false;
             }
@@ -1394,6 +1400,11 @@ async function exportVideo() {
       }
       if (!foundAudioChunk) throw new Error("No readable speech audio was extracted from the selected highlight clips. Check that the chosen scenes contain audio.");
       state.subtitleChunks = sourceSubtitleChunks;
+       const dialogueCheck = dialogueStyleWarning(state.subtitleChunks, state.style);
+       if (dialogueCheck.warning) {
+         state.outputNotice = [state.outputNotice, dialogueCheck.warning].filter(Boolean).join(" ");
+         console.warn("Friday dialogue emotion check:", dialogueCheck);
+       }
       // Remap original-video caption times into the concatenated montage timeline.
       let montageOffset = 0;
       const montageSubtitles = [];

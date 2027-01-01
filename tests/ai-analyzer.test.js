@@ -5,16 +5,16 @@ import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calcula
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
   assert.equal(getSamplingPlan(duration, 2, true).frameCount, 8);
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 56);
-  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 64);
-  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 72);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 80);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 104);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 128);
 });
 
 test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () => {
   const plan = getSamplingPlan(30 * 60, undefined, true);
   assert.equal(plan.memoryTier, 4);
-  assert.equal(plan.frameCount, 56);
-  assert.equal(plan.actualInterval, 1800 / 56);
+  assert.equal(plan.frameCount, 80);
+  assert.equal(plan.actualInterval, 1800 / 80);
 });
 
 test("short videos use the target interval without exceeding the frame cap", () => {
@@ -25,8 +25,8 @@ test("short videos use the target interval without exceeding the frame cap", () 
 
 test("desktop sampling uses smaller device-memory-specific caps", () => {
   assert.equal(getSamplingPlan(30 * 60, 2, false).frameCount, 12);
-  assert.equal(getSamplingPlan(30 * 60, 4, false).frameCount, 32);
-  assert.equal(getSamplingPlan(30 * 60, 8, false).frameCount, 48);
+  assert.equal(getSamplingPlan(30 * 60, 4, false).frameCount, 40);
+  assert.equal(getSamplingPlan(30 * 60, 8, false).frameCount, 64);
 });
 
 test("invalid video durations are rejected before sampling", () => {
@@ -108,9 +108,9 @@ test("temporal continuity rejects distant samples after a decode failure", async
 
 test("Android adaptive sampling increases long-video temporal coverage by memory tier", () => {
   const duration = 30 * 60;
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 56);
-  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 64);
-  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 72);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 80);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 104);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 128);
 });
 
 test("single-frame evidence windows stay close to the classified frame", async () => {

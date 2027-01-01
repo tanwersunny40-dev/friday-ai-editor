@@ -64,3 +64,8 @@ Friday currently selects cuts from the visual scene analysis. Automatic soundtra
 - Audio/dialogue emotion analysis and story-level reasoning are not yet implemented in the visual analyzer.
 - CLIP values are reported as normalized shares of prompt similarity plus a relative category margin. Frames where two emotional styles are nearly tied are left unclassified rather than forcing a likely-wrong style label. These scores are not calibrated probabilities or validated confidence percentages; they should not be interpreted as such.
 - Dense serial analysis can take longer and may still be constrained by Android WebView CPU, decoder and memory limits. Validate on target devices and real long-form footage.
+
+
+### Subject-aware framing
+
+Friday now carries supported browser FaceDetector face-box coordinates from AI analysis into each selected clip. Browser FFmpeg export and Android Media3 export use those normalized face-group coordinates to position the crop instead of always cropping from the exact center. If the browser does not expose FaceDetector, no face box is detected, or a clip has no valid face coordinates, export safely falls back to a centered crop. This is face localization only: it does not infer facial emotion, gaze, tears, or character identity, and it does not replace temporal action or story understanding.

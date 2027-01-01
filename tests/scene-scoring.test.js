@@ -67,3 +67,16 @@ test("style decision supports explicit stricter thresholds", () => {
   const result = classifyCategoryScores(new Map([["comedy", 0.4], ["other", 0.2]]), { minimumScore: 0.45 });
   assert.equal(result.category, "other");
 });
+
+test("null, empty and string thresholds use safe defaults", () => {
+  const scores = new Map([["fight", 0.3], ["other", 0.1]]);
+  assert.equal(classifyCategoryScores(scores, { minimumScore: null }).category, "fight");
+  assert.equal(classifyCategoryScores(scores, { minimumLead: "" }).category, "fight");
+  assert.equal(classifyCategoryScores(scores, { minimumScore: "0.9" }).category, "fight");
+});
+
+test("numeric thresholds are clamped to the supported score range", () => {
+  const scores = new Map([["fight", 0.3], ["other", 0.1]]);
+  assert.equal(classifyCategoryScores(scores, { minimumScore: 1.5 }).category, "other");
+  assert.equal(classifyCategoryScores(scores, { minimumLead: -1 }).category, "fight");
+});

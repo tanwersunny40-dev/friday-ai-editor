@@ -32,7 +32,7 @@ if (!media3Dependencies.every((dependency) => gradle.includes(dependency))) {
   gradle = gradle.replace(dependencyBlock, (match) => {
     const additions = media3Dependencies
       .filter((dependency) => !gradle.includes(dependency))
-      .map((dependency) => `    implementation "${dependency}:${dependency.startsWith("com.google.mlkit") ? "16.1.7" : "1.9.0"}`)
+      .map((dependency) => `    implementation "${dependency}:${dependency.startsWith("com.google.mlkit") ? "16.1.7" : "1.9.0"}"`)
       .join("\n");
     return additions ? match + "\n" + additions : match;
   });

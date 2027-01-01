@@ -31,3 +31,25 @@ export function getAnalysisFrameBudget(videoDuration, reportedMemory, isAndroid)
   const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(duration / targetInterval)));
   return { frameLimit, targetInterval, frameCount, memory };
 }
+
+/**
+ * Turn normalized category scores into a conservative style decision.
+ * Ambiguous frames stay neutral instead of being forced into a genre.
+ */
+export function classifyCategoryScores(scores, options = {}) {
+  const minimumScore = Number.isFinite(Number(options.minimumScore))
+    ? Number(options.minimumScore) : 0.14;
+  const minimumLead = Number.isFinite(Number(options.minimumLead))
+    ? Number(options.minimumLead) : 0.015;
+  const entries = [...scores.entries()].map(([category, value]) => [
+    category,
+    Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0
+  ]);
+  const neutral = entries.find(([category]) => category === "other")?.[1] || 0;
+  const styles = entries.filter(([category]) => category !== "other").sort((a, b) => b[1] - a[1]);
+  const best = styles[0];
+  if (!best || best[1] < minimumScore || best[1] <= neutral + minimumLead) {
+    return { category: "other", score: neutral, confidence: best?.[1] || 0, margin: (best?.[1] || 0) - neutral };
+  }
+  return { category: best[0], score: best[1], confidence: best[1], margin: best[1] - neutral };
+}

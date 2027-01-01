@@ -562,6 +562,9 @@ export async function analyzeScenes(file, options = {}) {
         styleMargin: categoryDecision.styleMargin,
         confidenceLabel: topCategoryMargin >= 0.12 ? "strong-relative-match" : topCategoryMargin >= 0.045 ? "tentative-relative-match" : "ambiguous",
         frameDifference: Number(frameDifference.toFixed(4)),
+        // Sparse samples from long videos cannot establish local action motion.
+        // Only let close-in-time samples influence the fight/action score.
+        motionEvidenceValid: expectedSampleSpacing <= 2.5,
         visualStats: frame.visualStats,
         faceSignals: frame.faceSignals,
         // ML Kit exposes smile/eye openness cues on Android. These are raw

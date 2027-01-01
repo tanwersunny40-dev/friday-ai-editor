@@ -112,14 +112,13 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   }
   const reported = Number(reportedMemory);
   const memory = Number.isFinite(reported) && reported > 0 ? reported : 4;
-  // Keep Android inference bounded: CLIP runs once per sampled frame, so
-  // sampling every few seconds on a 20–30 minute video can take many minutes.
-  // Android defaults to 56 frames when WebView reports the conservative 4 GB
-  // tier, with 64–72 on higher reported tiers. This improves temporal coverage
-  // without restoring the old 144-frame mobile workload.
+  // Keep inference bounded on low-memory phones, but avoid extremely sparse
+  // sampling on 20–30 minute videos. The previous 56-frame cap left roughly
+  // 32-second blind spots on a 30-minute source and routinely missed brief
+  // emotional/action beats. Higher tiers receive proportionally more samples.
   const frameLimit = isAndroid
-    ? (memory <= 2 ? 8 : memory <= 4 ? 56 : memory <= 6 ? 64 : 72)
-    : (memory <= 2 ? 12 : memory <= 4 ? 32 : 48);
+    ? (memory <= 2 ? 8 : memory <= 4 ? 80 : memory <= 6 ? 104 : 128)
+    : (memory <= 2 ? 12 : memory <= 4 ? 40 : 64);
   const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 12 : memory <= 6 ? 10 : 8;
   const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(duration / targetInterval)));
   return {

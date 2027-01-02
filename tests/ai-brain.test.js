@@ -304,3 +304,20 @@ test("clip report preserves chronological visual sequence without claiming story
   assert.equal(clip.visualSequence[1].sceneBoundary, true);
   assert.match(clip.storyContextEvidence, /no plot, character-goal or causal story reasoning/);
 });
+
+
+test("native subtitle audio timeline maps source-speed dialogue before export speed is applied", () => {
+  const report = buildEmotionBrainReport({
+    selectedStyle: "sad",
+    scenes: [
+      { time: 11, predictions: [{ category: "sad", score: 0.5 }, { category: "other", score: 0.1 }] },
+      { time: 13, predictions: [{ category: "sad", score: 0.5 }, { category: "other", score: 0.1 }] }
+    ],
+    clips: [{ start: 10, duration: 4, speed: 2 }],
+    dialogueChunks: [{ start: 2, end: 4, text: "I miss you. Goodbye forever." }],
+    dialogueTimeline: "montage-source"
+  });
+  const clip = report.clipReports[0];
+  assert.equal(clip.dialogueStyle, "sad");
+  assert.equal(clip.dialogueEvidenceCount, 2);
+});

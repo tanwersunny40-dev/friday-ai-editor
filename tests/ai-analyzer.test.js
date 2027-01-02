@@ -315,3 +315,13 @@ test("anime frame classifier includes distinct visible tears, anger, pain and jo
   assert.match(source, /key: "emotion:joy"/);
   assert.match(source, /emotionPredictions/);
 });
+
+
+test("anime combat classifier includes punch, kick, dodge, block and impact cues", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  for (const action of ["punch", "kick", "dodge", "block", "impact"]) {
+    assert.match(source, new RegExp('key: "action:' + action + '"'));
+  }
+  assert.match(source, /actionPredictions/);
+});

@@ -1208,7 +1208,7 @@ async function exportVideo() {
                 scenes: state.analysisResult?.scenes || [],
                 clips,
                 dialogueChunks: state.subtitleChunks,
-                dialogueTimeline: "montage",
+                dialogueTimeline: "montage-source",
                 selectedStyle: state.style
               });
               state.outputNotice = [selection.outputNotice, state.aiBrainReport.summary, state.aiBrainReport.warning].filter(Boolean).join(" ");

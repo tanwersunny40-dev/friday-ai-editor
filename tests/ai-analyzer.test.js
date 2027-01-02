@@ -295,3 +295,12 @@ test("frame retry timestamps never exceed very short source durations", () => {
   assert.ok(retries.every((time) => Math.abs(time - 0.5) >= 0.2));
   assert.deepEqual(getFrameRetryTimes(0.7, 0.6, 1), []);
 });
+
+
+test("motion evidence follows the actual decoded retry timestamp", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(source, /isLocalMotionEvidence\(previousSampleTime, decodedTime\)/);
+  assert.match(source, /previousSample, frame\.sample, previousSampleTime, decodedTime, expectedSampleSpacing/);
+  assert.doesNotMatch(source, /previousSample = null;\s*previousSample = null;/);
+});

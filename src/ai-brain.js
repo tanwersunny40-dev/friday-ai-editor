@@ -1,0 +1,184 @@
+import { scoreDialogueEmotion } from "./dialogue-emotion.js";
+
+// Visual-only decision layer for Friday. It aggregates CLIP frame evidence
+// inside each selected source clip; dialogue/transcripts are intentionally ignored.
+const STYLES = ["romantic", "sad", "fight", "comedy"];
+const clamp = (value, min = 0, max = 1) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : min;
+};
+
+function frameStyleScores(scene) {
+  const predictions = Array.isArray(scene?.predictions) ? scene.predictions : [];
+  const result = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  for (const style of STYLES) {
+    const matches = predictions
+      .filter((prediction) => prediction?.category === style)
+      .map((prediction) => clamp(prediction.score));
+    result[style] = matches.length
+      ? matches.reduce((sum, value) => sum + value, 0) / matches.length
+      : 0;
+  }
+  return result;
+}
+
+function visualEvidence(scenes, start, end) {
+  const frames = (Array.isArray(scenes) ? scenes : [])
+    .filter((scene) => Number.isFinite(Number(scene?.time)) &&
+      Number(scene.time) >= start && Number(scene.time) <= end)
+    .sort((a, b) => Number(a.time) - Number(b.time));
+  const scores = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  const supportByStyle = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  if (!frames.length) {
+    return { scores, supportByStyle, frames: 0, support: 0, longestRun: 0, lead: 0, strongestStyle: "uncertain" };
+  }
+
+  const perFrame = frames.map(frameStyleScores);
+  // Infer the normal sampling interval from successful timestamps. A missing
+  // decode can leave a large time gap between neighboring array entries; those
+  // entries must not be counted as one continuous visual run.
+  const gaps = frames.slice(1).map((frame, index) =>
+    Number(frame.time) - Number(frames[index].time)
+  ).filter((gap) => Number.isFinite(gap) && gap > 0).sort((a, b) => a - b);
+  const expectedSpacing = gaps.length
+    ? gaps[Math.floor((gaps.length - 1) / 2)]
+    : 0;
+  for (const style of STYLES) {
+    const values = perFrame.map((item) => item[style]).sort((a, b) => b - a);
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    // Brief highlights count, but one isolated high score cannot dominate.
+    const topCount = Math.max(1, Math.ceil(values.length * 0.3));
+    const topMean = values.slice(0, topCount).reduce((sum, value) => sum + value, 0) / topCount;
+    scores[style] = mean * 0.7 + topMean * 0.3;
+  }
+
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  const [bestStyle, bestScore] = ranked[0];
+  const secondScore = ranked[1]?.[1] || 0;
+  const lead = bestScore - secondScore;
+
+  // Crucial: support must agree with the clip's winning style. Previously,
+  // confident but alternating styles could incorrectly support one another.
+  let currentRun = 0;
+  let currentRunStyle = null;
+  let longestRun = 0;
+  let longestRunStyle = null;
+  const rawSupportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  const supportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
+  const commitRun = () => {
+    // Isolated alternating labels are not temporal support. Count only
+    // runs with at least two adjacent, confident frames.
+    if (currentRunStyle && currentRun >= 2) {
+      supportCounts[currentRunStyle] += currentRun;
+    }
+    if (currentRun > longestRun) {
+      longestRun = currentRun;
+      longestRunStyle = currentRunStyle;
+    }
+  };
+  for (let index = 0; index < perFrame.length; index++) {
+    const values = perFrame[index];
+    const gap = index ? Number(frames[index].time) - Number(frames[index - 1].time) : 0;
+    const temporallyAdjacent = index === 0 ||
+      (expectedSpacing > 0 && gap <= expectedSpacing * 1.6);
+    if (!temporallyAdjacent) {
+      commitRun();
+      currentRun = 0;
+      currentRunStyle = null;
+    }
+    const ordered = Object.entries(values).sort((a, b) => b[1] - a[1]);
+    const winner = ordered[0]?.[0];
+    const clearLead = ordered[0]?.[1] >= 0.14 &&
+      ordered[0][1] - (ordered[1]?.[1] || 0) >= 0.025;
+    if (clearLead && STYLES.includes(winner)) rawSupportCounts[winner]++;
+    if (clearLead && STYLES.includes(winner)) {
+      if (currentRunStyle === winner) currentRun++;
+      else {
+        commitRun();
+        currentRunStyle = winner;
+        currentRun = 1;
+      }
+    } else {
+      commitRun();
+      currentRun = 0;
+      currentRunStyle = null;
+    }
+  }
+  commitRun();
+  if (longestRunStyle !== bestStyle) longestRun = 0;
+  // Report all confident frames as support, even when separated by a gap.
+  // Temporal continuity remains a separate gate via longestRun below.
+  for (const style of STYLES) supportByStyle[style] = rawSupportCounts[style] / frames.length;
+  const support = supportByStyle[bestStyle];
+  const supportFrameCount = rawSupportCounts[bestStyle];
+  const minimumSupportFrames = frames.length === 1 ? 1 : 2;
+  const strongestStyle = bestScore >= 0.12 && lead >= 0.025 &&
+    support >= 0.25 && supportFrameCount >= minimumSupportFrames &&
+    (frames.length === 1 || longestRun >= 2)
+      ? bestStyle : "uncertain";
+
+  return {
+    scores,
+    supportByStyle: Object.fromEntries(STYLES.map((style) => [
+      style, Number(supportByStyle[style].toFixed(3))
+    ])),
+    frames: frames.length,
+    support,
+    longestRun,
+    supportFrameCount,
+    lead,
+    strongestStyle
+  };
+}
+
+export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle = "mixed", dialogueChunks = [] } = {}) {
+  const clipReports = clips.map((clip, index) => {
+    const start = clamp(clip?.start, 0, Number.MAX_SAFE_INTEGER);
+    const duration = clamp(clip?.duration, 0, Number.MAX_SAFE_INTEGER);
+    const visual = visualEvidence(scenes, start, start + duration);
+    const inferredStyle = visual.strongestStyle;
+    const mismatch = STYLES.includes(selectedStyle) &&
+      inferredStyle !== "uncertain" && inferredStyle !== selectedStyle;
+    return {
+      clipIndex: index,
+      sourceStart: start,
+      sourceEnd: start + duration,
+      visualFrames: visual.frames,
+      visualScores: visual.scores,
+      visualSupport: Number(visual.support.toFixed(3)),
+      visualSupportFrames: visual.supportFrameCount,
+      supportByStyle: visual.supportByStyle,
+      longestConsistentRun: visual.longestRun,
+      visualLead: Number(visual.lead.toFixed(5)),
+      inferredStyle,
+      mismatch
+    };
+  });
+  const dialogueEvidence = scoreDialogueEmotion(dialogueChunks);
+  const dialogueUsed = Array.isArray(dialogueChunks) && dialogueChunks.length > 0;
+  const counts = Object.fromEntries(STYLES.map((style) => [
+    style, clipReports.filter((clip) => clip.inferredStyle === style).length
+  ]));
+  const mismatches = clipReports.filter((clip) => clip.mismatch).length;
+  const uncertain = clipReports.filter((clip) => clip.inferredStyle === "uncertain").length;
+  const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  const summary = !clipReports.length
+    ? "Friday Visual AI Brain has no selected clips to evaluate."
+    : `Friday Visual AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most visually supported style" : "no single style has clear visual evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
+  return {
+    model: "visual-only CLIP frame evidence with style-consistent temporal support",
+    dialogueUsed,
+    dialogueEvidence,
+    dialogueNote: dialogueUsed ? dialogueEvidence.note : "No dialogue transcript supplied; visual classification is unchanged.",
+    clipReports,
+    counts,
+    mismatches,
+    uncertain,
+    summary,
+    warning: mismatches
+      ? "Some clips do not visually match the selected style. Review the frames; visual similarity can still miss story context."
+      : uncertain
+        ? "Some clips have ambiguous or inconsistent visual evidence. Friday avoids pretending these are certain matches."
+        : ""
+  };
+}

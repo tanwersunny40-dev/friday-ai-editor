@@ -1,6 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calculateFrameDifference, isLocalMotionEvidence } from "../src/ai-analyzer.js";
+import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calculateFrameDifference, isLocalMotionEvidence, aggregateCategoryScores, getFrameRetryTimes } from "../src/ai-analyzer.js";
+
+test("emotion category aggregation is not biased by prompt count", () => {
+  const scores = aggregateCategoryScores([
+    { category: "sad", score: 0.20 },
+    { category: "sad", score: 0.30 },
+    { category: "sad", score: 0.40 },
+    { category: "sad", score: 0.50 },
+    { category: "other", score: 0.35 },
+    { category: "other", score: 0.35 },
+    { category: "other", score: 0.35 }
+  ]);
+  assert.ok(Math.abs(scores.get("sad") - 0.35) < 1e-12);
+  assert.ok(Math.abs(scores.get("other") - 0.35) < 1e-12);
+  assert.equal(selectVisualCategory(scores).matchedCategory, "other");
+});
+
+test("emotion category averages preserve a clear visual style lead", () => {
+  const scores = aggregateCategoryScores([
+    { category: "fight", score: 0.50 },
+    { category: "fight", score: 0.48 },
+    { category: "fight", score: 0.52 },
+    { category: "fight", score: 0.50 },
+    { category: "sad", score: 0.10 },
+    { category: "romantic", score: 0.08 },
+    { category: "comedy", score: 0.06 },
+    { category: "other", score: 0.12 },
+    { category: "other", score: 0.10 },
+    { category: "other", score: 0.11 }
+  ]);
+  assert.equal(selectVisualCategory(scores).matchedCategory, "fight");
+});
 
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
@@ -222,4 +253,36 @@ test("native Android frame analysis preserves ML Kit face and expression metadat
   assert.match(main, /nativeFrameProvider: async \(time\) => await NativeEditor\.extractFrame\(/);
   assert.doesNotMatch(main, /nativeFrameProvider:[\s\S]{0,180}?\)\.base64/);
   assert.match(analyzer, /framePayload && typeof framePayload === "object" \? framePayload\.faceSignals/);
+});
+
+
+test("Android export retries without GL video effects before lowering output resolution", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../android-native/FridayNativeEditorPlugin.java", import.meta.url), "utf8");
+  const bypass = source.indexOf("if (fallbackAttempt[0] <= 2 && !noVideoEffectsItemsForFallback.isEmpty())");
+  const lowResolution = source.indexOf("if (fallbackAttempt[0] <= 3 && !lowResolutionItemsForFallback.isEmpty())");
+  assert.ok(bypass >= 0 && lowResolution > bypass, "no-effects retry must run before the lower-resolution GL retry");
+  assert.match(source, /int savedHeight = fallbackAttempt\[0\] == 4 \? compatibilityShortEdge : outputHeight;/);
+});
+
+test("a skipped decode sample resets frame-difference continuity", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  const failureBlock = source.slice(source.indexOf("const failures = results.frameFailures"), source.indexOf("continue;", source.indexOf("const failures = results.frameFailures")));
+  assert.match(failureBlock, /previousSample = null/);
+});
+
+
+test("frame retry timestamps stay within the source and do not repeat the requested timestamp", () => {
+  const retries = getFrameRetryTimes(30, 120, 10);
+  assert.ok(retries.length > 0);
+  assert.ok(retries.every((time) => time >= 0.05 && time <= 119.85));
+  assert.ok(retries.every((time) => Math.abs(time - 30) >= 0.2));
+  assert.equal(new Set(retries.map((time) => time.toFixed(3))).size, retries.length);
+});
+
+test("frame retry timestamps remain bounded near the beginning and end", () => {
+  assert.ok(getFrameRetryTimes(0.1, 60, 8).every((time) => time >= 0.05 && time <= 59.85));
+  assert.ok(getFrameRetryTimes(59.9, 60, 8).every((time) => time >= 0.05 && time <= 59.85));
+  assert.deepEqual(getFrameRetryTimes(NaN, 60, 8), []);
 });

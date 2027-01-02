@@ -35,9 +35,18 @@ test("creative styles make restrained changes without changing exposure", () => 
 });
 
 test("preview and export filter strings are generated and finite for missing stats", () => {
-  assert.match(autoGradeCss({}, "romantic", 70), /^brightness\(/);
+  assert.ok(autoGradeCss({}, "romantic", 70).startsWith("brightness("));
   assert.match(autoGradeFfmpeg({}, "romantic", 70), /^eq=brightness=/);
   assert.doesNotMatch(autoGradeFfmpeg({ brightness: NaN, saturation: Infinity }, "sad", 70), /NaN|Infinity/);
+});
+
+test("null frame statistics safely use neutral defaults", () => {
+  assert.doesNotThrow(() => getAutoGrade(null, "romantic", 70));
+  assert.ok(autoGradeCss(null, "romantic", 70).startsWith("brightness("));
+  assert.match(autoGradeFfmpeg(null, "romantic", 70), /^eq=brightness=/);
+  assert.deepEqual(getAutoGrade(null, "normal", 0), {
+    brightness: 0, contrast: 1, saturation: 1, red: 1, blue: 1
+  });
 });
 
 test("shadow-heavy scenes receive a restrained lift without washing out highlights", () => {
@@ -72,4 +81,23 @@ test("null or invalid frame statistics fall back to a neutral grade", () => {
   assert.deepEqual(getAutoGrade("invalid", "normal", 70), neutral);
   assert.match(autoGradeCss(null, "romantic", 70), /^brightness\(/);
   assert.match(autoGradeFfmpeg(null, "sad", 70), /^eq=brightness=/);
+});
+
+
+test("auto filter protects already bright and contrast-heavy footage from overprocessing", () => {
+  const grade = getAutoGrade({ brightness:  0.78, saturation: 0.88, contrast: 0.42, warmth: 0.02, shadowRatio: 0.01, highlightRatio: 0.03 }, "normal", 100);
+  assert.ok(grade.brightness < 0);
+  assert.ok(grade.contrast < 1.02);
+  assert.ok(grade.saturation < 1.08);
+});
+
+test("creative looks stay subtle and do not alter automatic exposure", () => {
+  const stats = { brightness: 0.42, saturation: 0.25, contrast: 0.12, warmth: 0.1, shadowRatio: 0.2, highlightRatio: 0.1 };
+  const normal = getAutoGrade(stats, "normal", 80);
+  for (const style of ["romantic", "sad", "fight", "comedy"]) {
+    const grade = getAutoGrade(stats, style, 80);
+    assert.equal(grade.brightness, normal.brightness);
+    assert.ok(Math.abs(grade.contrast - normal.contrast) <= 0.04);
+    assert.ok(grade.saturation >= 0.90 && grade.saturation <= 1.17);
+  }
 });

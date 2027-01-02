@@ -1,0 +1,159 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildEmotionBrainReport } from "../src/ai-brain.js";
+
+test("Visual AI Brain uses repeated visual evidence across a selected clip", () => {
+  const scenes = [2, 4, 6, 8].map((time) => ({
+    time,
+    predictions: [
+      { category: "fight", score: 0.48 },
+      { category: "sad", score: 0.12 },
+      { category: "romantic", score: 0.08 },
+      { category: "comedy", score: 0.06 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight",
+    scenes,
+    clips: [{ start: 0, duration: 10 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "fight");
+  assert.equal(report.clipReports[0].visualFrames, 4);
+  assert.equal(report.clipReports[0].visualSupport, 1);
+  assert.equal(report.mismatches, 0);
+  assert.equal(report.dialogueUsed, false);
+});
+
+test("one isolated visual spike cannot overrule several neutral or conflicting frames", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.5 }, { category: "sad", score: 0.2 }] },
+    { time: 3, predictions: [{ category: "fight", score: 0.1 }, { category: "sad", score: 0.2 }] },
+    { time: 5, predictions: [{ category: "fight", score: 0.1 }, { category: "sad", score: 0.22 }] },
+    { time: 7, predictions: [{ category: "fight", score: 0.1 }, { category: "sad", score: 0.21 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 10 }]
+  });
+  assert.notEqual(report.clipReports[0].inferredStyle, "fight");
+});
+
+test("visual disagreement is reported as uncertain instead of inventing an emotion", () => {
+  const scenes = [
+    { time: 2, predictions: [{ category: "sad", score: 0.30 }, { category: "romantic", score: 0.29 }] },
+    { time: 5, predictions: [{ category: "romantic", score: 0.31 }, { category: "sad", score: 0.30 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "sad", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+  assert.equal(report.uncertain, 1);
+});
+
+test("clips with no sampled frames remain uncertain", () => {
+  const report = buildEmotionBrainReport({
+    selectedStyle: "comedy",
+    scenes: [{ time: 20, predictions: [{ category: "comedy", score: 0.8 }] }],
+    clips: [{ start: 0, duration: 10 }]
+  });
+  assert.equal(report.clipReports[0].visualFrames, 0);
+  assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+});
+
+test("dialogue input is ignored; Visual AI Brain is strictly visual-only", () => {
+  const scenes = [2, 4, 6].map((time) => ({
+    time, predictions: [{ category: "romantic", score: 0.52 }, { category: "sad", score: 0.08 }]
+  }));
+  const first = buildEmotionBrainReport({
+    selectedStyle: "romantic", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  const second = buildEmotionBrainReport({
+    selectedStyle: "romantic", scenes, clips: [{ start: 0, duration: 8 }],
+    dialogueChunks: [{ start: 0, end: 8, text: "I miss you. Goodbye forever." }]
+  });
+  assert.deepEqual(second.clipReports, first.clipReports);
+  assert.equal(second.dialogueUsed, true);
+  assert.equal(second.dialogueEvidence.category, "sad");
+  assert.match(second.model, /visual-only/);
+});
+
+
+test("alternating confident styles do not combine into false temporal support", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.48 }, { category: "sad", score: 0.08 }] },
+    { time: 3, predictions: [{ category: "sad", score: 0.47 }, { category: "fight", score: 0.09 }] },
+    { time: 5, predictions: [{ category: "fight", score: 0.46 }, { category: "sad", score: 0.08 }] },
+    { time: 7, predictions: [{ category: "sad", score: 0.48 }, { category: "fight", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 10 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+  assert.equal(report.clipReports[0].visualSupport, 0);
+});
+
+test("duplicate prompts in one frame are averaged instead of double-counted", () => {
+  const scenes = [1, 3, 5].map((time) => ({
+    time,
+    predictions: [
+      { category: "comedy", score: 0.40 },
+      { category: "comedy", score: 0.42 },
+      { category: "sad", score: 0.08 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "comedy", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "comedy");
+  assert.equal(report.clipReports[0].visualSupport, 1);
+  assert.equal(report.clipReports[0].longestConsistentRun, 3);
+});
+
+
+test("visual support ratio is not divided by frame count twice", () => {
+  const scenes = [1, 3, 5, 7].map((time) => ({
+    time,
+    predictions: [
+      { category: "fight", score: 0.48 },
+      { category: "sad", score: 0.08 },
+      { category: "romantic", score: 0.04 },
+      { category: "comedy", score: 0.03 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "fight");
+  assert.equal(report.clipReports[0].visualSupport, 1);
+  assert.equal(report.clipReports[0].visualSupportFrames, 4);
+  assert.equal(report.clipReports[0].supportByStyle.fight, 1);
+});
+
+test("visual evidence separated by skipped sample intervals is not treated as continuous", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] },
+    { time: 3, predictions: [{ category: "sad", score: 0.42 }, { category: "fight", score: 0.08 }] },
+    { time: 5, predictions: [{ category: "sad", score: 0.42 }, { category: "fight", score: 0.08 }] },
+    { time: 11, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 12 }]
+  });
+  assert.equal(report.clipReports[0].visualSupportFrames, 2);
+  assert.equal(report.clipReports[0].longestConsistentRun, 1);
+  assert.equal(report.clipReports[0].inferredStyle, "uncertain");
+});
+
+test("dialogue evidence is reported separately and does not override visual classification", () => {
+  const scenes = [1, 3, 5].map((time) => ({
+    time, predictions: [{ category: "romantic", score: 0.52 }, { category: "sad", score: 0.08 }]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "romantic",
+    scenes,
+    clips: [{ start: 0, duration: 6 }],
+    dialogueChunks: [{ sourceText: "I miss you. Goodbye forever." }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "romantic");
+  assert.equal(report.dialogueEvidence.category, "sad");
+  assert.equal(report.dialogueUsed, true);
+});

@@ -1125,7 +1125,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                         worker.execute(() -> {
                             try {
                                 if (exportCancelled) throw new IllegalStateException("Android export was cancelled before saving the finished video.");
-                                int savedHeight = fallbackAttempt[0] >= 3 ? compatibilityShortEdge : outputHeight;
+                                int savedHeight = fallbackAttempt[0] == 4 ? compatibilityShortEdge : outputHeight;
                                 // A successful Transformer callback is not enough: some device codecs
                                 // can produce a truncated MP4 after a long multi-clip composition.
                                 // Refuse to publish a file that is materially shorter than the
@@ -1150,6 +1150,8 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 } else if (fallbackAttempt[0] == 2) {
                                     warnings.append("Android used compatibility mode; some optional color effects were removed.");
                                 } else if (fallbackAttempt[0] == 3) {
+                                    warnings.append("Android bypassed optional video effects to recover from a frame-processing error; original audio was retained.");
+                                } else if (fallbackAttempt[0] == 4) {
                                     warnings.append("Android used low-resolution compatibility export (" + compatibilityShortEdge + "p short edge) after higher-quality attempts failed.");
                                 }
                                 if (browserOnlyFinishingRequested) {
@@ -1222,29 +1224,12 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     error.addSuppressed(retryError);
                                 }
                             }
-                            // Final retry lowers output resolution to reduce encoder
-                            // surface size and memory pressure, retaining original audio/subtitles.
-                            if (fallbackAttempt[0] <= 2 && !lowResolutionItemsForFallback.isEmpty()) {
+                            // First bypass Media3's GL video-effect pipeline. Width/height
+                            // frame-processing exceptions often originate in Presentation/Crop,
+                            // not the H.264 encoder; lowering the resolution while retaining
+                            // those effects would repeat the same failing processing path.
+                            if (fallbackAttempt[0] <= 2 && !noVideoEffectsItemsForFallback.isEmpty()) {
                                 fallbackAttempt[0] = 3;
-                                try {
-                                    output.delete();
-                                    EditedMediaItemSequence lowResolutionSequence =
-                                        new EditedMediaItemSequence.Builder(lowResolutionItemsForFallback).build();
-                                    Transformer fallback = new Transformer.Builder(getContext())
-                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
-                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
-                                        .build();
-                                    activeTransformer = fallback;
-                                    fallback.addListener(this);
-                                    fallback.start(new Composition.Builder(lowResolutionSequence).build(), output.getAbsolutePath());
-                                    return;
-                                } catch (Exception retryError) {
-                                    error.addSuppressed(retryError);
-                                }
-                            }
-                            if (fallbackAttempt[0] <= 3 && !noVideoEffectsItemsForFallback.isEmpty()) {
-                                fallbackAttempt[0] = 4;
                                 try {
                                     output.delete();
                                     EditedMediaItemSequence safeSequence =
@@ -1257,6 +1242,27 @@ public class FridayNativeEditorPlugin extends Plugin {
                                     activeTransformer = fallback;
                                     fallback.addListener(this);
                                     fallback.start(new Composition.Builder(safeSequence).build(), output.getAbsolutePath());
+                                    return;
+                                } catch (Exception retryError) {
+                                    error.addSuppressed(retryError);
+                                }
+                            }
+                            // If the source-dimension path also fails, retry with a smaller
+                            // even-sized Presentation surface as the final compatibility path.
+                            if (fallbackAttempt[0] <= 3 && !lowResolutionItemsForFallback.isEmpty()) {
+                                fallbackAttempt[0] = 4;
+                                try {
+                                    output.delete();
+                                    EditedMediaItemSequence lowResolutionSequence =
+                                        new EditedMediaItemSequence.Builder(lowResolutionItemsForFallback).build();
+                                    Transformer fallback = new Transformer.Builder(getContext())
+                                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                        .setMaxDelayBetweenMuxerSamplesMs(120_000)
+                                        .build();
+                                    activeTransformer = fallback;
+                                    fallback.addListener(this);
+                                    fallback.start(new Composition.Builder(lowResolutionSequence).build(), output.getAbsolutePath());
                                     return;
                                 } catch (Exception retryError) {
                                     error.addSuppressed(retryError);

@@ -39,9 +39,10 @@ test("toSRT handles empty input", () => {
   assert.equal(toSRT(null), "");
 });
 
-test("transcript cleanup removes repeated phrase loops without rewriting words", () => {
-  assert.equal(cleanTranscriptText("Hello there friend Hello there friend,  hello   again ."), "Hello there friend, hello again.");
-  assert.equal(cleanTranscriptText("नमस्ते दुनिया नमस्ते दुनिया"), "नमस्ते दुनिया");
+test("transcript cleanup preserves intentional repeated words and phrases", () => {
+  assert.equal(cleanTranscriptText("Hello there friend Hello there friend,  hello   again ."), "Hello there friend Hello there friend, hello again.");
+  assert.equal(cleanTranscriptText("No, no! Go go!"), "No, no! Go go!");
+  assert.equal(cleanTranscriptText("नमस्ते दुनिया नमस्ते दुनिया"), "नमस्ते दुनिया नमस्ते दुनिया");
   assert.equal(cleanTranscriptText(""), "");
 });
 
@@ -52,7 +53,7 @@ test("normalized ASR chunks contain cleaned text and retain valid timestamps", (
       { timestamp: [2, 4], text: "नमस्ते दुनिया नमस्ते दुनिया" }
     ]
   }, 5);
-  assert.deepEqual(cues.map((cue) => cue.text), ["We are here", "नमस्ते दुनिया"]);
+  assert.deepEqual(cues.map((cue) => cue.text), ["We are here we are here", "नमस्ते दुनिया नमस्ते दुनिया"]);
   assert.ok(cues.every((cue) => cue.end > cue.start));
 });
 

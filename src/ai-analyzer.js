@@ -51,6 +51,14 @@ const LABELS = [
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
   { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
+  // Separate anime-medium evidence from the requested emotional editing style.
+  // These scores are diagnostics only; they never veto a valid style match.
+  { key: "media:anime", text: "a Japanese 2D anime animation frame, hand-drawn or digitally illustrated characters with stylized line art and cel shading" },
+  { key: "media:anime", text: "a frame from a Japanese animated anime series or anime film, illustrated characters and animated backgrounds" },
+  { key: "media:anime", text: "a stylized anime screenshot with drawn character designs, expressive animated eyes and illustrated scenery" },
+  { key: "media:live-action", text: "a live action camera frame showing real human actors and a photographed physical environment, not animation" },
+  { key: "media:live-action", text: "a real-world filmed scene with photographic skin texture, natural camera footage and human performers, not anime" },
+  { key: "media:live-action", text: "a photograph or live action movie frame of real people rather than drawn or animated characters" },
 ];
 
 let classifierPromise;
@@ -658,6 +666,24 @@ export async function analyzeScenes(file, options = {}) {
           category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
         };
       });
+      // Anime-medium detection is reported independently from emotion/style.
+      // It is a CLIP similarity comparison, not a verified animation detector.
+      const mediaScores = ["anime", "live-action"].map((medium) => {
+        const values = scored.filter((item) => item.category === "media:" + medium)
+          .map((item) => Number(item.score) || 0).sort((a, b) => b - a);
+        const strongest = values.slice(0, 2);
+        return { medium, score: strongest.length
+          ? Number((strongest.reduce((sum, value) => sum + value, 0) / strongest.length).toFixed(5))
+          : 0 };
+      }).sort((a, b) => b.score - a.score);
+      const animeLead = (mediaScores[0]?.score || 0) - (mediaScores[1]?.score || 0);
+      const animeEvidence = {
+        medium: animeLead >= 0.025 ? mediaScores[0].medium : "uncertain",
+        animeScore: mediaScores.find((item) => item.medium === "anime")?.score || 0,
+        liveActionScore: mediaScores.find((item) => item.medium === "live-action")?.score || 0,
+        margin: Number(animeLead.toFixed(5)),
+        evidenceType: "CLIP prompt similarity; not a dedicated anime detector"
+      };
       // Keep candidate combat actions separate from the broad fight style.
       // These are per-frame visual hypotheses, not temporally verified actions.
       const actionPredictions = ["punch", "kick", "dodge", "block", "impact"].map((action) => {
@@ -729,6 +755,7 @@ export async function analyzeScenes(file, options = {}) {
         // A higher threshold avoids shrinking valid action-shot intervals.
         sceneChange: frameDifference >= 0.30,
         predictions: topPredictions,
+        animeEvidence,
         emotionPredictions,
         actionPredictions,
         actionEvidenceType: "single-frame CLIP combat cue; not temporal action recognition",

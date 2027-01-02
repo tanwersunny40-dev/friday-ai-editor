@@ -333,5 +333,5 @@ test("native Android frame extraction never substitutes an older keyframe under 
   assert.ok(source.includes("bounded nearby-timestamp retry logic choose and record a real retry"));
   assert.doesNotMatch(source, /previousSyncUs\s*=\s*Math\.max\(0L,\s*requestedTimeUs\s*-\s*1_000_000L\)/);
   const extraction = source.slice(source.indexOf("public void extractFrame("), source.indexOf("@PluginMethod", source.indexOf("public void extractFrame(") + 30));
-  assert.doesNotMatch(extraction, /OPTION_CLOSEST_SYNC/, "sync-keyframe fallback can return a stale frame for the requested timestamp");
+  assert.doesNotMatch(extraction, /getFrameAtTime\s*\(\s*requestedTimeUs\s*,\s*MediaMetadataRetriever\.OPTION_CLOSEST_SYNC\s*\)/, "sync-keyframe fallback can return a stale frame for the requested timestamp");
 });

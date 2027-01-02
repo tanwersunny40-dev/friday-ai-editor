@@ -144,10 +144,55 @@ function visualEvidence(scenes, start, end) {
     (frames.length === 1 || longestRun >= 2)
       ? bestStyle : "uncertain";
 
+  // A single CLIP frame is not enough to call a punch or kick. Build
+  // conservative temporal candidates only from consecutive, nearby samples
+  // that independently name the same action and contain local motion evidence.
+  const temporalActionCandidates = [];
+  for (const action of actionTypes) {
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        temporalActionCandidates.push({
+          action,
+          start: Number(Number(run[0].time).toFixed(3)),
+          end: Number(Number(run[run.length - 1].time).toFixed(3)),
+          samples: run.length,
+          meanCueScore: Number((run.reduce((sum, item) => sum + item.score, 0) / run.length).toFixed(5)),
+          meanFrameDifference: Number((run.reduce((sum, item) => sum + item.motion, 0) / run.length).toFixed(5))
+        });
+      }
+      run = [];
+    };
+    for (let index = 0; index < frames.length; index++) {
+      const frame = frames[index];
+      const cue = (Array.isArray(frame.actionPredictions) ? frame.actionPredictions : [])
+        .find((item) => item?.action === action);
+      const score = clamp(cue?.score);
+      const motion = Number(frame.frameDifference);
+      const hasMotion = frame.motionEvidenceValid === true &&
+        Number.isFinite(motion) && motion >= 0.025 &&
+        frame.sceneChange !== true;
+      const previous = frames[index - 1];
+      const adjacent = index === 0 || (
+        previous && Number(frame.time) > Number(previous.time) &&
+        expectedSpacing > 0 &&
+        Number(frame.time) - Number(previous.time) <= expectedSpacing * 1.6
+      );
+      if (score >= 0.18 && hasMotion && adjacent) {
+        run.push({ time: Number(frame.time), score, motion });
+      } else {
+        flush();
+        if (score >= 0.18 && hasMotion) run = [{ time: Number(frame.time), score, motion }];
+      }
+    }
+    flush();
+  }
+
   return {
     scores,
     emotionScores,
     actionScores,
+    temporalActionCandidates,
     visualSequence: frames.map((frame, index) => {
       const scores = perFrame[index];
       const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
@@ -229,7 +274,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visibleCombatActionScores: visual.actionScores,
       visualSequence: visual.visualSequence,
       storyContextEvidence: "Chronological sampled visual labels only; no plot, character-goal or causal story reasoning",
-      combatActionEvidence: "Single-frame CLIP cues aggregated over sampled frames; not verified action sequences",
+      combatActionEvidence: "CLIP action cues plus adjacent-sample motion candidates; not a dedicated temporal action model and not proof of a punch or kick",
+      temporalCombatActionCandidates: visual.temporalActionCandidates,
       visualSupport: Number(visual.support.toFixed(3)),
       visualSupportFrames: visual.supportFrameCount,
       visualEvidenceDensity: Number((visual.supportFrameCount / Math.max(1, visual.frames)).toFixed(3)),

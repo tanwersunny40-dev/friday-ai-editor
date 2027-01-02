@@ -239,3 +239,23 @@ test("prediction ranking overrides a stale primary category label", () => {
   const comedy = chooseStyleClips(result, 4, 12, "comedy");
   assert.equal(comedy.clips[0].category, "comedy");
 });
+
+
+test("clip selector rejects a near-tie between requested and competing styles", () => {
+  const ambiguous = {
+    scenes: [
+      scene(5, "romantic", 0.31, { predictions: [
+        { category: "romantic", score: 0.31 },
+        { category: "sad", score: 0.30 },
+        { category: "other", score: 0.10 }
+      ] }),
+      scene(15, "romantic", 0.32, { predictions: [
+        { category: "romantic", score: 0.32 },
+        { category: "sad", score: 0.30 },
+        { category: "other", score: 0.10 }
+      ] })
+    ],
+    ranking: [{ category: "romantic" }, { category: "sad" }]
+  };
+  assert.throws(() => chooseStyleClips(ambiguous, 5, 25, "romantic"), /No clear romantic moments/);
+});

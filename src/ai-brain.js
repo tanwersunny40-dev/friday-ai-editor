@@ -106,9 +106,11 @@ function visualEvidence(scenes, start, end) {
   }
   commitRun();
   if (longestRunStyle !== bestStyle) longestRun = 0;
-  for (const style of STYLES) supportByStyle[style] = supportCounts[style] / frames.length;
+  // Report all confident frames as support, even when separated by a gap.
+  // Temporal continuity remains a separate gate via longestRun below.
+  for (const style of STYLES) supportByStyle[style] = rawSupportCounts[style] / frames.length;
   const support = supportByStyle[bestStyle];
-  const supportFrameCount = supportCounts[bestStyle];
+  const supportFrameCount = rawSupportCounts[bestStyle];
   const minimumSupportFrames = frames.length === 1 ? 1 : 2;
   const strongestStyle = bestScore >= 0.12 && lead >= 0.025 &&
     support >= 0.25 && supportFrameCount >= minimumSupportFrames &&

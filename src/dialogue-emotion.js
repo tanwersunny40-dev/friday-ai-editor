@@ -55,13 +55,14 @@ export function scoreDialogueEmotion(chunks) {
     .map((chunk) => normalize(chunk?.sourceText || chunk?.text))
     .filter(Boolean);
   const transcript = source.join(" ");
-  const hindiNegatedRomantic = /(?:प्यार|मोहब्बत|पसंद)\\s*(?:नहीं|मत|ना)\\s*(?:करता|करती|करते|है|हूँ|होता|होती)?/u.test(transcript) || /(?:नहीं|मत|ना)\\s*(?:प्यार|मोहब्बत|पसंद)/u.test(transcript);
+  const hindiNegatedRomantic = /(?:प्यार|मोहब्बत|पसंद)\s*(?:नहीं|मत|ना)\s*(?:करता|करती|करते|है|हूँ|होता|होती)?/u.test(transcript) || /(?:नहीं|मत|ना)\s*(?:प्यार|मोहब्बत|पसंद)/u.test(transcript);
   const scores = { romantic: 0, sad: 0, fight: 0, comedy: 0 };
   const evidence = { romantic: [], sad: [], fight: [], comedy: [] };
   for (const [category, phrases] of Object.entries(PHRASES)) {
     for (const phrase of phrases) {
       const normalizedPhrase = normalize(phrase);
       if (!normalizedPhrase || !transcript.includes(normalizedPhrase) ||
+          (category === "romantic" && hindiNegatedRomantic) ||
           isNegated(transcript, normalizedPhrase)) continue;
       // Count each phrase once to stop repeated ASR lines from dominating.
       scores[category] += 1;

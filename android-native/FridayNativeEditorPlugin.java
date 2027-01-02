@@ -1130,10 +1130,16 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 // can produce a truncated MP4 after a long multi-clip composition.
                                 // Refuse to publish a file that is materially shorter than the
                                 // montage timeline Friday assembled from the selected clips.
-                                long reportedDurationMs = exportResult.durationMs;
+                                // Verify the actual MP4 container, not only Transformer callback metadata.
+                                // Some codec paths report durationMs=0 even when output exists; accepting
+                                // that value would bypass the truncated-montage guard.
+                                long reportedDurationMs = readRenderedDurationMs(output);
                                 long allowedShortfallMs = Math.max(2000L,
                                     Math.round(expectedMontageDurationMs * 0.03));
-                                if (expectedMontageDurationMs > 0 && reportedDurationMs > 0 &&
+                                if (reportedDurationMs <= 0) {
+                                    throw new IllegalStateException("Android completed the export callback, but the rendered MP4 has no readable duration. The incomplete video was not saved.");
+                                }
+                                if (expectedMontageDurationMs > 0 &&
                                     reportedDurationMs + allowedShortfallMs < expectedMontageDurationMs) {
                                     throw new IllegalStateException("Android rendered only " + reportedDurationMs +
                                         " ms of the expected " + expectedMontageDurationMs +
@@ -1142,7 +1148,7 @@ public class FridayNativeEditorPlugin extends Plugin {
                                 Uri saved = saveToMovies(output, savedHeight, sourceHasAudio);
                                 JSObject result = new JSObject();
                                 result.put("uri", saved.toString());
-                                result.put("durationMs", exportResult.durationMs);
+                                result.put("durationMs", reportedDurationMs);
                                 result.put("fileName", displayName(saved));
                                 StringBuilder warnings = new StringBuilder();
                                 if (fallbackAttempt[0] == 1) {
@@ -1384,6 +1390,19 @@ public class FridayNativeEditorPlugin extends Plugin {
             cause = cause.getCause();
         }
         return details.toString();
+    }
+
+    private long readRenderedDurationMs(File file) throws Exception {
+        if (file == null || !file.isFile() || file.length() < 1024) {
+            throw new IllegalStateException("The rendered MP4 is missing or too small to inspect.");
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            return parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) {}
+        }
     }
 
     private void validateVideoFile(File file, boolean requireAudioTrack) throws Exception {

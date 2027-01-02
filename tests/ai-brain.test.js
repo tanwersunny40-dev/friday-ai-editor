@@ -185,3 +185,21 @@ test("duplicate timestamps do not count as independent visual votes", () => {
   assert.equal(report.clipReports[0].visualFrames, 2);
   assert.equal(report.clipReports[0].visualSupportFrames, 2);
 });
+
+
+test("Visual AI Brain exposes evidence density and competing-style diagnostics", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] },
+    { time: 3, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] },
+    { time: 5, predictions: [{ category: "sad", score: 0.45 }, { category: "fight", score: 0.08 }] },
+    { time: 7, predictions: [{ category: "sad", score: 0.45 }, { category: "fight", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  const clip = report.clipReports[0];
+  assert.equal(clip.visualEvidenceDensity, 0.5);
+  assert.equal(clip.temporalConsistency, clip.visualSupport);
+  assert.equal(clip.competingStyle, "sad");
+  assert.equal(clip.visualConfidence, "moderate");
+});

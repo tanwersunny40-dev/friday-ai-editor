@@ -730,9 +730,9 @@ async function analyzeVideo() {
     const result = await analyzeScenes(state.video, {
       ...(state.nativeVideoUri ? {
         duration: state.nativeMetadata.duration,
-        nativeFrameProvider: async (time) => (await NativeEditor.extractFrame({
+        nativeFrameProvider: async (time) => await NativeEditor.extractFrame({
           uri: state.nativeVideoUri, time
-        })).base64
+        })
       } : { videoElement: $("preview") }),
       shouldCancel: () => state.cancelRequested,
       onProgress: (event) => {

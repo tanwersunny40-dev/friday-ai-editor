@@ -14,32 +14,42 @@ export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
   const saturation = clamp(stats.saturation, 0, 1, 0.3);
   const contrast = clamp(stats.contrast, 0, 0.5, 0.18);
   const warmth = clamp(stats.warmth, -1, 1, 0);
-
-  // Use both average exposure and the amount of crushed shadows/clipped
-  // highlights. This avoids blindly brightening a frame whose average is dark
-  // only because it intentionally contains a large night sky or silhouette.
   const shadowRatio = clamp(stats.shadowRatio, 0, 1, 0);
   const highlightRatio = clamp(stats.highlightRatio, 0, 1, 0);
-  const shadowLift = Math.min(0.042, shadowRatio * 0.075) * (brightness < 0.48 ? 1 : 0.45);
-  const highlightPull = Math.min(0.038, highlightRatio * 0.085);
-  const exposure = clamp((0.47 - brightness) * 0.20 + shadowLift - highlightPull, -0.075, 0.075, 0) * amount;
-  const contrastTarget = clamp(1.045 + (0.19 - contrast) * 0.20 - highlightRatio * 0.035, 0.985, 1.10, 1);
-  let saturationTarget = clamp(1.04 + (0.32 - saturation) * 0.25 - highlightRatio * 0.025, 0.92, 1.12, 1);
-  let red = 1 + clamp(-warmth * 0.045, -0.035, 0.035, 0);
-  let blue = 1 - clamp(-warmth * 0.045, -0.035, 0.035, 0);
 
-  // Small creative bias only; style should not destroy the source palette.
-  if (style === "sad") { saturationTarget *= 0.96; blue += 0.012; }
-  if (style === "romantic") { saturationTarget *= 1.015; red += 0.012; }
-  if (style === "comedy") saturationTarget *= 1.025;
-  const finalContrast = 1 + (contrastTarget * (style === "fight" ? 1.025 : 1) - 1) * amount;
+  // Exposure adapts to the whole frame but is restrained when only a small
+  // portion is dark/bright. Protect clipped highlights and lift crushed blacks.
+  const underExposure = (0.46 - brightness) * 0.22;
+  const overExposure = (brightness - 0.61) * 0.17;
+  const shadowLift = Math.min(0.052, shadowRatio * 0.085) * (brightness < 0.52 ? 1 : 0.35);
+  const highlightPull = Math.min(0.052, highlightRatio * 0.095);
+  const exposureTarget = clamp(underExposure - overExposure + shadowLift - highlightPull, -0.085, 0.085, 0);
+
+  // Keep contrast gentle for already-contrasty footage and avoid crushing
+  // dark anime frames. Saturation correction is strongest only when needed.
+  const contrastTarget = clamp(1.035 + (0.17 - contrast) * 0.22 - shadowRatio * 0.025 - highlightRatio * 0.035, 0.985, 1.095, 1);
+  let saturationTarget = clamp(1.035 + (0.34 - saturation) * 0.28 - highlightRatio * 0.045, 0.90, 1.14, 1);
+
+  // Subtle automatic white-balance correction; never aggressively recolor
+  // intentional warm/cool lighting.
+  const castCorrection = clamp(-warmth * 0.035, -0.028, 0.028, 0);
+  let redTarget = 1 + castCorrection;
+  let blueTarget = 1 - castCorrection;
+
+  // Creative looks are deliberately secondary to correction and preserve
+  // recognizable source colors across Romantic, Sad, Fight and Comedy.
+  if (style === "sad") { saturationTarget *= 0.94; blueTarget += 0.009; }
+  if (style === "romantic") { saturationTarget *= 1.025; redTarget += 0.012; }
+  if (style === "comedy") saturationTarget *= 1.035;
+  const contrastStyle = style === "fight" ? 1.035 : 1;
+  const finalContrast = 1 + (contrastTarget * contrastStyle - 1) * amount;
   const finalSaturation = 1 + (clamp(saturationTarget, 0.92, 1.16, 1) - 1) * amount;
   return {
-    brightness: exposure,
+    brightness: exposureTarget * amount,
     contrast: finalContrast,
     saturation: finalSaturation,
-    red: 1 + (red - 1) * amount,
-    blue: 1 + (blue - 1) * amount
+    red: 1 + (redTarget - 1) * amount,
+    blue: 1 + (blueTarget - 1) * amount
   };
 }
 

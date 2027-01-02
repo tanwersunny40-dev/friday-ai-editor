@@ -81,6 +81,14 @@ test("Friday enables Hindi and English subtitles by default in the editor", asyn
   assert.match(main, /Automatic Hindi \+ English Subtitles/);
 });
 
+
+test("subtitle formatter normalizes actual and escaped line endings", () => {
+  const actual = formatSubtitleText("नमस्ते दुनिया\\nHello world", 36);
+  const escaped = formatSubtitleText("नमस्ते दुनिया\\\\nHello world", 36);
+  assert.equal(actual, "नमस्ते दुनिया\\nHello world");
+  assert.equal(escaped, "नमस्ते दुनिया\\nHello world");
+});
+
 test("subtitle downmix avoids phase cancellation between stereo channels", () => {
   const left = Float32Array.from([0.5, -0.5, 0.25, -0.25]);
   const right = Float32Array.from([-0.5, 0.5, -0.25, 0.25]);

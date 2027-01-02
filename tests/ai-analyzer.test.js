@@ -210,7 +210,7 @@ test("anime visual prompts distinguish grief, active combat and concrete comedy 
 test("sampling diagnostics match the actual desktop frame caps", async () => {
   const source = await import("node:fs/promises");
   const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
-  assert.match(analyzer, /Android frame limits are 12 \(reported memory <=2 GB\), 128 \(<=4 GB\), 144 \(<=6 GB\) and 176 \(>6 GB\)/);
+  assert.match(analyzer, /Android frame limits are 12 \(reported memory <=2 GB\), 160 \(<=4 GB\), 192 \(<=6 GB\) and 224 \(>6 GB\)/);
   assert.match(analyzer, /Desktop limits are 12, 40 and 64 frames/);
   assert.doesNotMatch(analyzer, /Desktop limits are 12, 32 and 48 frames/);
 });

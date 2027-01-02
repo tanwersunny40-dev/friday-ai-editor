@@ -38,6 +38,17 @@ function visualEvidence(scenes, start, end) {
 
   const perFrame = frames.map(frameStyleScores);
   const emotionTypes = ["tears", "anger", "pain", "joy"];
+  const actionTypes = ["punch", "kick", "dodge", "block", "impact"];
+  const actionScores = Object.fromEntries(actionTypes.map((action) => {
+    const values = frames.map((frame) => {
+      const match = (Array.isArray(frame.actionPredictions) ? frame.actionPredictions : [])
+        .find((item) => item?.action === action);
+      return clamp(match?.score);
+    });
+    return [action, values.length
+      ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(5))
+      : 0];
+  }));
   const emotionScores = Object.fromEntries(emotionTypes.map((emotion) => {
     const values = frames.map((frame) => {
       const match = (Array.isArray(frame.emotionPredictions) ? frame.emotionPredictions : [])
@@ -136,6 +147,7 @@ function visualEvidence(scenes, start, end) {
   return {
     scores,
     emotionScores,
+    actionScores,
     supportByStyle: Object.fromEntries(STYLES.map((style) => [
       style, Number(supportByStyle[style].toFixed(3))
     ])),
@@ -198,6 +210,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visualScores: visual.scores,
       visibleEmotionScores: visual.emotionScores,
       visibleEmotionEvidence: "CLIP similarity cues, not calibrated emotion probabilities",
+      visibleCombatActionScores: visual.actionScores,
+      combatActionEvidence: "Single-frame CLIP cues aggregated over sampled frames; not verified action sequences",
       visualSupport: Number(visual.support.toFixed(3)),
       visualSupportFrames: visual.supportFrameCount,
       visualEvidenceDensity: Number((visual.supportFrameCount / Math.max(1, visual.frames)).toFixed(3)),

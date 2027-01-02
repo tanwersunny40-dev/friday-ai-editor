@@ -40,17 +40,17 @@ function normalize(text) {
 function isNegated(transcript, phrase) {
   const index = transcript.indexOf(phrase);
   if (index < 0) return false;
-  const before = transcript.slice(Math.max(0, index - 48), index).split(" ").filter(Boolean).slice(-4);
-  const after = transcript.slice(index + phrase.length, index + phrase.length + 32).split(" ").filter(Boolean).slice(0, 3);
-  const negations = new Set(["not", "never", "no", "dont", "don't", "didnt", "didn't", "cannot", "can't", "नहीं", "मत", "ना"]);
-  // Hindi negation commonly follows the emotion phrase ("प्यार नहीं करता").
-  // Check the immediate token window explicitly, including joined punctuation.
-  const nearby = transcript.slice(Math.max(0, index - 64), index + phrase.length + 48);
-  const nearbyWords = normalize(nearby).split(" ").filter(Boolean);
-  const hasHindiNegation = nearbyWords.some((word) =>
-    word === "नहीं" || word === "मत" || word === "ना"
-  );
-  return hasHindiNegation || before.some((word) => negations.has(word)) || after.some((word) => negations.has(word));
+  const before = transcript.slice(0, index).trim().split(" ").filter(Boolean).slice(-3);
+  const after = transcript.slice(index + phrase.length).trim().split(" ").filter(Boolean).slice(0, 3);
+  const englishNegations = new Set(["not", "never", "no", "dont", "don't", "didnt", "didn't", "cannot", "can't", "isnt", "isn't", "wasnt", "wasn't"]);
+  const hindiNegations = new Set(["नहीं", "मत", "ना"]);
+  // Only inspect tokens directly attached to the matched phrase. A negation
+  // elsewhere in the same Whisper segment must not cancel unrelated dialogue.
+  const englishBefore = before.slice(-2).some((word) => englishNegations.has(word));
+  const englishAfter = after.slice(0, 2).some((word) => englishNegations.has(word));
+  const hindiBefore = before.slice(-2).some((word) => hindiNegations.has(word));
+  const hindiAfter = after.slice(0, 2).some((word) => hindiNegations.has(word));
+  return englishBefore || englishAfter || hindiBefore || hindiAfter;
 }
 
 export function scoreDialogueEmotion(chunks) {

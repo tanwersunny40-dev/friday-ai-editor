@@ -286,3 +286,12 @@ test("frame retry timestamps remain bounded near the beginning and end", () => {
   assert.ok(getFrameRetryTimes(59.9, 60, 8).every((time) => time >= 0.05 && time <= 59.85));
   assert.deepEqual(getFrameRetryTimes(NaN, 60, 8), []);
 });
+
+test("frame retry timestamps never exceed very short source durations", () => {
+  assert.deepEqual(getFrameRetryTimes(0.1, 0.2, 1), []);
+  assert.deepEqual(getFrameRetryTimes(0.2, 0.4, 1), []);
+  const retries = getFrameRetryTimes(0.5, 0.6, 1);
+  assert.ok(retries.every((time) => time >= 0.05 && time <= 0.55));
+  assert.ok(retries.every((time) => Math.abs(time - 0.5) >= 0.2));
+  assert.deepEqual(getFrameRetryTimes(0.7, 0.6, 1), []);
+});

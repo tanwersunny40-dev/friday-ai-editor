@@ -52,3 +52,15 @@ test("Hindi negation after a phrase blocks a false romantic match", () => {
   assert.equal(hindi.category, "uncertain");
   assert.equal(hindi.matchedPhrases, 0);
 });
+
+test("Hindi negation is local and does not cancel a separate positive phrase", () => {
+  const result = scoreDialogueEmotion([{ sourceText: "मैं तुमसे प्यार नहीं करता। लेकिन मेरी जान, तुम खास हो।" }]);
+  assert.equal(result.scores.romantic, 2);
+  assert.equal(result.category, "romantic");
+});
+
+test("an unrelated later Hindi negation does not cancel earlier English emotion", () => {
+  const result = scoreDialogueEmotion([{ sourceText: "I love you. वह नहीं आया।" }]);
+  assert.equal(result.scores.romantic, 1);
+  assert.equal(result.category, "uncertain");
+});

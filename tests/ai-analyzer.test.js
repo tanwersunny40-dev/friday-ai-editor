@@ -144,7 +144,7 @@ test("frame-difference evidence is ignored across missing or distant samples", (
   assert.equal(calculateFrameDifference(previous, [255, 255], 10, 20, 10), 0);
 });
 
-test("visual category scoring uses consensus from the two strongest prompts", async () => {
+test("visual category scoring uses consensus from the three strongest prompts", async () => {
   const { aggregateCategorySimilarities } = await import("../src/ai-analyzer.js");
   const scores = aggregateCategorySimilarities([
     { category: "fight", score: 0.90 },
@@ -158,8 +158,8 @@ test("visual category scoring uses consensus from the two strongest prompts", as
     { category: "other", score: 0.20 },
     { category: "other", score: 0.18 }
   ]);
-  assert.equal(scores.get("fight"), 0.5);
-  assert.equal(scores.get("sad"), 0.405);
+  assert.equal(scores.get("fight"), 0.36);
+  assert.equal(scores.get("sad"), 0.2966666666666667);
   assert.equal(scores.get("other"), 0.19);
 });
 

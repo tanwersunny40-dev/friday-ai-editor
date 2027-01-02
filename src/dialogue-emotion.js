@@ -33,7 +33,7 @@ const PHRASES = {
 
 function normalize(text) {
   return String(text || "").normalize("NFC").toLocaleLowerCase()
-    .replace(/[’]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, " ")
+    .replace(/[’]/g, "'").replace(/[^\p{L}\p{M}\p{N}' ]+/gu, " ")
     .replace(/\s+/g, " ").trim();
 }
 

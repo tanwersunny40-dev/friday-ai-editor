@@ -126,7 +126,7 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   const frameLimit = isAndroid
     ? (memory <= 2 ? 12 : memory <= 4 ? 160 : memory <= 6 ? 192 : 224)
     : (memory <= 2 ? 12 : memory <= 4 ? 40 : 64);
-  const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 10 : memory <= 6 ? 10 : 8;
+  const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 10 : memory <= 6 ? 9 : 8;
   const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(duration / targetInterval)));
   return {
     memoryTier: memory,

@@ -356,6 +356,36 @@ async function detectFaceSignals(canvas) {
   } catch { return { available: false, count: 0, width: canvas.width, height: canvas.height, faces: [] }; }
 }
 
+function makeFaceCropImages(canvas, faceSignals) {
+  if (!faceSignals?.available || !Array.isArray(faceSignals.faces)) return [];
+  const largestFaces = [...faceSignals.faces]
+    .filter((face) => Number(face.width) > 0 && Number(face.height) > 0)
+    .sort((a, b) => (b.width * b.height) - (a.width * a.height))
+    .slice(0, 2);
+  return largestFaces.map((face) => {
+    const paddingX = face.width * 0.28;
+    const paddingY = face.height * 0.35;
+    const x = Math.max(0, Math.floor(face.x - paddingX));
+    const y = Math.max(0, Math.floor(face.y - paddingY));
+    const width = Math.min(canvas.width - x, Math.ceil(face.width + paddingX * 2));
+    const height = Math.min(canvas.height - y, Math.ceil(face.height + paddingY * 2));
+    if (width < 8 || height < 8) return null;
+    const crop = document.createElement("canvas");
+    crop.width = 160;
+    crop.height = 160;
+    const context = crop.getContext("2d");
+    if (!context) return null;
+    context.fillStyle = "#777";
+    context.fillRect(0, 0, crop.width, crop.height);
+    const scale = Math.min(crop.width / width, crop.height / height);
+    const drawWidth = width * scale;
+    const drawHeight = height * scale;
+    context.drawImage(canvas, x, y, width, height,
+      (crop.width - drawWidth) / 2, (crop.height - drawHeight) / 2, drawWidth, drawHeight);
+    return crop.toDataURL("image/jpeg", 0.78);
+  }).filter(Boolean);
+}
+
 async function captureFrame(video, time) {
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -404,7 +434,9 @@ async function captureFrame(video, time) {
         0.0722 * pixels[offset + 2]
       ));
     }
-    return { image, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals: await detectFaceSignals(canvas) };
+    const faceSignals = await detectFaceSignals(canvas);
+    const faceCropImages = makeFaceCropImages(canvas, faceSignals);
+    return { image, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals, faceCropImages };
   } catch (error) {
     throw new Error("Could not capture decoded video frame: " + (error?.message || error));
   }
@@ -472,7 +504,8 @@ async function captureNativeFrame(framePayload) {
       ? Number((smileValues.reduce((sum, value) => sum + value, 0) / smileValues.length).toFixed(3))
       : null
   };
-  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals, expressionSignals };
+  const faceCropImages = makeFaceCropImages(canvas, faceSignals);
+  return { image: "data:image/jpeg;base64," + base64, sample, visualStats: measureVisualStats(pixels, canvas.width, canvas.height), faceSignals, faceCropImages, expressionSignals };
 }
 
 export async function analyzeScenes(file, options = {}) {
@@ -579,10 +612,33 @@ export async function analyzeScenes(file, options = {}) {
       onProgress({ stage: "classify", current: i + 1, total: frameCount });
       const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
       checkCancelled(options);
-      const scored = predictions.map((prediction) => ({
-        ...prediction,
-        category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
-      }));
+      // Face crops add expression-level visual evidence without allowing a
+      // close-up to erase the surrounding scene context. Limit to two faces
+      // per sample to keep inference bounded on Android.
+      let facePredictions = [];
+      for (const faceImage of (frame.faceCropImages || []).slice(0, 2)) {
+        checkCancelled(options);
+        const faceResult = await withTimeout(
+          classifier(faceImage, LABELS.map((item) => item.text)),
+          30000,
+          "AI face-expression classification"
+        );
+        facePredictions.push(...faceResult);
+      }
+      const fullScores = new Map(predictions.map((item) => [item.label, Number(item.score) || 0]));
+      const faceScores = new Map();
+      for (const item of facePredictions) {
+        faceScores.set(item.label, (faceScores.get(item.label) || 0) + (Number(item.score) || 0));
+      }
+      const faceCount = Math.max(1, Math.min(2, frame.faceCropImages?.length || 0));
+      const scored = predictions.map((prediction) => {
+        const faceScore = facePredictions.length ? (faceScores.get(prediction.label) || 0) / faceCount : 0;
+        return {
+          ...prediction,
+          score: facePredictions.length ? Number(((Number(prediction.score) || 0) * 0.72 + faceScore * 0.28).toFixed(6)) : prediction.score,
+          category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
+        };
+      });
       // Use the two strongest independent descriptions per category.
       // This reduces one-prompt false positives while retaining repeatable matches.
       const categoryScores = aggregateCategorySimilarities(scored);
@@ -628,6 +684,8 @@ export async function analyzeScenes(file, options = {}) {
         motionEvidenceValid,
         visualStats: frame.visualStats,
         faceSignals: frame.faceSignals,
+        faceCropsAnalyzed: (frame.faceCropImages || []).length,
+        faceExpressionModel: (frame.faceCropImages || []).length ? "CLIP face-crop visual evidence blended with full-scene context" : "unavailable",
         // ML Kit exposes smile/eye openness cues on Android. These are raw
         // expression observations, not a claim that a smile means comedy or
         // that a neutral face means sadness.

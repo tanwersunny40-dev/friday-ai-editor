@@ -180,10 +180,17 @@ export function downmixAudioChannels(channels) {
 }
 
 export function formatSubtitleText(value, maxLineLength = 36) {
-  const raw = String(value || "").replace(/\\r\\n?/g, "\\n").trim();
+  // Accept both real line endings and escaped "\\n" sequences from
+  // bilingual subtitle strings. Normalize before wrapping so Hindi and
+  // English remain on separate display lines in the burned-in MP4.
+  const raw = String(value || "")
+    .replace(/\\\\r\\\\n?/g, "\n")
+    .replace(/\\\\n/g, "\n")
+    .replace(/\\r\\n?/g, "\n")
+    .trim();
   if (!raw) return "";
   const limit = Math.max(12, Math.min(60, Math.floor(Number(maxLineLength) || 36)));
-  return raw.split("\\n").map((paragraph) => {
+  return raw.split("\n").map((paragraph) => {
     const words = paragraph.trim().split(/\\s+/).filter(Boolean);
     const lines = [];
     let line = "";
@@ -193,8 +200,8 @@ export function formatSubtitleText(value, maxLineLength = 36) {
       else { lines.push(line); line = word; }
     }
     if (line) lines.push(line);
-    return lines.join("\\n");
-  }).filter(Boolean).join("\\n");
+    return lines.join("\n");
+  }).filter(Boolean).join("\n");
 }
 
 export function normalizeChunks(result, duration) {

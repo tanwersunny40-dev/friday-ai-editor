@@ -138,11 +138,43 @@ function visualEvidence(scenes, start, end) {
   };
 }
 
-export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle = "mixed", dialogueChunks = [] } = {}) {
+function mapDialogueToSource(dialogueChunks, clips, timeline) {
+  if (!Array.isArray(dialogueChunks)) return [];
+  if (timeline !== "montage") return dialogueChunks;
+  const mapped = [];
+  let offset = 0;
+  for (let clipIndex = 0; clipIndex < clips.length; clipIndex++) {
+    const clip = clips[clipIndex];
+    const speed = Math.max(0.25, Number(clip?.speed) || 1);
+    const montageDuration = Number(clip?.duration) / speed;
+    const montageEnd = offset + montageDuration;
+    for (const chunk of dialogueChunks) {
+      const start = Number(chunk?.start), end = Number(chunk?.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+      const overlapStart = Math.max(offset, start);
+      const overlapEnd = Math.min(montageEnd, end);
+      if (overlapEnd <= overlapStart) continue;
+      mapped.push({
+        ...chunk,
+        start: Number(clip.start) + (overlapStart - offset) * speed,
+        end: Number(clip.start) + (overlapEnd - offset) * speed,
+        sourceText: chunk.sourceText || chunk.text,
+        clipIndex
+      });
+    }
+    offset = montageEnd;
+  }
+  return mapped;
+}
+
+export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle = "mixed", dialogueChunks = [], dialogueTimeline = "source" } = {}) {
+  const sourceDialogue = mapDialogueToSource(dialogueChunks, clips, dialogueTimeline);
   const clipReports = clips.map((clip, index) => {
     const start = clamp(clip?.start, 0, Number.MAX_SAFE_INTEGER);
     const duration = clamp(clip?.duration, 0, Number.MAX_SAFE_INTEGER);
     const visual = visualEvidence(scenes, start, start + duration);
+    const clipDialogue = sourceDialogue.filter((chunk) => Number.isFinite(Number(chunk?.start)) && Number.isFinite(Number(chunk?.end)) && Number(chunk.end) > start && Number(chunk.start) < start + duration);
+    const dialogue = scoreDialogueEmotion(clipDialogue);
     const inferredStyle = visual.strongestStyle;
     const mismatch = STYLES.includes(selectedStyle) &&
       inferredStyle !== "uncertain" && inferredStyle !== selectedStyle;
@@ -168,11 +200,15 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
           ? "high" : "moderate",
       visualLead: Number(visual.lead.toFixed(5)),
       inferredStyle,
+      dialogueStyle: dialogue.category,
+      dialogueScores: dialogue.scores,
+      dialogueEvidenceCount: dialogue.matchedPhrases,
+      multimodalAgreement: inferredStyle !== "uncertain" && dialogue.category !== "uncertain" ? inferredStyle === dialogue.category : "insufficient-evidence",
       mismatch
     };
   });
-  const dialogueEvidence = scoreDialogueEmotion(dialogueChunks);
-  const dialogueUsed = Array.isArray(dialogueChunks) && dialogueChunks.length > 0;
+  const dialogueEvidence = scoreDialogueEmotion(sourceDialogue);
+  const dialogueUsed = sourceDialogue.length > 0;
   const counts = Object.fromEntries(STYLES.map((style) => [
     style, clipReports.filter((clip) => clip.inferredStyle === style).length
   ]));
@@ -183,7 +219,7 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
     ? "Friday Visual AI Brain has no selected clips to evaluate."
     : `Friday Visual AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most visually supported style" : "no single style has clear visual evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
   return {
-    model: "visual-only CLIP frame evidence with style-consistent temporal support",
+    model: "CLIP visual evidence + time-aligned Whisper lexical dialogue evidence; not a trained anime emotion or story model",
     dialogueUsed,
     dialogueEvidence,
     dialogueNote: dialogueUsed ? dialogueEvidence.note : "No dialogue transcript supplied; visual classification is unchanged.",

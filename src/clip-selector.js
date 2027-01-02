@@ -3,18 +3,23 @@ function clamp(value, min, max) {
 }
 
 function requestedScore(scene, category) {
-  if (scene.category === category) return clamp(scene.score, 0, 1);
-  const predictions = Array.isArray(scene.predictions) ? scene.predictions : [];
-  const requested = predictions.find((item) => item.category === category);
+  const predictions = Array.isArray(scene?.predictions) ? scene.predictions : [];
+  if (!predictions.length) {
+    // Backward-compatible path for saved/test results that contain only the
+    // primary label. Never let an invalid or missing score become evidence.
+    return scene?.category === category ? clamp(scene.score, 0, 1) : 0;
+  }
+  const requested = predictions.find((item) => item?.category === category);
   if (!requested) return 0;
   const score = clamp(requested.score, 0, 1);
-  const strongest = predictions
-    .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item.category))
-    .sort((a, b) => Number(b.score) - Number(a.score))[0];
-  const neutral = Number(predictions.find((item) => item.category === "other")?.score || 0);
-  // Recover borderline frames only when the chosen style is still the
-  // strongest emotional label and is not materially weaker than neutral.
-  return strongest?.category === category && score >= neutral - 0.015 ? score : 0;
+  const ranked = predictions
+    .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item?.category))
+    .sort((a, b) => clamp(b.score, 0, 1) - clamp(a.score, 0, 1));
+  const neutral = clamp(predictions.find((item) => item?.category === "other")?.score, 0, 1);
+  // Predictions are the source of truth: the cached primary category may be
+  // stale after temporal smoothing. Require the requested style to lead other
+  // emotional styles and remain close to/above the neutral alternative.
+  return ranked[0]?.category === category && score >= neutral - 0.015 ? score : 0;
 }
 
 function sceneBounds(scene, index, scenes, videoDuration) {

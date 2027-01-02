@@ -335,3 +335,13 @@ test("native Android frame extraction never substitutes an older keyframe under 
   const extraction = source.slice(source.indexOf("public void extractFrame("), source.indexOf("@PluginMethod", source.indexOf("public void extractFrame(") + 30));
   assert.doesNotMatch(extraction, /getFrameAtTime\s*\(\s*requestedTimeUs\s*,\s*MediaMetadataRetriever\.OPTION_CLOSEST_SYNC\s*\)/, "sync-keyframe fallback can return a stale frame for the requested timestamp");
 });
+
+
+test("anime-medium prompts compare anime animation with live-action footage separately", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(source, /key: "media:anime"/);
+  assert.match(source, /key: "media:live-action"/);
+  assert.match(source, /animeEvidence/);
+  assert.match(source, /not a dedicated anime detector/);
+});

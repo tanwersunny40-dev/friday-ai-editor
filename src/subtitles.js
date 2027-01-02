@@ -158,7 +158,19 @@ export function downmixAudioChannels(channels) {
   });
   const loudest = Math.max(...rms);
   const quietest = Math.min(...rms);
-  if (loudest > 0.00001 && loudest > quietest * 1.8) {
+  let negativeCorrelation = false;
+  if (input.length >= 2) {
+    let dot = 0, energyA = 0, energyB = 0;
+    const stride = Math.max(1, Math.floor(length / 12000));
+    for (let i = 0; i < length; i += stride) {
+      const a = Number(input[0][i]) || 0;
+      const b = Number(input[1][i]) || 0;
+      dot += a * b; energyA += a * a; energyB += b * b;
+    }
+    const correlation = dot / Math.sqrt(Math.max(1e-20, energyA * energyB));
+    negativeCorrelation = correlation < -0.25;
+  }
+  if (loudest > 0.00001 && (loudest > quietest * 1.8 || negativeCorrelation)) {
     const selected = input[rms.indexOf(loudest)];
     return Float32Array.from(selected.subarray ? selected.subarray(0, length) : selected.slice(0, length));
   }

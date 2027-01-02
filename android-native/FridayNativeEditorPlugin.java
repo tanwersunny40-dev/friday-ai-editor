@@ -362,10 +362,11 @@ public class FridayNativeEditorPlugin extends Plugin {
                 if (frame == null) {
                     frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 }
-                if (frame == null) {
-                    long previousSyncUs = Math.max(0L, requestedTimeUs - 1_000_000L);
-                    frame = analysisRetriever.getFrameAtTime(previousSyncUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                }
+                // Do not silently substitute a previous keyframe when the requested
+                // timestamp cannot be decoded. The JS analyzer records the timestamp
+                // it asked for; returning an older frame here would mislabel the
+                // visual evidence and corrupt scene/emotion/action timing. Let its
+                // bounded nearby-timestamp retry logic choose and record a real retry.
                 if (frame == null) throw new IllegalStateException("Android could not decode a frame near " + timeSeconds + " seconds. This video's codec may not be supported by Android's frame decoder.");
                 int maxWidth = 320;
                 int targetWidth = Math.min(maxWidth, frame.getWidth());

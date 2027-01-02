@@ -84,7 +84,8 @@ function visualEvidence(scenes, start, end) {
       (expectedSpacing > 0 && gap <= expectedSpacing * 1.6);
     // A hard visual cut ends the current scene even when timestamps are
     // adjacent. Evidence from two shots must not form one continuous run.
-    const sceneBoundary = index > 0 && frames[index].sceneChange === true;
+    const sceneBoundary = index > 0 &&
+      (frames[index].sceneChange === true || frames[index - 1].sceneChange === true);
     if (!temporallyAdjacent || sceneBoundary) {
       commitRun();
       currentRun = 0;
@@ -133,7 +134,7 @@ function visualEvidence(scenes, start, end) {
     supportFrameCount,
     lead,
     sceneBoundaries: frames.filter((frame, index) => index > 0 &&
-      frame.sceneChange === true).length,
+      (frame.sceneChange === true || frames[index - 1].sceneChange === true)).length,
     strongestStyle
   };
 }

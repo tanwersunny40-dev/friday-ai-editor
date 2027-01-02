@@ -46,7 +46,10 @@ function isNegated(transcript, phrase) {
   // Hindi negation commonly follows the emotion phrase ("प्यार नहीं करता").
   // Check the immediate token window explicitly, including joined punctuation.
   const nearby = transcript.slice(Math.max(0, index - 64), index + phrase.length + 48);
-  const hasHindiNegation = /(?:नहीं|मत|ना)/u.test(nearby);
+  const nearbyWords = normalize(nearby).split(" ").filter(Boolean);
+  const hasHindiNegation = nearbyWords.some((word) =>
+    word === "नहीं" || word === "मत" || word === "ना"
+  );
   return hasHindiNegation || before.some((word) => negations.has(word)) || after.some((word) => negations.has(word));
 }
 

@@ -321,3 +321,20 @@ test("native subtitle audio timeline maps source-speed dialogue before export sp
   assert.equal(clip.dialogueStyle, "sad");
   assert.equal(clip.dialogueEvidenceCount, 2);
 });
+
+
+test("temporal combat candidates require repeated adjacent action cues and local motion", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "fight", score: 0.5 }, { category: "other", score: 0.05 }], actionPredictions: [{ action: "punch", score: 0.8 }], frameDifference: 0.08, motionEvidenceValid: true },
+    { time: 2, predictions: [{ category: "fight", score: 0.5 }, { category: "other", score: 0.05 }], actionPredictions: [{ action: "punch", score: 0.75 }], frameDifference: 0.1, motionEvidenceValid: true },
+    { time: 3, predictions: [{ category: "fight", score: 0.5 }, { category: "other", score: 0.05 }], actionPredictions: [{ action: "kick", score: 0.9 }], frameDifference: 0.1, motionEvidenceValid: false }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 4 }]
+  });
+  const candidates = report.clipReports[0].temporalCombatActionCandidates;
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].action, "punch");
+  assert.equal(candidates[0].samples, 2);
+  assert.match(report.clipReports[0].combatActionEvidence, /not a dedicated temporal action model/);
+});

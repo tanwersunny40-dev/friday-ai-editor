@@ -1,7 +1,7 @@
 import { scoreDialogueEmotion } from "./dialogue-emotion.js";
 
-// Visual-only decision layer for Friday. It aggregates CLIP frame evidence
-// inside each selected source clip; dialogue/transcripts are intentionally ignored.
+// Multimodal decision layer for Friday: visual CLIP evidence is primary;
+// time-aligned Whisper phrase evidence is reported separately and never relabels a clip.
 const STYLES = ["romantic", "sad", "fight", "comedy"];
 const clamp = (value, min = 0, max = 1) => {
   const number = Number(value);
@@ -33,10 +33,25 @@ function visualEvidence(scenes, start, end) {
   const scores = Object.fromEntries(STYLES.map((style) => [style, 0]));
   const supportByStyle = Object.fromEntries(STYLES.map((style) => [style, 0]));
   if (!frames.length) {
-    return { scores, supportByStyle, frames: 0, support: 0, longestRun: 0, lead: 0, strongestStyle: "uncertain" };
+    return { scores, supportByStyle, frames: 0, support: 0, longestRun: 0, lead: 0, strongestStyle: "uncertain", animeEvidence: { medium: "uncertain", animeScore: 0, liveActionScore: 0, margin: 0, frames: 0 } };
   }
 
   const perFrame = frames.map(frameStyleScores);
+  const animeFrameEvidence = frames.map((frame) => frame.animeEvidence).filter(Boolean);
+  const animeScore = animeFrameEvidence.length
+    ? animeFrameEvidence.reduce((sum, item) => sum + clamp(item.animeScore), 0) / animeFrameEvidence.length : 0;
+  const liveActionScore = animeFrameEvidence.length
+    ? animeFrameEvidence.reduce((sum, item) => sum + clamp(item.liveActionScore), 0) / animeFrameEvidence.length : 0;
+  const animeMargin = animeScore - liveActionScore;
+  const animeEvidence = {
+    medium: animeFrameEvidence.length >= 2 && Math.abs(animeMargin) >= 0.025
+      ? (animeMargin > 0 ? "anime" : "live-action") : "uncertain",
+    animeScore: Number(animeScore.toFixed(5)),
+    liveActionScore: Number(liveActionScore.toFixed(5)),
+    margin: Number(animeMargin.toFixed(5)),
+    frames: animeFrameEvidence.length,
+    evidenceType: "CLIP prompt similarity; not a dedicated anime detector"
+  };
   const emotionTypes = ["tears", "anger", "pain", "joy"];
   const actionTypes = ["punch", "kick", "dodge", "block", "impact"];
   const actionScores = Object.fromEntries(actionTypes.map((action) => {
@@ -229,6 +244,7 @@ function visualEvidence(scenes, start, end) {
 
   return {
     scores,
+    animeEvidence,
     emotionScores,
     emotionSequence,
     longestEmotionRunByType: emotionRunCounts,
@@ -315,6 +331,7 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       sourceStart: start,
       sourceEnd: start + duration,
       visualFrames: visual.frames,
+      animeEvidence: visual.animeEvidence,
       visualScores: visual.scores,
       visibleEmotionScores: visual.emotionScores,
       visibleEmotionSequence: visual.emotionSequence,

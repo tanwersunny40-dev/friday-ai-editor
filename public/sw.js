@@ -7,17 +7,14 @@ const APP_FILES = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(APP_FILES);
-    })
-  );
-
-  self.skipWaiting();
+  event.waitUntil(Promise.all([
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_FILES)),
+    self.skipWaiting()
+  ]));
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
+  event.waitUntil(Promise.all([
     caches.keys().then((keys) => {
       // Keep caches owned by Transformers.js and other app features. Older
       // Friday shell caches are safe to remove; deleting every origin cache
@@ -27,10 +24,9 @@ self.addEventListener("activate", (event) => {
           .filter((key) => key.startsWith("friday-editor-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       );
-    })
-  );
-
-  self.clients.claim();
+    }),
+    self.clients.claim()
+  ]));
 });
 
 self.addEventListener("fetch", (event) => {

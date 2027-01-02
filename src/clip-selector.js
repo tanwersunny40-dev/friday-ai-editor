@@ -16,10 +16,12 @@ function requestedScore(scene, category) {
     .filter((item) => ["romantic", "sad", "fight", "comedy"].includes(item?.category))
     .sort((a, b) => clamp(b.score, 0, 1) - clamp(a.score, 0, 1));
   const neutral = clamp(predictions.find((item) => item?.category === "other")?.score, 0, 1);
+  const secondStyleScore = clamp(ranked[1]?.score, 0, 1);
+  const styleLead = score - secondStyleScore;
   // Predictions are the source of truth: the cached primary category may be
-  // stale after temporal smoothing. Require the requested style to lead other
-  // emotional styles and remain close to/above the neutral alternative.
-  return ranked[0]?.category === category && score >= neutral - 0.015 ? score : 0;
+  // stale after temporal smoothing. Reject near-ties instead of selecting a
+  // style from a negligible CLIP lead; retain a small tolerance against neutral.
+  return ranked[0]?.category === category && styleLead >= 0.025 && score >= neutral - 0.015 ? score : 0;
 }
 
 function sceneBounds(scene, index, scenes, videoDuration) {

@@ -37,6 +37,17 @@ function visualEvidence(scenes, start, end) {
   }
 
   const perFrame = frames.map(frameStyleScores);
+  const emotionTypes = ["tears", "anger", "pain", "joy"];
+  const emotionScores = Object.fromEntries(emotionTypes.map((emotion) => {
+    const values = frames.map((frame) => {
+      const match = (Array.isArray(frame.emotionPredictions) ? frame.emotionPredictions : [])
+        .find((item) => item?.emotion === emotion);
+      return clamp(match?.score);
+    });
+    return [emotion, values.length
+      ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(5))
+      : 0];
+  }));
   // Infer the normal sampling interval from successful timestamps. A missing
   // decode can leave a large time gap between neighboring array entries; those
   // entries must not be counted as one continuous visual run.
@@ -124,6 +135,7 @@ function visualEvidence(scenes, start, end) {
 
   return {
     scores,
+    emotionScores,
     supportByStyle: Object.fromEntries(STYLES.map((style) => [
       style, Number(supportByStyle[style].toFixed(3))
     ])),
@@ -184,6 +196,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       sourceEnd: start + duration,
       visualFrames: visual.frames,
       visualScores: visual.scores,
+      visibleEmotionScores: visual.emotionScores,
+      visibleEmotionEvidence: "CLIP similarity cues, not calibrated emotion probabilities",
       visualSupport: Number(visual.support.toFixed(3)),
       visualSupportFrames: visual.supportFrameCount,
       visualEvidenceDensity: Number((visual.supportFrameCount / Math.max(1, visual.frames)).toFixed(3)),
@@ -219,7 +233,7 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
     ? "Friday Visual AI Brain has no selected clips to evaluate."
     : `Friday Visual AI Brain reviewed ${clipReports.length} clips: ${dominant?.[1] ? dominant[0] + " is the most visually supported style" : "no single style has clear visual evidence"}; ${mismatches} style mismatches and ${uncertain} uncertain clips.`;
   return {
-    model: "CLIP visual evidence + time-aligned Whisper lexical dialogue evidence; not a trained anime emotion or story model",
+    model: "CLIP visual style and facial-cue similarity + time-aligned Whisper lexical dialogue evidence; not a trained anime emotion, action or story model",
     dialogueUsed,
     dialogueEvidence,
     dialogueNote: dialogueUsed ? dialogueEvidence.note : "No dialogue transcript supplied; visual classification is unchanged.",

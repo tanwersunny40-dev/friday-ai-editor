@@ -197,3 +197,19 @@ test("local motion evidence uses actual adjacent timestamps, not average video s
   assert.equal(isLocalMotionEvidence(null, 12), false);
   assert.equal(isLocalMotionEvidence(12, 10), false);
 });
+
+test("anime visual prompts distinguish grief, active combat and concrete comedy cues", async () => {
+  const source = await import("node:fs/promises");
+  const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(analyzer, /visibly crying, sobbing, grieving/);
+  assert.match(analyzer, /actively fighting with a punch, kick, sword strike/);
+  assert.match(analyzer, /slapstick gag with a pratfall/);
+  assert.match(analyzer, /confession, embrace, kiss or tender reunion/);
+});
+
+test("sampling diagnostics match the actual desktop frame caps", async () => {
+  const source = await import("node:fs/promises");
+  const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(analyzer, /Desktop limits are 12, 40 and 64 frames/);
+  assert.doesNotMatch(analyzer, /Desktop limits are 12, 32 and 48 frames/);
+});

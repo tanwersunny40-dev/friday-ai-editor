@@ -72,3 +72,11 @@ test("subtitle operations resolve normally and reject stalled model work with a 
     /positive finite number/
   );
 });
+
+test("Friday enables Hindi and English subtitles by default in the editor", async () => {
+  const fs = await import("node:fs/promises");
+  const main = await fs.readFile(new URL("../src/main.js", import.meta.url), "utf8");
+  assert.match(main, /subtitleMode: "both"/);
+  assert.match(main, /<option value="both" selected>Hindi \+ English/);
+  assert.match(main, /Automatic Hindi \+ English Subtitles/);
+});

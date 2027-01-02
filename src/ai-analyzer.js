@@ -28,6 +28,13 @@ const LABELS = [
   { key: "fight", text: "anime action sequence with combatants exchanging blows or visibly preparing an attack against an opponent" },
   { key: "fight", text: "anime battle frame showing a character lunging, swinging a weapon, blocking a strike or dodging an incoming attack" },
   { key: "fight", text: "anime combat scene with opposing fighters in clear action poses, impact effects and a visible confrontation" },
+  // Fine-grained combat-frame cues. Single-frame scores are not proof of
+  // an action; a real action model must confirm movement across time.
+  { key: "action:punch", text: "anime fight frame showing a character throwing a punch with arm extended toward an opponent" },
+  { key: "action:kick", text: "anime fight frame showing a character delivering a kick toward an opponent" },
+  { key: "action:dodge", text: "anime fight frame showing a character dodging or evading an incoming strike" },
+  { key: "action:block", text: "anime fight frame showing a character blocking or parrying an incoming attack" },
+  { key: "action:impact", text: "anime combat frame showing a clear hit or collision between two opponents with impact effects" },
   // Fine-grained visible facial cues. These are CLIP similarity hypotheses,
   // not calibrated emotion probabilities or proof of a character's inner state.
   { key: "emotion:tears", text: "anime close-up of a character with visible tears streaming down their cheeks, wet eyes and crying expression" },
@@ -651,6 +658,14 @@ export async function analyzeScenes(file, options = {}) {
           category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
         };
       });
+      // Keep candidate combat actions separate from the broad fight style.
+      // These are per-frame visual hypotheses, not temporally verified actions.
+      const actionPredictions = ["punch", "kick", "dodge", "block", "impact"].map((action) => {
+        const category = "action:" + action;
+        const values = scored.filter((item) => item.category === category)
+          .map((item) => Number(item.score) || 0).sort((a, b) => b - a);
+        return { action, score: Number((values[0] || 0).toFixed(5)) };
+      }).sort((a, b) => b.score - a.score);
       // Preserve separate visible emotion cues instead of collapsing every
       // facial expression into the four editing styles.
       const emotionPredictions = ["tears", "anger", "pain", "joy"].map((emotion) => {
@@ -715,6 +730,8 @@ export async function analyzeScenes(file, options = {}) {
         sceneChange: frameDifference >= 0.30,
         predictions: topPredictions,
         emotionPredictions,
+        actionPredictions,
+        actionEvidenceType: "single-frame CLIP combat cue; not temporal action recognition",
         emotionEvidenceType: "CLIP visual similarity; verify with temporal and dialogue context",
         promptSupport,
         bestPromptByCategory

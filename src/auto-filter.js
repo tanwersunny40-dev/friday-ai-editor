@@ -42,7 +42,7 @@ export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
   if (style === "comedy") saturationTarget *= 1.035;
   const contrastStyle = style === "fight" ? 1.035 : 1;
   const finalContrast = 1 + (contrastTarget * contrastStyle - 1) * amount;
-  const finalSaturation = 1 + (clamp(saturationTarget, 0.90, 1.17, 1) - 1) * amount;
+  const finalSaturation = 1 + (clamp(saturationTarget, 0.92, 1.16, 1) - 1) * amount;
   return {
     brightness: exposureTarget * amount,
     contrast: finalContrast,

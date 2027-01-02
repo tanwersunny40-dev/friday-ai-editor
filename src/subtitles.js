@@ -184,8 +184,7 @@ export function formatSubtitleText(value, maxLineLength = 36) {
   // bilingual subtitle strings. Normalize before wrapping so Hindi and
   // English remain on separate display lines in the burned-in MP4.
   const raw = String(value || "")
-    .replace(/\\\\r\\\\n?/g, "\n")
-    .replace(/\\\\n/g, "\n")
+    .replace(/\\+r?\\?n/g, "\n")
     .replace(/\\r\\n?/g, "\n")
     .trim();
   if (!raw) return "";

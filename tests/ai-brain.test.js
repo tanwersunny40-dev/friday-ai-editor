@@ -157,3 +157,31 @@ test("dialogue evidence is reported separately and does not override visual clas
   assert.equal(report.dialogueEvidence.category, "sad");
   assert.equal(report.dialogueUsed, true);
 });
+
+
+test("a hard scene cut breaks visual continuity even when sample timestamps are adjacent", () => {
+  const scenes = [1, 3, 5, 7].map((time, index) => ({
+    time,
+    sceneChange: index === 2,
+    predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 8 }]
+  });
+  assert.equal(report.clipReports[0].longestConsistentRun, 2);
+  assert.equal(report.clipReports[0].sceneBoundaries, 1);
+  assert.equal(report.clipReports[0].visualConfidence, "moderate");
+});
+
+test("duplicate timestamps do not count as independent visual votes", () => {
+  const scenes = [
+    { time: 2, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] },
+    { time: 2, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] },
+    { time: 4, predictions: [{ category: "fight", score: 0.50 }, { category: "sad", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 6 }]
+  });
+  assert.equal(report.clipReports[0].visualFrames, 2);
+  assert.equal(report.clipReports[0].visualSupportFrames, 2);
+});

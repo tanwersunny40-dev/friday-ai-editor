@@ -304,3 +304,14 @@ test("motion evidence follows the actual decoded retry timestamp", async () => {
   assert.match(source, /previousSample, frame\.sample, previousSampleTime, decodedTime, expectedSampleSpacing/);
   assert.doesNotMatch(source, /previousSample = null;\s*previousSample = null;/);
 });
+
+
+test("anime frame classifier includes distinct visible tears, anger, pain and joy prompts", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(source, /key: "emotion:tears"/);
+  assert.match(source, /key: "emotion:anger"/);
+  assert.match(source, /key: "emotion:pain"/);
+  assert.match(source, /key: "emotion:joy"/);
+  assert.match(source, /emotionPredictions/);
+});

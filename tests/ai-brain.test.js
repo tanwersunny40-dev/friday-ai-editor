@@ -262,3 +262,28 @@ test("clip report preserves separate visible tears, anger, pain and joy cues", (
   assert.equal(report.clipReports[0].visibleEmotionScores.joy, 0.04);
   assert.match(report.clipReports[0].visibleEmotionEvidence, /not calibrated/);
 });
+
+
+test("clip report aggregates separate combat action cues", () => {
+  const scenes = [1, 3, 5].map((time) => ({
+    time,
+    predictions: [{ category: "fight", score: 0.42 }, { category: "other", score: 0.08 }],
+    actionPredictions: [
+      { action: "punch", score: 0.8 },
+      { action: "kick", score: 0.6 },
+      { action: "dodge", score: 0.5 },
+      { action: "block", score: 0.4 },
+      { action: "impact", score: 0.7 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 6 }]
+  });
+  const actions = report.clipReports[0].visibleCombatActionScores;
+  assert.equal(actions.punch, 0.8);
+  assert.equal(actions.kick, 0.6);
+  assert.equal(actions.dodge, 0.5);
+  assert.equal(actions.block, 0.4);
+  assert.equal(actions.impact, 0.7);
+  assert.match(report.clipReports[0].combatActionEvidence, /not verified action sequences/);
+});

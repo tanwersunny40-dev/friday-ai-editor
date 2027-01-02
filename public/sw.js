@@ -46,9 +46,12 @@ self.addEventListener("fetch", (event) => {
         if (response.ok) {
           const copy = response.clone();
 
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, copy);
-          });
+          // Keep the service worker alive until the response is actually cached.
+          // Without waitUntil(), Android may terminate the worker after replying,
+          // leaving a resource unexpectedly unavailable during the next offline load.
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy))
+          );
         }
 
         return response;

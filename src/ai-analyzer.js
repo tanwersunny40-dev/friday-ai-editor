@@ -11,22 +11,22 @@ const LABELS = [
   { key: "romantic", text: "anime romance scene with two characters showing love, affection or a tender intimate moment" },
   { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
   { key: "romantic", text: "anime romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
-  { key: "romantic", text: "anime scene with a couple protecting each other, sharing a meaningful gaze or a heartfelt reunion" },
-  // Sad: detect visual grief cues, not only visible tears.
-  { key: "sad", text: "sad emotional anime moment with tears, crying, grief, heartbreak or visible loneliness" },
-  { key: "sad", text: "anime character looking devastated, isolated, grieving or saying goodbye in a tragic scene" },
-  { key: "sad", text: "heartbreaking anime scene showing loss, despair, emotional pain or a character crying" },
-  { key: "sad", text: "melancholy anime scene with a lonely character, rain, a farewell, regret or a painful memory" },
-  // Fight: distinguish active combat poses and impacts from ordinary dramatic close-ups.
-  { key: "fight", text: "anime battle with characters punching, kicking, clashing, attacking or defending" },
-  { key: "fight", text: "high energy anime combat scene with weapons, superpowers, explosions or action movement" },
-  { key: "fight", text: "dynamic anime fight scene showing a physical clash, combat stance, impact or characters dodging attacks" },
-  { key: "fight", text: "anime action battle with speed lines, energy blasts, sword clashes, martial arts or a visible attack impact" },
-  // Comedy: include chibi reactions and slapstick visual gags.
-  { key: "comedy", text: "funny anime moment with exaggerated facial expressions, slapstick, surprise or humorous reaction" },
-  { key: "comedy", text: "anime comedy scene with a silly mistake, awkward situation, playful teasing or funny expression" },
-  { key: "comedy", text: "humorous anime scene with a character making a ridiculous face, reacting in shock or behaving playfully" },
-  { key: "comedy", text: "anime gag with chibi expressions, comic embarrassment, a pratfall or an exaggerated reaction" },
+  { key: "romantic", text: "anime scene with two characters clearly showing romantic affection through a confession, embrace, kiss or tender reunion" },
+  // Sad: prioritize visible grief, separation and distress over dark colour alone.
+  { key: "sad", text: "anime character visibly crying, sobbing, grieving or devastated after a painful event" },
+  { key: "sad", text: "anime farewell, loss or heartbreak with a character crying, reaching out or standing alone after separation" },
+  { key: "sad", text: "anime close-up showing a sorrowful face, tears, trembling expression or emotional breakdown" },
+  { key: "sad", text: "anime scene of a character mourning, apologizing through tears or looking emotionally shattered" },
+  // Fight: require visible combat, attack, defence or impact rather than dramatic lighting.
+  { key: "fight", text: "anime characters actively fighting with a punch, kick, sword strike, block or physical impact" },
+  { key: "fight", text: "anime combat in progress with opponents attacking, dodging, defending or colliding" },
+  { key: "fight", text: "anime battle showing a clear attack action, martial arts move, weapon clash or energy blast hitting a target" },
+  { key: "fight", text: "anime action sequence with combatants exchanging blows or visibly preparing an attack against an opponent" },
+  // Comedy: prioritize an actual visual gag or humorous reaction over a generic smile.
+  { key: "comedy", text: "anime character making an exaggerated ridiculous face in response to a funny event" },
+  { key: "comedy", text: "anime slapstick gag with a pratfall, comic accident, chibi reaction or over-the-top embarrassment" },
+  { key: "comedy", text: "anime scene showing a humorous misunderstanding, playful teasing or an absurd reaction between characters" },
+  { key: "comedy", text: "anime comedy moment with a character shocked, panicking comically or reacting in an exaggerated silly way" },
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
   { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
@@ -718,7 +718,7 @@ export async function analyzeScenes(file, options = {}) {
       scenes: results,
       visualBeats,
       ranking,
-      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples. Android frame limits are 8 (reported memory <=2 GB), 80 (<=4 GB), 104 (<=6 GB) and 128 (>6 GB); when Android WebView hides deviceMemory, Friday assumes the conservative 4 GB tier. For a 30-minute video this means at most 80 frames (about 22.5 seconds apart) on that default tier, or 128 frames (about 14.1 seconds apart) on a reported >6 GB tier. Desktop limits are 12, 32 and 48 frames by reported memory tier. Frames are processed serially, so analysis time depends heavily on the phone and model runtime; no completion-time guarantee is possible without device benchmarks. Android frame extraction uses on-device ML Kit face localization; browser analysis uses FaceDetector only when that API exists. Both supply face boxes only—not emotion, tears, eye gaze or lip movement. Audio/dialogue emotion analysis, temporal action recognition and story understanding are not implemented in this visual analyzer. Scores are normalized shares of CLIP prompt similarity with a relative category margin; they are not calibrated probabilities or real-world confidence percentages. Hybrid mode runs visual inference locally and uses cached model files when available; deviceMemory is only an estimate, not free RAM.`
+      note: `Analyzed ${results.length} readable frames and skipped ${frameFailures.length} unreadable samples. Android frame limits are 8 (reported memory <=2 GB), 80 (<=4 GB), 104 (<=6 GB) and 128 (>6 GB); when Android WebView hides deviceMemory, Friday assumes the conservative 4 GB tier. For a 30-minute video this means at most 80 frames (about 22.5 seconds apart) on that default tier, or 128 frames (about 14.1 seconds apart) on a reported >6 GB tier. Desktop limits are 12, 40 and 64 frames by reported memory tier. Frames are processed serially, so analysis time depends heavily on the phone and model runtime; no completion-time guarantee is possible without device benchmarks. Android frame extraction uses on-device ML Kit face localization; browser analysis uses FaceDetector only when that API exists. Both supply face boxes only—not emotion, tears, eye gaze or lip movement. Audio/dialogue emotion analysis, temporal action recognition and story understanding are not implemented in this visual analyzer. Scores are normalized shares of CLIP prompt similarity with a relative category margin; they are not calibrated probabilities or real-world confidence percentages. Hybrid mode runs visual inference locally and uses cached model files when available; deviceMemory is only an estimate, not free RAM.`
     };
   } finally {
     if (ownsVideo && video) {

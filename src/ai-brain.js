@@ -39,6 +39,44 @@ function visualEvidence(scenes, start, end) {
   const perFrame = frames.map(frameStyleScores);
   const emotionTypes = ["tears", "anger", "pain", "joy"];
   const actionTypes = ["punch", "kick", "dodge", "block", "impact"];
+  const emotionSequence = frames.map((frame) => {
+    const ranked = emotionTypes.map((emotion) => {
+      const cue = (Array.isArray(frame.emotionPredictions) ? frame.emotionPredictions : [])
+        .find((item) => item?.emotion === emotion);
+      return { emotion, score: clamp(cue?.score) };
+    }).sort((a, b) => b.score - a.score);
+    const top = ranked[0];
+    const second = ranked[1];
+    return {
+      time: Number(Number(frame.time).toFixed(3)),
+      emotion: top && top.score >= 0.12 && top.score - (second?.score || 0) >= 0.02
+        ? top.emotion : "uncertain",
+      relativeScore: Number((top?.score || 0).toFixed(5)),
+      sceneBoundary: frame.sceneChange === true
+    };
+  });
+  const emotionRunCounts = Object.fromEntries(emotionTypes.map((emotion) => [emotion, 0]));
+  let activeEmotion = null;
+  let activeEmotionRun = 0;
+  const finishEmotionRun = () => {
+    if (activeEmotion && activeEmotionRun > emotionRunCounts[activeEmotion]) {
+      emotionRunCounts[activeEmotion] = activeEmotionRun;
+    }
+  };
+  for (let index = 0; index < emotionSequence.length; index++) {
+    const item = emotionSequence[index];
+    const previous = emotionSequence[index - 1];
+    const gap = previous ? Number(item.time) - Number(previous.time) : 0;
+    const adjacent = !previous || (expectedSpacing > 0 && gap <= expectedSpacing * 1.6);
+    if (!adjacent || item.sceneBoundary || item.emotion === "uncertain" || item.emotion !== activeEmotion) {
+      finishEmotionRun();
+      activeEmotion = item.emotion === "uncertain" ? null : item.emotion;
+      activeEmotionRun = item.emotion === "uncertain" ? 0 : 1;
+    } else {
+      activeEmotionRun++;
+    }
+  }
+  finishEmotionRun();
   const actionScores = Object.fromEntries(actionTypes.map((action) => {
     const values = frames.map((frame) => {
       const match = (Array.isArray(frame.actionPredictions) ? frame.actionPredictions : [])
@@ -191,6 +229,8 @@ function visualEvidence(scenes, start, end) {
   return {
     scores,
     emotionScores,
+    emotionSequence,
+    longestEmotionRunByType: emotionRunCounts,
     actionScores,
     temporalActionCandidates,
     visualSequence: frames.map((frame, index) => {
@@ -270,7 +310,9 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visualFrames: visual.frames,
       visualScores: visual.scores,
       visibleEmotionScores: visual.emotionScores,
-      visibleEmotionEvidence: "CLIP similarity cues, not calibrated emotion probabilities",
+      visibleEmotionSequence: visual.emotionSequence,
+      longestVisibleEmotionRun: visual.longestEmotionRunByType,
+      visibleEmotionEvidence: "CLIP similarity cues and chronological sampled-frame runs; not calibrated emotion probabilities or a trained anime expression model",
       visibleCombatActionScores: visual.actionScores,
       visualSequence: visual.visualSequence,
       storyContextEvidence: "Chronological sampled visual labels only; no plot, character-goal or causal story reasoning",

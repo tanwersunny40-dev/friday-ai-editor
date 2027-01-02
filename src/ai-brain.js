@@ -61,19 +61,17 @@ function visualEvidence(scenes, start, end) {
   // confident but alternating styles could incorrectly support one another.
   let currentRun = 0;
   let currentRunStyle = null;
-  let longestRun = 0;
-  let longestRunStyle = null;
+  const longestRunByStyle = Object.fromEntries(STYLES.map((style) => [style, 0]));
   const rawSupportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
   const supportCounts = Object.fromEntries(STYLES.map((style) => [style, 0]));
   const commitRun = () => {
     // Isolated alternating labels are not temporal support. Count only
     // runs with at least two adjacent, confident frames.
-    if (currentRunStyle && currentRun >= 2) {
+    if (currentRunStyle && currentRun >= (frames.length === 1 ? 1 : 2)) {
       supportCounts[currentRunStyle] += currentRun;
     }
-    if (currentRun > longestRun) {
-      longestRun = currentRun;
-      longestRunStyle = currentRunStyle;
+    if (currentRunStyle && currentRun > longestRunByStyle[currentRunStyle]) {
+      longestRunByStyle[currentRunStyle] = currentRun;
     }
   };
   for (let index = 0; index < perFrame.length; index++) {
@@ -105,15 +103,16 @@ function visualEvidence(scenes, start, end) {
     }
   }
   commitRun();
-  if (longestRunStyle !== bestStyle) longestRun = 0;
-  // Report all confident frames as support, even when separated by a gap.
-  // Temporal continuity remains a separate gate via longestRun below.
-  for (const style of STYLES) supportByStyle[style] = rawSupportCounts[style] / frames.length;
+  const longestRun = longestRunByStyle[bestStyle] || 0;
+  // Only temporally consistent runs count as style support. Isolated frames
+  // remain visible in raw supportFrameCount but cannot establish a clip style.
+  for (const style of STYLES) supportByStyle[style] = supportCounts[style] / frames.length;
   const support = supportByStyle[bestStyle];
   const supportFrameCount = rawSupportCounts[bestStyle];
+  const consistentSupportFrameCount = supportCounts[bestStyle];
   const minimumSupportFrames = frames.length === 1 ? 1 : 2;
   const strongestStyle = bestScore >= 0.12 && lead >= 0.025 &&
-    support >= 0.25 && supportFrameCount >= minimumSupportFrames &&
+    support >= 0.25 && consistentSupportFrameCount >= minimumSupportFrames &&
     (frames.length === 1 || longestRun >= 2)
       ? bestStyle : "uncertain";
 

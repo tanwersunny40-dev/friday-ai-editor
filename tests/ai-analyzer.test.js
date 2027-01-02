@@ -5,16 +5,16 @@ import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calcula
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
   assert.equal(getSamplingPlan(duration, 2, true).frameCount, 12);
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 128);
-  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 144);
-  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 176);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 160);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 192);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 224);
 });
 
 test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () => {
   const plan = getSamplingPlan(30 * 60, undefined, true);
   assert.equal(plan.memoryTier, 4);
-  assert.equal(plan.frameCount, 128);
-  assert.equal(plan.actualInterval, 1800 / 128);
+  assert.equal(plan.frameCount, 160);
+  assert.equal(plan.actualInterval, 1800 / 160);
 });
 
 test("short videos use the target interval without exceeding the frame cap", () => {
@@ -108,9 +108,9 @@ test("temporal continuity rejects distant samples after a decode failure", async
 
 test("Android adaptive sampling increases long-video temporal coverage by memory tier", () => {
   const duration = 30 * 60;
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 128);
-  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 144);
-  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 176);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 160);
+  assert.equal(getSamplingPlan(duration, 6, true).frameCount, 192);
+  assert.equal(getSamplingPlan(duration, 8, true).frameCount, 224);
 });
 
 test("single-frame evidence windows stay close to the classified frame", async () => {

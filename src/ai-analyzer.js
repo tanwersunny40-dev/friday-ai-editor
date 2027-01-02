@@ -118,11 +118,16 @@ export function getFrameEvidenceWindow(time, previousTime, nextTime, videoDurati
 // timestamp rather than pretending the requested frame was decoded.
 export function getFrameRetryTimes(time, duration, spacing) {
   const t = Number(time), d = Number(duration), s = Number(spacing);
-  if (![t, d, s].every(Number.isFinite) || d <= 0 || s <= 0) return [];
+  if (![t, d, s].every(Number.isFinite) || d <= 0 || s <= 0 || t < 0 || t > d) return [];
+  // Very short media has no safe alternate timestamp at least 200 ms away.
+  // Do not manufacture an out-of-range retry by clamping against d - 0.15.
+  if (d <= 0.4) return [];
+  const lowerBound = Math.min(0.05, d / 2);
+  const upperBound = d - lowerBound;
   const offset = Math.min(Math.max(0.35, s * 0.18), 2.5);
   const candidates = [t - offset, t + offset, t - offset * 2, t + offset * 2];
   const seen = new Set([t.toFixed(3)]);
-  return candidates.map((value) => Math.max(0.05, Math.min(d - 0.15, value)))
+  return candidates.map((value) => Math.max(lowerBound, Math.min(upperBound, value)))
     .filter((value) => {
       const key = value.toFixed(3);
       if (seen.has(key)) return false;

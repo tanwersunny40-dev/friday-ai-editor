@@ -264,6 +264,26 @@ test("clip report preserves separate visible tears, anger, pain and joy cues", (
 });
 
 
+test("clip report tracks visible emotion changes in chronological sampled frames", () => {
+  const scenes = [
+    { time: 1, emotionPredictions: [{ emotion: "tears", score: 0.82 }, { emotion: "anger", score: 0.08 }] },
+    { time: 2, emotionPredictions: [{ emotion: "tears", score: 0.78 }, { emotion: "anger", score: 0.1 }] },
+    { time: 3, sceneChange: true, emotionPredictions: [{ emotion: "anger", score: 0.8 }, { emotion: "tears", score: 0.06 }] },
+    { time: 4, emotionPredictions: [{ emotion: "joy", score: 0.72 }, { emotion: "tears", score: 0.08 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "sad", scenes, clips: [{ start: 0, duration: 5 }]
+  });
+  const clip = report.clipReports[0];
+  assert.deepEqual(clip.visibleEmotionSequence.map((item) => item.emotion),
+    ["tears", "tears", "anger", "joy"]);
+  assert.equal(clip.visibleEmotionSequence[2].sceneBoundary, true);
+  assert.equal(clip.longestVisibleEmotionRun.tears, 2);
+  assert.equal(clip.longestVisibleEmotionRun.anger, 1);
+  assert.match(clip.visibleEmotionEvidence, /chronological sampled-frame runs/);
+});
+
+
 test("clip report aggregates separate combat action cues", () => {
   const scenes = [1, 3, 5].map((time) => ({
     time,

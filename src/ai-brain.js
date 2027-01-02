@@ -177,12 +177,15 @@ function visualEvidence(scenes, start, end) {
 
 function mapDialogueToSource(dialogueChunks, clips, timeline) {
   if (!Array.isArray(dialogueChunks)) return [];
-  if (timeline !== "montage") return dialogueChunks;
+  if (timeline !== "montage" && timeline !== "montage-source") return dialogueChunks;
   const mapped = [];
   let offset = 0;
   for (let clipIndex = 0; clipIndex < clips.length; clipIndex++) {
     const clip = clips[clipIndex];
-    const speed = Math.max(0.25, Number(clip?.speed) || 1);
+    // "montage" is already speed-adjusted output time. "montage-source"
+    // is the native subtitle-audio file: Android concatenates source audio
+    // at original speed, then the exporter applies playback speed later.
+    const speed = timeline === "montage-source" ? 1 : Math.max(0.25, Number(clip?.speed) || 1);
     const montageDuration = Number(clip?.duration) / speed;
     const montageEnd = offset + montageDuration;
     for (const chunk of dialogueChunks) {

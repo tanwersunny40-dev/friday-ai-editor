@@ -240,3 +240,25 @@ test("dialogue negation in a separate Whisper segment does not cancel an earlier
   ]);
   assert.ok(result.scores.romantic >= 1);
 });
+
+
+test("clip report preserves separate visible tears, anger, pain and joy cues", () => {
+  const scenes = [1, 3, 5].map((time) => ({
+    time,
+    predictions: [{ category: "sad", score: 0.4 }, { category: "other", score: 0.1 }],
+    emotionPredictions: [
+      { emotion: "tears", score: 0.72 },
+      { emotion: "anger", score: 0.12 },
+      { emotion: "pain", score: 0.31 },
+      { emotion: "joy", score: 0.04 }
+    ]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "sad", scenes, clips: [{ start: 0, duration: 6 }]
+  });
+  assert.equal(report.clipReports[0].visibleEmotionScores.tears, 0.72);
+  assert.equal(report.clipReports[0].visibleEmotionScores.anger, 0.12);
+  assert.equal(report.clipReports[0].visibleEmotionScores.pain, 0.31);
+  assert.equal(report.clipReports[0].visibleEmotionScores.joy, 0.04);
+  assert.match(report.clipReports[0].visibleEmotionEvidence, /not calibrated/);
+});

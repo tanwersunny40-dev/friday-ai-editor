@@ -63,7 +63,7 @@ export function areAdjacentSamples(previous, current, expectedSpacing) {
 
 // Keep sampling policy pure and testable. deviceMemory is a coarse browser
 // estimate, not free RAM; Android WebView commonly omits it, so default to
-// the conservative 4 GB tier instead of assuming the device's physical RAM.
+// a conservative mid-tier plan with broader temporal coverage for long videos.
 export function isLocalMotionEvidence(previousTime, currentTime, maxGap = 2.5) {
   const previous = Number(previousTime);
   const current = Number(currentTime);
@@ -116,7 +116,7 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
   // sampling on 20–30 minute videos. Higher memory tiers receive more samples,
   // but inference remains serial and can still miss brief events between frames.
   const frameLimit = isAndroid
-    ? (memory <= 2 ? 8 : memory <= 4 ? 80 : memory <= 6 ? 104 : 128)
+    ? (memory <= 2 ? 12 : memory <= 4 ? 112 : memory <= 6 ? 144 : 176)
     : (memory <= 2 ? 12 : memory <= 4 ? 40 : 64);
   const targetInterval = memory <= 2 ? 120 : memory <= 4 ? 12 : memory <= 6 ? 10 : 8;
   const frameCount = Math.min(frameLimit, Math.max(8, Math.ceil(duration / targetInterval)));

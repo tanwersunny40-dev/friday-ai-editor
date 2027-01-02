@@ -599,7 +599,6 @@ export async function analyzeScenes(file, options = {}) {
         const failures = results.frameFailures || (results.frameFailures = []);
         failures.push({ time, message: String(lastDecodeError?.message || lastDecodeError || "Frame decode failed") });
         previousSample = null;
-        previousSample = null;
         previousSampleTime = null;
         onProgress({
           stage: "frames", current: i + 1, total: frameCount,
@@ -608,12 +607,14 @@ export async function analyzeScenes(file, options = {}) {
         continue;
       }
       checkCancelled(options);
-      const motionEvidenceValid = isLocalMotionEvidence(previousSampleTime, time);
+      // A retry can decode a neighboring timestamp. Motion evidence must use
+      // the actual decoded timestamps, not the originally requested sample.
+      const motionEvidenceValid = isLocalMotionEvidence(previousSampleTime, decodedTime);
       const frameDifference = calculateFrameDifference(
-        previousSample, frame.sample, previousSampleTime, time, expectedSampleSpacing
+        previousSample, frame.sample, previousSampleTime, decodedTime, expectedSampleSpacing
       );
       previousSample = frame.sample;
-      previousSampleTime = time;
+      previousSampleTime = decodedTime;
       onProgress({ stage: "classify", current: i + 1, total: frameCount });
       const predictions = await withTimeout(classifier(frame.image, LABELS.map((item) => item.text)), 45000, "AI frame classification");
       checkCancelled(options);

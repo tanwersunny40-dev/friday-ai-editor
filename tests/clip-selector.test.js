@@ -227,7 +227,7 @@ test("prediction-only scenes retain their local style scores when long runs are 
 test("prediction ranking overrides a stale primary category label", () => {
   const result = {
     scenes: [{
-      time: 5, segmentStart: 4, segmentEnd: 7, category: "sad", score: 0.8,
+      time: 7, segmentStart: 4, segmentEnd: 10, category: "sad", score: 0.8,
       predictions: [
         { category: "sad", score: 0.19 },
         { category: "comedy", score: 0.42 },
@@ -235,7 +235,7 @@ test("prediction ranking overrides a stale primary category label", () => {
       ]
     }]
   };
-  assert.throws(() => chooseStyleClips(result, 2, 10, "sad"), /No clear sad moments/);
-  const comedy = chooseStyleClips(result, 2, 10, "comedy");
+  assert.throws(() => chooseStyleClips(result, 4, 12, "sad"), /No clear sad moments/);
+  const comedy = chooseStyleClips(result, 4, 12, "comedy");
   assert.equal(comedy.clips[0].category, "comedy");
 });

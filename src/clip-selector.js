@@ -158,7 +158,7 @@ function makeCandidates(runs, category, targetDuration) {
       const localRun = localSamples.length
         ? {
             ...run,
-            score: localSamples.reduce((sum, item) => sum + Number(item.score || 0), 0) / localSamples.length,
+            score: localSamples.reduce((sum, item) => sum + requestedScore(item, category), 0) / localSamples.length,
             samples: localSamples.length,
             samplesData: localSamples
           }

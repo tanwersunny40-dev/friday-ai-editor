@@ -373,3 +373,19 @@ test("brain reports per-clip dialogue contradiction without replacing visual evi
   assert.equal(report.clipReports[0].dialogueMismatch, true);
   assert.equal(report.clipReports[0].inferredStyle, "romantic");
 });
+
+
+test("AI Brain reports anime versus live-action evidence separately from emotion", () => {
+  const scenes = [1, 2, 3].map((time) => ({
+    time,
+    predictions: [{ category: "romantic", score: 0.52 }, { category: "sad", score: 0.08 }],
+    animeEvidence: { medium: "anime", animeScore: 0.48, liveActionScore: 0.12, margin: 0.36 }
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "romantic", scenes, clips: [{ start: 0, duration: 4 }]
+  });
+  assert.equal(report.clipReports[0].inferredStyle, "romantic");
+  assert.equal(report.clipReports[0].animeEvidence.medium, "anime");
+  assert.equal(report.clipReports[0].animeEvidence.frames, 3);
+  assert.equal(report.clipReports[0].animeEvidence.evidenceType.includes("not a dedicated anime detector"), true);
+});

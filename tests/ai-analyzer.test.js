@@ -330,6 +330,6 @@ test("anime combat classifier includes punch, kick, dodge, block and impact cues
 test("native Android frame extraction never substitutes an older keyframe under the requested timestamp", async () => {
   const fs = await import("node:fs/promises");
   const source = await fs.readFile(new URL("../android-native/FridayNativeEditorPlugin.java", import.meta.url), "utf8");
-  assert.match(source, /Let its\\s+bounded nearby-timestamp retry logic choose and record a real retry/);
-  assert.doesNotMatch(source, /previousSyncUs\\s*=\\s*Math\\.max\\(0L,\\s*requestedTimeUs\\s*-\\s*1_000_000L\\)/);
+  assert.match(source, /Let its\s+bounded nearby-timestamp retry logic choose and record a real retry/);
+  assert.doesNotMatch(source, /previousSyncUs\s*=\s*Math\.max\(0L,\s*requestedTimeUs\s*-\s*1_000_000L\)/);
 });

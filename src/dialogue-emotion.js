@@ -69,7 +69,9 @@ export function scoreDialogueEmotion(chunks) {
       evidence[category].push(phrase);
     }
   }
-  // A negated Hindi love statement must not contribute positive romance evidence.\n  if (hindiNegatedRomantic) { scores.romantic = 0; evidence.romantic = []; }\n  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  // A negated Hindi love statement must not contribute positive romance evidence.
+  if (hindiNegatedRomantic) { scores.romantic = 0; evidence.romantic = []; }
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   const total = ranked.reduce((sum, [, value]) => sum + value, 0);
   const best = ranked[0];
   const second = ranked[1];

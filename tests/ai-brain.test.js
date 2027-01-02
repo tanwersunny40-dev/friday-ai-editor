@@ -287,3 +287,20 @@ test("clip report aggregates separate combat action cues", () => {
   assert.equal(actions.impact, 0.7);
   assert.match(report.clipReports[0].combatActionEvidence, /not verified action sequences/);
 });
+
+
+test("clip report preserves chronological visual sequence without claiming story reasoning", () => {
+  const scenes = [
+    { time: 1, predictions: [{ category: "sad", score: 0.42 }, { category: "other", score: 0.08 }] },
+    { time: 3, predictions: [{ category: "fight", score: 0.44 }, { category: "other", score: 0.07 }], sceneChange: true },
+    { time: 5, predictions: [{ category: "fight", score: 0.46 }, { category: "other", score: 0.06 }] }
+  ];
+  const report = buildEmotionBrainReport({
+    selectedStyle: "fight", scenes, clips: [{ start: 0, duration: 6 }]
+  });
+  const clip = report.clipReports[0];
+  assert.deepEqual(clip.visualSequence.map((item) => item.time), [1, 3, 5]);
+  assert.deepEqual(clip.visualSequence.map((item) => item.category), ["sad", "fight", "fight"]);
+  assert.equal(clip.visualSequence[1].sceneBoundary, true);
+  assert.match(clip.storyContextEvidence, /no plot, character-goal or causal story reasoning/);
+});

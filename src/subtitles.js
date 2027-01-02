@@ -140,6 +140,51 @@ async function translateText(text, target, onProgress) {
   return translated;
 }
 
+// Select the clearest single channel when stereo channels are out of phase.
+ // Averaging L/R can cancel dialogue recorded with opposite polarity. When
+ // channels are similar in level, average them to retain centered dialogue.
+export function downmixAudioChannels(channels) {
+  const input = Array.isArray(channels) ? channels.filter((channel) => channel && Number.isFinite(channel.length)) : [];
+  if (!input.length) return new Float32Array(0);
+  const length = Math.min(...input.map((channel) => channel.length));
+  if (!length) return new Float32Array(0);
+  if (input.length === 1) return Float32Array.from(input[0].subarray ? input[0].subarray(0, length) : input[0].slice(0, length));
+  const rms = input.map((channel) => {
+    let energy = 0;
+    const stride = Math.max(1, Math.floor(length / 12000));
+    let count = 0;
+    for (let i = 0; i < length; i += stride) { const value = Number(channel[i]) || 0; energy += value * value; count++; }
+    return Math.sqrt(energy / Math.max(1, count));
+  });
+  const loudest = Math.max(...rms);
+  const quietest = Math.min(...rms);
+  if (loudest > 0.00001 && loudest > quietest * 1.8) {
+    const selected = input[rms.indexOf(loudest)];
+    return Float32Array.from(selected.subarray ? selected.subarray(0, length) : selected.slice(0, length));
+  }
+  const output = new Float32Array(length);
+  for (const channel of input) for (let i = 0; i < length; i++) output[i] += (Number(channel[i]) || 0) / input.length;
+  return output;
+}
+
+export function formatSubtitleText(value, maxLineLength = 36) {
+  const raw = String(value || "").replace(/\\r\\n?/g, "\\n").trim();
+  if (!raw) return "";
+  const limit = Math.max(12, Math.min(60, Math.floor(Number(maxLineLength) || 36)));
+  return raw.split("\\n").map((paragraph) => {
+    const words = paragraph.trim().split(/\\s+/).filter(Boolean);
+    const lines = [];
+    let line = "";
+    for (const word of words) {
+      if (!line) line = word;
+      else if ([...line].length + 1 + [...word].length <= limit) line += " " + word;
+      else { lines.push(line); line = word; }
+    }
+    if (line) lines.push(line);
+    return lines.join("\\n");
+  }).filter(Boolean).join("\\n");
+}
+
 export function normalizeChunks(result, duration) {
   const safeDuration = Number.isFinite(Number(duration)) && Number(duration) > 0
     ? Number(duration) : 0;
@@ -198,12 +243,9 @@ export async function createSubtitles(wavBytes, duration, target, onProgress = (
   // on the right channel in stereo anime/video sources.
   const channelCount = Math.max(1, audioBuffer.numberOfChannels || 1);
   const sourceLength = audioBuffer.length;
-  const sourceAudio = new Float32Array(sourceLength);
-  for (let channel = 0; channel < channelCount; channel++) {
-    const samples = audioBuffer.getChannelData(channel);
-    const gain = 1 / channelCount;
-    for (let i = 0; i < sourceLength; i++) sourceAudio[i] += samples[i] * gain;
-  }
+  const channelData = [];
+  for (let channel = 0; channel < channelCount; channel++) channelData.push(audioBuffer.getChannelData(channel));
+  const sourceAudio = downmixAudioChannels(channelData);
   // AudioContext decodes at the device's native rate (commonly 44.1 or
   // 48 kHz), so resample explicitly with linear interpolation.
   const targetRate = 16000;
@@ -279,7 +321,7 @@ export function toSRT(chunks) {
   const normalized = input.map((item) => {
     const start = Number(item?.start);
     const end = Number(item?.end);
-    const text = String(item?.text || "").trim();
+    const text = formatSubtitleText(item?.text);
     if (!Number.isFinite(start) || !Number.isFinite(end) ||
         start < 0 || end <= start || !text) return null;
     return { start, end, text };

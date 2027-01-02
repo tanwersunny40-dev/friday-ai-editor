@@ -148,6 +148,19 @@ function visualEvidence(scenes, start, end) {
     scores,
     emotionScores,
     actionScores,
+    visualSequence: frames.map((frame, index) => {
+      const scores = perFrame[index];
+      const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      const top = ranked[0];
+      const second = ranked[1];
+      const clear = top && top[1] >= 0.14 && top[1] - (second?.[1] || 0) >= 0.025;
+      return {
+        time: Number(Number(frame.time).toFixed(3)),
+        category: clear ? top[0] : "uncertain",
+        relativeScore: Number((top?.[1] || 0).toFixed(5)),
+        sceneBoundary: frame.sceneChange === true
+      };
+    }),
     supportByStyle: Object.fromEntries(STYLES.map((style) => [
       style, Number(supportByStyle[style].toFixed(3))
     ])),
@@ -211,6 +224,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visibleEmotionScores: visual.emotionScores,
       visibleEmotionEvidence: "CLIP similarity cues, not calibrated emotion probabilities",
       visibleCombatActionScores: visual.actionScores,
+      visualSequence: visual.visualSequence,
+      storyContextEvidence: "Chronological sampled visual labels only; no plot, character-goal or causal story reasoning",
       combatActionEvidence: "Single-frame CLIP cues aggregated over sampled frames; not verified action sequences",
       visualSupport: Number(visual.support.toFixed(3)),
       visualSupportFrames: visual.supportFrameCount,

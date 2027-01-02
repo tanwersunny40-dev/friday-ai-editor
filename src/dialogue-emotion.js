@@ -57,15 +57,19 @@ export function scoreDialogueEmotion(chunks) {
   const source = (Array.isArray(chunks) ? chunks : [])
     .map((chunk) => normalize(chunk?.sourceText || chunk?.text))
     .filter(Boolean);
-  const transcript = source.join(" ");
   const scores = { romantic: 0, sad: 0, fight: 0, comedy: 0 };
   const evidence = { romantic: [], sad: [], fight: [], comedy: [] };
   for (const [category, phrases] of Object.entries(PHRASES)) {
     for (const phrase of phrases) {
       const normalizedPhrase = normalize(phrase);
-      if (!normalizedPhrase || !transcript.includes(normalizedPhrase) ||
-          isNegated(transcript, normalizedPhrase)) continue;
-      // Count each phrase once to stop repeated ASR lines from dominating.
+      if (!normalizedPhrase) continue;
+      // Evaluate each Whisper segment independently: a negation in a later,
+      // unrelated sentence must not cancel an earlier emotional statement.
+      const matched = source.some((segment) =>
+        segment.includes(normalizedPhrase) && !isNegated(segment, normalizedPhrase)
+      );
+      if (!matched) continue;
+      // Each phrase contributes at most once across the complete transcript.
       scores[category] += 1;
       evidence[category].push(phrase);
     }
@@ -83,7 +87,7 @@ export function scoreDialogueEmotion(chunks) {
     matchedPhrases: total,
     confidence: best[1] >= 3 && margin >= 2 ? "strong-lexical-evidence"
       : best[1] >= 2 && margin >= 1 ? "tentative-lexical-evidence" : "ambiguous",
-    note: "Dialogue keyword evidence only; sarcasm, negation, speaker intent and full context are not understood."
+    note: "Time-localized Whisper phrase evidence only; sarcasm, speaker identity, tone of voice and full story context are not understood."
   };
 }
 

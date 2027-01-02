@@ -125,7 +125,7 @@ test("native Android face boxes and facial expression cues are passed through to
   const source = await import("node:fs/promises");
   const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
   assert.match(analyzer, /const nativeFaces = framePayload && typeof framePayload === "object" \? framePayload\.faceSignals : null/);
-  assert.match(analyzer, /faceSignals,\s*expressionSignals\s*\};/);
+  assert.match(analyzer, /return \{[^}]*faceSignals,\s*faceCropImages,\s*expressionSignals\s*\};/s);
 });
 
 test("temporal continuity rejects distant samples after a decode failure", async () => {

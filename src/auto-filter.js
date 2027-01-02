@@ -27,7 +27,7 @@ export function getAutoGrade(stats = {}, style = "normal", intensity = 70) {
 
   // Keep contrast gentle for already-contrasty footage and avoid crushing
   // dark anime frames. Saturation correction is strongest only when needed.
-  const contrastTarget = clamp(1.035 + (0.17 - contrast) * 0.22 - shadowRatio * 0.025 - highlightRatio * 0.035, 0.98, 1.095, 1);
+  const contrastTarget = clamp(1.035 + (0.17 - contrast) * 0.22 - shadowRatio * 0.025 - highlightRatio * 0.035, 0.985, 1.095, 1);
   let saturationTarget = clamp(1.035 + (0.34 - saturation) * 0.28 - highlightRatio * 0.045, 0.90, 1.14, 1);
 
   // Subtle automatic white-balance correction; never aggressively recolor

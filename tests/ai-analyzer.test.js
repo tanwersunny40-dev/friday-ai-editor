@@ -214,3 +214,12 @@ test("sampling diagnostics match the actual desktop frame caps", async () => {
   assert.match(analyzer, /Desktop limits are 12, 40 and 64 frames/);
   assert.doesNotMatch(analyzer, /Desktop limits are 12, 32 and 48 frames/);
 });
+
+test("native Android frame analysis preserves ML Kit face and expression metadata", async () => {
+  const fs = await import("node:fs/promises");
+  const main = await fs.readFile(new URL("../src/main.js", import.meta.url), "utf8");
+  const analyzer = await fs.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
+  assert.match(main, /nativeFrameProvider: async \(time\) => await NativeEditor\.extractFrame\(/);
+  assert.doesNotMatch(main, /nativeFrameProvider:[\s\S]{0,180}?\)\.base64/);
+  assert.match(analyzer, /framePayload && typeof framePayload === "object" \? framePayload\.faceSignals/);
+});

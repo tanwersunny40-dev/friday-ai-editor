@@ -70,10 +70,17 @@ test("dialogue input is ignored; Visual AI Brain is strictly visual-only", () =>
     selectedStyle: "romantic", scenes, clips: [{ start: 0, duration: 8 }],
     dialogueChunks: [{ start: 0, end: 8, text: "I miss you. Goodbye forever." }]
   });
-  assert.deepEqual(second.clipReports, first.clipReports);
+  assert.deepEqual(
+    second.clipReports.map(({ inferredStyle, visualScores, visualSupport, visualSupportFrames, visualConfidence }) =>
+      ({ inferredStyle, visualScores, visualSupport, visualSupportFrames, visualConfidence })),
+    first.clipReports.map(({ inferredStyle, visualScores, visualSupport, visualSupportFrames, visualConfidence }) =>
+      ({ inferredStyle, visualScores, visualSupport, visualSupportFrames, visualConfidence }))
+  );
+  assert.equal(second.clipReports[0].dialogueStyle, "sad");
+  assert.equal(second.clipReports[0].multimodalAgreement, false);
   assert.equal(second.dialogueUsed, true);
   assert.equal(second.dialogueEvidence.category, "sad");
-  assert.match(second.model, /visual-only/);
+  assert.match(second.model, /time-aligned Whisper lexical dialogue evidence/);
 });
 
 

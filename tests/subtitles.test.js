@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel, withSubtitleTimeout } from "../src/subtitles.js";
+import { normalizeChunks, toSRT, cleanTranscriptText, getASRModel, withSubtitleTimeout, downmixAudioChannels, formatSubtitleText } from "../src/subtitles.js";
 
 test("normalizeChunks clamps timestamps and rejects malformed ranges", () => {
   const result = normalizeChunks({
@@ -79,4 +79,25 @@ test("Friday enables Hindi and English subtitles by default in the editor", asyn
   assert.match(main, /subtitleMode: "both"/);
   assert.match(main, /<option value="both" selected>Hindi \+ English/);
   assert.match(main, /Automatic Hindi \+ English Subtitles/);
+});
+
+test("subtitle downmix avoids phase cancellation between stereo channels", () => {
+  const left = Float32Array.from([0.5, -0.5, 0.25, -0.25]);
+  const right = Float32Array.from([-0.5, 0.5, -0.25, 0.25]);
+  const mono = downmixAudioChannels([left, right]);
+  assert.deepEqual(Array.from(mono), Array.from(left));
+});
+
+test("subtitle downmix keeps centered dialogue when channel levels are balanced", () => {
+  const left = Float32Array.from([0.2, -0.2, 0.4, -0.4]);
+  const right = Float32Array.from([0.2, -0.2, 0.4, -0.4]);
+  assert.deepEqual(Array.from(downmixAudioChannels([left, right])), Array.from(left));
+});
+
+test("subtitle display wraps long bilingual lines without merging languages", () => {
+  const formatted = formatSubtitleText("यह एक बहुत लंबा हिंदी वाक्य है जिसे स्क्रीन पर सही तरह दिखना चाहिए\\nThis is a long English sentence that should remain readable");
+  assert.match(formatted, /हिंदी वाक्य है/);
+  assert.match(formatted, /\\n/);
+  assert.match(formatted, /This is a long/);
+  assert.equal(formatSubtitleText(""), "");
 });

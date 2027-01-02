@@ -203,3 +203,33 @@ test("Visual AI Brain exposes evidence density and competing-style diagnostics",
   assert.equal(clip.competingStyle, "sad");
   assert.equal(clip.visualConfidence, "moderate");
 });
+
+test("dialogue evidence is aligned to each selected source clip instead of pooled across the montage", () => {
+  const scenes = [1, 3, 5, 11, 13, 15].map((time) => ({
+    time,
+    predictions: [{ category: "romantic", score: 0.5 }, { category: "sad", score: 0.08 }]
+  }));
+  const report = buildEmotionBrainReport({
+    selectedStyle: "romantic",
+    scenes,
+    clips: [{ start: 0, duration: 6 }, { start: 10, duration: 6 }],
+    dialogueTimeline: "montage",
+    dialogueChunks: [
+      { start: 0, end: 2, text: "I love you, my love." },
+      { start: 6, end: 8, text: "Goodbye forever. I miss you." }
+    ]
+  });
+  assert.equal(report.clipReports[0].dialogueStyle, "romantic");
+  assert.equal(report.clipReports[1].dialogueStyle, "sad");
+  assert.equal(report.clipReports[0].multimodalAgreement, true);
+  assert.equal(report.clipReports[1].multimodalAgreement, false);
+});
+
+test("dialogue negation in a separate Whisper segment does not cancel an earlier statement", async () => {
+  const { scoreDialogueEmotion } = await import("../src/dialogue-emotion.js");
+  const result = scoreDialogueEmotion([
+    { text: "I love you." },
+    { text: "I do not love you." }
+  ]);
+  assert.ok(result.scores.romantic >= 1);
+});

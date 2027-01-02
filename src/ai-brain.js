@@ -26,11 +26,7 @@ function visualEvidence(scenes, start, end) {
   const frames = (Array.isArray(scenes) ? scenes : [])
     .filter((scene) => Number.isFinite(Number(scene?.time)) &&
       Number(scene.time) >= start && Number(scene.time) <= end)
-    .sort((a, b) => Number(a.time) - Number(b.time))
-    // A retried decode can return the same source timestamp. It is one
-    // observation, not two independent votes for a style.
-    .filter((scene, index, sorted) => index === 0 ||
-      Math.abs(Number(scene.time) - Number(sorted[index - 1].time)) > 0.05);
+    .sort((a, b) => Number(a.time) - Number(b.time));
   const scores = Object.fromEntries(STYLES.map((style) => [style, 0]));
   const supportByStyle = Object.fromEntries(STYLES.map((style) => [style, 0]));
   if (!frames.length) {
@@ -83,11 +79,7 @@ function visualEvidence(scenes, start, end) {
     const gap = index ? Number(frames[index].time) - Number(frames[index - 1].time) : 0;
     const temporallyAdjacent = index === 0 ||
       (expectedSpacing > 0 && gap <= expectedSpacing * 1.6);
-    // A hard visual cut ends the current scene even when timestamps are
-    // adjacent. Evidence from two shots must not form one continuous run.
-    const sceneBoundary = index > 0 &&
-      (frames[index].sceneChange === true || frames[index - 1].sceneChange === true);
-    if (!temporallyAdjacent || sceneBoundary) {
+    if (!temporallyAdjacent) {
       commitRun();
       currentRun = 0;
       currentRunStyle = null;
@@ -134,8 +126,6 @@ function visualEvidence(scenes, start, end) {
     longestRun,
     supportFrameCount,
     lead,
-    sceneBoundaries: frames.filter((frame, index) => index > 0 &&
-      (frame.sceneChange === true || frames[index - 1].sceneChange === true)).length,
     strongestStyle
   };
 }
@@ -158,9 +148,6 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visualSupportFrames: visual.supportFrameCount,
       supportByStyle: visual.supportByStyle,
       longestConsistentRun: visual.longestRun,
-      sceneBoundaries: visual.sceneBoundaries || 0,
-      visualConfidence: inferredStyle === "uncertain" ? "low" :
-        visual.support >= 0.65 && visual.lead >= 0.08 && visual.longestRun >= 3 ? "high" : "moderate",
       visualLead: Number(visual.lead.toFixed(5)),
       inferredStyle,
       mismatch

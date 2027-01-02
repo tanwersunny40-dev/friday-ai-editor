@@ -358,3 +358,18 @@ test("temporal combat candidates require repeated adjacent action cues and local
   assert.equal(candidates[0].samples, 2);
   assert.match(report.clipReports[0].combatActionEvidence, /not a dedicated temporal action model/);
 });
+
+test("brain reports per-clip dialogue contradiction without replacing visual evidence", () => {
+  const report = buildEmotionBrainReport({
+    scenes: [
+      { time: 1, predictions: [{ category: "romantic", score: 0.7 }, { category: "sad", score: 0.1 }, { category: "fight", score: 0.05 }, { category: "comedy", score: 0.05 }] },
+      { time: 2, predictions: [{ category: "romantic", score: 0.72 }, { category: "sad", score: 0.1 }, { category: "fight", score: 0.05 }, { category: "comedy", score: 0.05 }] }
+    ],
+    clips: [{ start: 0, duration: 3 }],
+    selectedStyle: "romantic",
+    dialogueChunks: [{ start: 0.2, end: 1.2, text: "I will kill you. Prepare to die." }]
+  });
+  assert.equal(report.clipReports[0].visualMismatch, false);
+  assert.equal(report.clipReports[0].dialogueMismatch, true);
+  assert.equal(report.clipReports[0].inferredStyle, "romantic");
+});

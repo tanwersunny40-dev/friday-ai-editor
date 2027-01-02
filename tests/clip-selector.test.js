@@ -199,3 +199,27 @@ test("split moments are ranked by local evidence instead of inheriting the whole
   assert.ok(Math.max(...scores) > Math.min(...scores) + 0.08,
     "strong local fight moments should rank above weaker portions of the same continuous run");
 });
+
+
+test("prediction-only scenes retain their local style scores when long runs are split", () => {
+  const scenes = Array.from({ length: 12 }, (_, index) => {
+    const time = 2 + index * 2;
+    const score = index >= 7 && index <= 9 ? 0.96 : 0.28;
+    return {
+      time,
+      segmentStart: time - 1,
+      segmentEnd: time + 1,
+      predictions: [
+        { category: "fight", score },
+        { category: "other", score: 0.05 }
+      ],
+      promptSupport: { fight: score },
+      motionEvidenceValid: true,
+      frameDifference: index >= 7 && index <= 9 ? 0.9 : 0.05
+    };
+  });
+  const selected = chooseStyleClips({ scenes, ranking: [] }, 12, 26, "fight");
+  const scores = selected.clips.map((clip) => clip.score);
+  assert.ok(Math.max(...scores) > Math.min(...scores) + 0.08,
+    "prediction-only local samples must not collapse to a zero score");
+});

@@ -28,6 +28,12 @@ const LABELS = [
   { key: "fight", text: "anime action sequence with combatants exchanging blows or visibly preparing an attack against an opponent" },
   { key: "fight", text: "anime battle frame showing a character lunging, swinging a weapon, blocking a strike or dodging an incoming attack" },
   { key: "fight", text: "anime combat scene with opposing fighters in clear action poses, impact effects and a visible confrontation" },
+  // Fine-grained visible facial cues. These are CLIP similarity hypotheses,
+  // not calibrated emotion probabilities or proof of a character's inner state.
+  { key: "emotion:tears", text: "anime close-up of a character with visible tears streaming down their cheeks, wet eyes and crying expression" },
+  { key: "emotion:anger", text: "anime close-up of a character with an angry furious expression, narrowed eyes, tense brows and clenched jaw" },
+  { key: "emotion:pain", text: "anime close-up of a character showing physical or emotional pain, grimacing, wincing or struggling" },
+  { key: "emotion:joy", text: "anime close-up of a character with genuine happiness, bright joyful eyes and a broad delighted smile" },
   // Comedy: prioritize an actual visual gag or humorous reaction over a generic smile.
   { key: "comedy", text: "anime character making an exaggerated ridiculous face in response to a funny event" },
   { key: "comedy", text: "anime slapstick gag with a pratfall, comic accident, chibi reaction or over-the-top embarrassment" },
@@ -645,6 +651,14 @@ export async function analyzeScenes(file, options = {}) {
           category: LABELS.find((item) => item.text === prediction.label)?.key || "other"
         };
       });
+      // Preserve separate visible emotion cues instead of collapsing every
+      // facial expression into the four editing styles.
+      const emotionPredictions = ["tears", "anger", "pain", "joy"].map((emotion) => {
+        const category = "emotion:" + emotion;
+        const values = scored.filter((item) => item.category === category)
+          .map((item) => Number(item.score) || 0).sort((a, b) => b - a);
+        return { emotion, score: Number((values[0] || 0).toFixed(5)), evidencePrompts: values.length };
+      }).sort((a, b) => b.score - a.score);
       // Use the two strongest independent descriptions per category.
       // This reduces one-prompt false positives while retaining repeatable matches.
       const categoryScores = aggregateCategorySimilarities(scored);
@@ -700,6 +714,8 @@ export async function analyzeScenes(file, options = {}) {
         // A higher threshold avoids shrinking valid action-shot intervals.
         sceneChange: frameDifference >= 0.30,
         predictions: topPredictions,
+        emotionPredictions,
+        emotionEvidenceType: "CLIP visual similarity; verify with temporal and dialogue context",
         promptSupport,
         bestPromptByCategory
       });

@@ -39,6 +39,36 @@ function visualEvidence(scenes, start, end) {
   const perFrame = frames.map(frameStyleScores);
   const emotionTypes = ["tears", "anger", "pain", "joy"];
   const actionTypes = ["punch", "kick", "dodge", "block", "impact"];
+  const actionScores = Object.fromEntries(actionTypes.map((action) => {
+    const values = frames.map((frame) => {
+      const match = (Array.isArray(frame.actionPredictions) ? frame.actionPredictions : [])
+        .find((item) => item?.action === action);
+      return clamp(match?.score);
+    });
+    return [action, values.length
+      ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(5))
+      : 0];
+  }));
+  const emotionScores = Object.fromEntries(emotionTypes.map((emotion) => {
+    const values = frames.map((frame) => {
+      const match = (Array.isArray(frame.emotionPredictions) ? frame.emotionPredictions : [])
+        .find((item) => item?.emotion === emotion);
+      return clamp(match?.score);
+    });
+    return [emotion, values.length
+      ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(5))
+      : 0];
+  }));
+  // Infer the normal sampling interval from successful timestamps. A missing
+  // decode can leave a large time gap between neighboring array entries; those
+  // entries must not be counted as one continuous visual run.
+  const gaps = frames.slice(1).map((frame, index) =>
+    Number(frame.time) - Number(frames[index].time)
+  ).filter((gap) => Number.isFinite(gap) && gap > 0).sort((a, b) => a - b);
+  const expectedSpacing = gaps.length
+    ? gaps[Math.floor((gaps.length - 1) / 2)]
+    : 0;
+
   const emotionSequence = frames.map((frame) => {
     const ranked = emotionTypes.map((emotion) => {
       const cue = (Array.isArray(frame.emotionPredictions) ? frame.emotionPredictions : [])
@@ -77,35 +107,6 @@ function visualEvidence(scenes, start, end) {
     }
   }
   finishEmotionRun();
-  const actionScores = Object.fromEntries(actionTypes.map((action) => {
-    const values = frames.map((frame) => {
-      const match = (Array.isArray(frame.actionPredictions) ? frame.actionPredictions : [])
-        .find((item) => item?.action === action);
-      return clamp(match?.score);
-    });
-    return [action, values.length
-      ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(5))
-      : 0];
-  }));
-  const emotionScores = Object.fromEntries(emotionTypes.map((emotion) => {
-    const values = frames.map((frame) => {
-      const match = (Array.isArray(frame.emotionPredictions) ? frame.emotionPredictions : [])
-        .find((item) => item?.emotion === emotion);
-      return clamp(match?.score);
-    });
-    return [emotion, values.length
-      ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(5))
-      : 0];
-  }));
-  // Infer the normal sampling interval from successful timestamps. A missing
-  // decode can leave a large time gap between neighboring array entries; those
-  // entries must not be counted as one continuous visual run.
-  const gaps = frames.slice(1).map((frame, index) =>
-    Number(frame.time) - Number(frames[index].time)
-  ).filter((gap) => Number.isFinite(gap) && gap > 0).sort((a, b) => a - b);
-  const expectedSpacing = gaps.length
-    ? gaps[Math.floor((gaps.length - 1) / 2)]
-    : 0;
   for (const style of STYLES) {
     const values = perFrame.map((item) => item[style]).sort((a, b) => b - a);
     const mean = values.reduce((sum, value) => sum + value, 0) / values.length;

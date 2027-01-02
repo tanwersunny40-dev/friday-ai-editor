@@ -154,11 +154,18 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       visualScores: visual.scores,
       visualSupport: Number(visual.support.toFixed(3)),
       visualSupportFrames: visual.supportFrameCount,
+      visualEvidenceDensity: Number((visual.supportFrameCount / Math.max(1, visual.frames)).toFixed(3)),
+      temporalConsistency: Number(visual.support.toFixed(3)),
+      competingStyle: Object.entries(visual.scores)
+        .filter(([style]) => style !== inferredStyle)
+        .sort((a, b) => b[1] - a[1])[0]?.[0] || "uncertain",
       supportByStyle: visual.supportByStyle,
       longestConsistentRun: visual.longestRun,
       sceneBoundaries: visual.sceneBoundaries || 0,
       visualConfidence: inferredStyle === "uncertain" ? "low" :
-        visual.support >= 0.65 && visual.lead >= 0.08 && visual.longestRun >= 3 ? "high" : "moderate",
+        visual.support >= 0.65 && visual.lead >= 0.08 &&
+        visual.longestRun >= 3 && visual.supportFrameCount / Math.max(1, visual.frames) >= 0.5
+          ? "high" : "moderate",
       visualLead: Number(visual.lead.toFixed(5)),
       inferredStyle,
       mismatch

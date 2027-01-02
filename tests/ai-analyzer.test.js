@@ -158,8 +158,8 @@ test("visual category scoring uses consensus from the three strongest prompts", 
     { category: "other", score: 0.20 },
     { category: "other", score: 0.18 }
   ]);
-  assert.equal(scores.get("fight"), 0.36);
-  assert.equal(scores.get("sad"), 0.2966666666666667);
+  assert.ok(Math.abs(scores.get("fight") - 0.36) < 1e-12);
+  assert.ok(Math.abs(scores.get("sad") - (0.89 / 3)) < 1e-12);
   assert.equal(scores.get("other"), 0.19);
 });
 

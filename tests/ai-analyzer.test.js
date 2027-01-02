@@ -5,7 +5,7 @@ import { getSamplingPlan, selectVisualCategory, recoverBorderlineFrames, calcula
 test("Android sampling caps long videos by reported memory tier", () => {
   const duration = 30 * 60;
   assert.equal(getSamplingPlan(duration, 2, true).frameCount, 12);
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 112);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 128);
   assert.equal(getSamplingPlan(duration, 6, true).frameCount, 144);
   assert.equal(getSamplingPlan(duration, 8, true).frameCount, 176);
 });
@@ -13,8 +13,8 @@ test("Android sampling caps long videos by reported memory tier", () => {
 test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () => {
   const plan = getSamplingPlan(30 * 60, undefined, true);
   assert.equal(plan.memoryTier, 4);
-  assert.equal(plan.frameCount, 112);
-  assert.equal(plan.actualInterval, 1800 / 112);
+  assert.equal(plan.frameCount, 128);
+  assert.equal(plan.actualInterval, 1800 / 128);
 });
 
 test("short videos use the target interval without exceeding the frame cap", () => {
@@ -108,7 +108,7 @@ test("temporal continuity rejects distant samples after a decode failure", async
 
 test("Android adaptive sampling increases long-video temporal coverage by memory tier", () => {
   const duration = 30 * 60;
-  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 112);
+  assert.equal(getSamplingPlan(duration, 4, true).frameCount, 128);
   assert.equal(getSamplingPlan(duration, 6, true).frameCount, 144);
   assert.equal(getSamplingPlan(duration, 8, true).frameCount, 176);
 });
@@ -210,7 +210,7 @@ test("anime visual prompts distinguish grief, active combat and concrete comedy 
 test("sampling diagnostics match the actual desktop frame caps", async () => {
   const source = await import("node:fs/promises");
   const analyzer = await source.readFile(new URL("../src/ai-analyzer.js", import.meta.url), "utf8");
-  assert.match(analyzer, /Android frame limits are 12 \(reported memory <=2 GB\), 112 \(<=4 GB\), 144 \(<=6 GB\) and 176 \(>6 GB\)/);
+  assert.match(analyzer, /Android frame limits are 12 \(reported memory <=2 GB\), 128 \(<=4 GB\), 144 \(<=6 GB\) and 176 \(>6 GB\)/);
   assert.match(analyzer, /Desktop limits are 12, 40 and 64 frames/);
   assert.doesNotMatch(analyzer, /Desktop limits are 12, 32 and 48 frames/);
 });

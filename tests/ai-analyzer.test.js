@@ -14,7 +14,7 @@ test("Android WebView missing deviceMemory uses the conservative 4 GB tier", () 
   const plan = getSamplingPlan(30 * 60, undefined, true);
   assert.equal(plan.memoryTier, 4);
   assert.equal(plan.frameCount, 112);
-  assert.equal(plan.actualInterval, 1800 / 80);
+  assert.equal(plan.actualInterval, 1800 / 112);
 });
 
 test("short videos use the target interval without exceeding the frame cap", () => {

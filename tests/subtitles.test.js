@@ -105,7 +105,7 @@ test("subtitle downmix keeps centered dialogue when channel levels are balanced"
 test("subtitle display wraps long bilingual lines without merging languages", () => {
   const formatted = formatSubtitleText("यह एक बहुत लंबा हिंदी वाक्य है जिसे स्क्रीन पर सही तरह दिखना चाहिए\\nThis is a long English sentence that should remain readable");
   assert.match(formatted, /हिंदी वाक्य है/);
-  assert.match(formatted, /\\n/);
+  assert.match(formatted, /\n/);
   assert.match(formatted, /This is a long/);
   assert.equal(formatSubtitleText(""), "");
 });

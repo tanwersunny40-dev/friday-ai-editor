@@ -48,8 +48,8 @@ function isNegated(transcript, phrase) {
   // elsewhere in the same Whisper segment must not cancel unrelated dialogue.
   const englishBefore = before.slice(-2).some((word) => englishNegations.has(word));
   const englishAfter = after.slice(0, 2).some((word) => englishNegations.has(word));
-  const hindiBefore = before.slice(-2).some((word) => hindiNegations.has(word));
-  const hindiAfter = after.slice(0, 2).some((word) => hindiNegations.has(word));
+  const hindiBefore = before.slice(-1).some((word) => hindiNegations.has(word));
+  const hindiAfter = after.slice(0, 1).some((word) => hindiNegations.has(word));
   return englishBefore || englishAfter || hindiBefore || hindiAfter;
 }
 

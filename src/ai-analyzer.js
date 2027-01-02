@@ -12,21 +12,29 @@ const LABELS = [
   { key: "romantic", text: "anime couple sharing a shy smile, blushing, holding hands or a warm emotional connection" },
   { key: "romantic", text: "anime romantic confession, gentle embrace, almost-kiss or two characters looking lovingly at each other" },
   { key: "romantic", text: "anime scene with two characters clearly showing romantic affection through a confession, embrace, kiss or tender reunion" },
+  { key: "romantic", text: "anime close-up of a character blushing, gazing affectionately at a love interest or reacting shyly to romantic attention" },
+  { key: "romantic", text: "anime couple protecting each other, holding hands, leaning close or sharing a quiet affectionate moment" },
   // Sad: prioritize visible grief, separation and distress over dark colour alone.
   { key: "sad", text: "anime character visibly crying, sobbing, grieving or devastated after a painful event" },
   { key: "sad", text: "anime farewell, loss or heartbreak with a character crying, reaching out or standing alone after separation" },
   { key: "sad", text: "anime close-up showing a sorrowful face, tears, trembling expression or emotional breakdown" },
   { key: "sad", text: "anime scene of a character mourning, apologizing through tears or looking emotionally shattered" },
+  { key: "sad", text: "anime close-up with visible tears, downcast eyes, trembling lips or a pained expression of grief" },
+  { key: "sad", text: "anime scene of loneliness, rejection, helplessness or a painful goodbye shown through body language and facial expression" },
   // Fight: require visible combat, attack, defence or impact rather than dramatic lighting.
   { key: "fight", text: "anime characters actively fighting with a punch, kick, sword strike, block or physical impact" },
   { key: "fight", text: "anime combat in progress with opponents attacking, dodging, defending or colliding" },
   { key: "fight", text: "anime battle showing a clear attack action, martial arts move, weapon clash or energy blast hitting a target" },
   { key: "fight", text: "anime action sequence with combatants exchanging blows or visibly preparing an attack against an opponent" },
+  { key: "fight", text: "anime battle frame showing a character lunging, swinging a weapon, blocking a strike or dodging an incoming attack" },
+  { key: "fight", text: "anime combat scene with opposing fighters in clear action poses, impact effects and a visible confrontation" },
   // Comedy: prioritize an actual visual gag or humorous reaction over a generic smile.
   { key: "comedy", text: "anime character making an exaggerated ridiculous face in response to a funny event" },
   { key: "comedy", text: "anime slapstick gag with a pratfall, comic accident, chibi reaction or over-the-top embarrassment" },
   { key: "comedy", text: "anime scene showing a humorous misunderstanding, playful teasing or an absurd reaction between characters" },
   { key: "comedy", text: "anime comedy moment with a character shocked, panicking comically or reacting in an exaggerated silly way" },
+  { key: "comedy", text: "anime gag with cartoonish facial distortion, sweat drops, comic anger marks or an exaggerated chibi reaction" },
+  { key: "comedy", text: "anime scene of playful mischief, a funny failed attempt or an awkward reaction played for humor" },
   { key: "other", text: "ordinary anime dialogue, travel, establishing shot or quiet scene without a strong emotional event" },
   { key: "other", text: "anime character standing, walking or talking in a neutral scene without romance, sadness, comedy or combat" },
   { key: "other", text: "calm anime landscape, background scenery or everyday moment with no clear emotional or action event" },
@@ -132,17 +140,17 @@ export function getSamplingPlan(videoDuration, reportedMemory, isAndroid) {
 // Reject frames where two different emotional styles are nearly tied. CLIP
 // similarities are not calibrated probabilities, so this is a conservative
 // relative-margin gate rather than a claim of statistical confidence.
-// Aggregate multiple CLIP descriptions without letting one unusually high
-// wording dominate a category. The mean of the two strongest prompts rewards
-// repeatable evidence while retaining a category when only one description
-// matches strongly. All categories use the same number of prompts.
+// Aggregate multiple independent CLIP descriptions without letting one
+// unusually high wording dominate a category. Averaging the three strongest
+// prompts rewards repeatable visual evidence and reduces single-prompt false
+// positives. Every category has the same number of descriptions.
 export function aggregateCategorySimilarities(scored, categories = ["romantic", "sad", "fight", "comedy", "other"]) {
   const result = new Map();
   for (const category of categories) {
     const values = scored.filter((item) => item.category === category)
       .map((item) => Math.max(0, Number(item.score) || 0))
       .sort((a, b) => b - a);
-    const strongest = values.slice(0, Math.min(2, values.length));
+    const strongest = values.slice(0, Math.min(3, values.length));
     result.set(category, strongest.length
       ? strongest.reduce((sum, value) => sum + value, 0) / strongest.length
       : 0);

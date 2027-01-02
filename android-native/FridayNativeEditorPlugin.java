@@ -359,9 +359,9 @@ public class FridayNativeEditorPlugin extends Plugin {
                 } catch (Exception ignored) {
                     frame = null;
                 }
-                if (frame == null) {
-                    frame = analysisRetriever.getFrameAtTime(requestedTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                }
+                // Do not fall back to OPTION_CLOSEST_SYNC: Android may return an
+                // earlier keyframe while the caller records the requested timestamp.
+                // A null result must trigger the JS analyzer's bounded retry instead.
                 // Do not silently substitute a previous keyframe when the requested
                 // timestamp cannot be decoded. The JS analyzer records the timestamp
                 // it asked for; returning an older frame here would mislabel the

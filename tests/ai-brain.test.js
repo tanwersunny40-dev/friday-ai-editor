@@ -285,7 +285,7 @@ test("clip report aggregates separate combat action cues", () => {
   assert.equal(actions.dodge, 0.5);
   assert.equal(actions.block, 0.4);
   assert.equal(actions.impact, 0.7);
-  assert.match(report.clipReports[0].combatActionEvidence, /not verified action sequences/);
+  assert.match(report.clipReports[0].combatActionEvidence, /not a dedicated temporal action model/);
 });
 
 

@@ -302,8 +302,14 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
     const clipDialogue = sourceDialogue.filter((chunk) => Number.isFinite(Number(chunk?.start)) && Number.isFinite(Number(chunk?.end)) && Number(chunk.end) > start && Number(chunk.start) < start + duration);
     const dialogue = scoreDialogueEmotion(clipDialogue);
     const inferredStyle = visual.strongestStyle;
-    const mismatch = STYLES.includes(selectedStyle) &&
+    const visualMismatch = STYLES.includes(selectedStyle) &&
       inferredStyle !== "uncertain" && inferredStyle !== selectedStyle;
+    const dialogueMismatch = STYLES.includes(selectedStyle) &&
+      dialogue.category !== "uncertain" && dialogue.category !== selectedStyle;
+    // Dialogue is supporting evidence, not a replacement for visual proof.
+    // A contradiction is surfaced per clip so one unrelated line cannot
+    // silently relabel an entire montage.
+    const mismatch = visualMismatch || dialogueMismatch;
     return {
       clipIndex: index,
       sourceStart: start,
@@ -338,7 +344,13 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
       dialogueStyle: dialogue.category,
       dialogueScores: dialogue.scores,
       dialogueEvidenceCount: dialogue.matchedPhrases,
-      multimodalAgreement: inferredStyle !== "uncertain" && dialogue.category !== "uncertain" ? inferredStyle === dialogue.category : "insufficient-evidence",
+      dialogueConfidence: dialogue.confidence,
+      visualDialogueAgreement: inferredStyle !== "uncertain" && dialogue.category !== "uncertain"
+        ? inferredStyle === dialogue.category : "insufficient-evidence",
+      multimodalAgreement: inferredStyle !== "uncertain" && dialogue.category !== "uncertain"
+        ? inferredStyle === dialogue.category : "insufficient-evidence",
+      visualMismatch,
+      dialogueMismatch,
       mismatch
     };
   });
@@ -347,6 +359,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
   const counts = Object.fromEntries(STYLES.map((style) => [
     style, clipReports.filter((clip) => clip.inferredStyle === style).length
   ]));
+  const visualMismatches = clipReports.filter((clip) => clip.visualMismatch).length;
+  const dialogueMismatches = clipReports.filter((clip) => clip.dialogueMismatch).length;
   const mismatches = clipReports.filter((clip) => clip.mismatch).length;
   const uncertain = clipReports.filter((clip) => clip.inferredStyle === "uncertain").length;
   const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
@@ -361,6 +375,8 @@ export function buildEmotionBrainReport({ scenes = [], clips = [], selectedStyle
     clipReports,
     counts,
     mismatches,
+    visualMismatches,
+    dialogueMismatches,
     uncertain,
     summary,
     warning: mismatches

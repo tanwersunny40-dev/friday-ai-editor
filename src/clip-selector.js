@@ -149,9 +149,23 @@ function makeCandidates(runs, category, targetDuration) {
       const center = start + duration / 2;
       const nearest = run.samplesData.reduce((best, item) =>
         Math.abs(item.time - center) < Math.abs(best.time - center) ? item : best, run.samplesData[0]);
+      // Score each extracted portion from its own nearby evidence, not only
+      // the average of the entire long scene. Otherwise a weak portion can
+      // inherit the score of a much stronger moment elsewhere in the run.
+      const localSamples = run.samplesData.filter((item) =>
+        Number(item.time) >= start - 0.5 && Number(item.time) <= start + duration + 0.5
+      );
+      const localRun = localSamples.length
+        ? {
+            ...run,
+            score: localSamples.reduce((sum, item) => sum + Number(item.score || 0), 0) / localSamples.length,
+            samples: localSamples.length,
+            samplesData: localSamples
+          }
+        : run;
       candidates.push({
         start, duration, category,
-        score: scoreRun(run, category) + Math.min(0.035, Number(nearest.score || 0) * 0.035),
+        score: scoreRun(localRun, category) + Math.min(0.035, Number(nearest.score || 0) * 0.035),
         visualStats: nearest.beatVisualStats || nearest.visualStats || null,
         faceFocus: faceFocusFor(nearest),
         sourceRun: run

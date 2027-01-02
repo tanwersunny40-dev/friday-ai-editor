@@ -31,7 +31,7 @@ const state = {
   analysisResult: null,
   ffmpegLogs: [],
   outputNotice: "",
-  subtitleMode: "off",
+  subtitleMode: "both",
   subtitleChunks: null,
   subtitleUrl: null,
   outputUrl: null,
@@ -139,16 +139,16 @@ app.innerHTML = `
     </section>
 
     <section class="panel">
-      <h2>5. Subtitles (Optional)</h2>
+      <h2>5. Automatic Hindi + English Subtitles</h2>
       <select id="subtitleMode">
         <option value="off">No Subtitles</option>
         <option value="hi">Hindi Subtitles</option>
         <option value="en">English Subtitles</option>
-        <option value="both">Hindi + English (Bilingual)</option>
+        <option value="both" selected>Hindi + English (Bilingual · Default)</option>
         <option value="ja-en">Japanese → English Subtitles</option>
         <option value="ja-hi">Japanese → Hindi Subtitles</option>
       </select>
-      <p id="subtitleInfo">Subtitles are off. Choose a language to generate translated subtitles automatically.</p>
+      <p id="subtitleInfo">Hindi + English bilingual subtitles will be generated automatically. You can change the language or turn subtitles off.</p>
 
       <h2>6. Background Music (Optional)</h2>
       <button id="nativeMusicBtn" type="button">Select music (Android native)</button>
